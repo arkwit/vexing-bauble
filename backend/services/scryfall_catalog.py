@@ -14,8 +14,100 @@ from models import Card, Printing, ScryfallCatalogState
 from services.pricing import PRICE_DATA_VERSION, euro_prices_from_scryfall
 
 BASE_URL = "https://api.scryfall.com"
-HEADERS = {"User-Agent": "Vexing-Bauble/0.1", "Accept": "application/json"}
+FILTER_DATA_VERSION = 1
+HEADERS = {"User-Agent": "Vexing-Bauble/0.2", "Accept": "application/json"}
 logger = logging.getLogger(__name__)
+
+CARD_FILTER_FIELDS = (
+    "colors",
+    "color_identity",
+    "cmc",
+    "mana_value",
+    "mana_cost",
+    "power",
+    "toughness",
+    "loyalty",
+    "defense",
+    "hand_modifier",
+    "life_modifier",
+    "keywords",
+    "legalities",
+    "produced_mana",
+    "reserved",
+    "game_changer",
+    "color_indicator",
+    "edhrec_rank",
+    "penny_rank",
+    "card_faces",
+)
+CARD_FACE_FILTER_FIELDS = (
+    "name",
+    "mana_cost",
+    "type_line",
+    "oracle_text",
+    "colors",
+    "color_indicator",
+    "power",
+    "toughness",
+    "loyalty",
+    "defense",
+)
+PRINTING_FILTER_FIELDS = (
+    "artist",
+    "lang",
+    "set",
+    "set_name",
+    "collector_number",
+    "rarity",
+    "released_at",
+    "finishes",
+    "frame",
+    "border_color",
+    "layout",
+    "watermark",
+    "flavor_text",
+    "promo_types",
+    "games",
+    "set_type",
+    "illustration_id",
+    "artist_ids",
+    "security_stamp",
+    "frame_effects",
+    "image_status",
+    "full_art",
+    "textless",
+    "oversized",
+    "promo",
+    "digital",
+    "reprint",
+    "variation",
+    "booster",
+    "story_spotlight",
+    "content_warning",
+    "flavor_name",
+    "prices",
+)
+
+
+def _pick_filter_fields(
+    card_data: dict[str, Any], fields: tuple[str, ...]
+) -> dict[str, Any]:
+    return {field: card_data[field] for field in fields if field in card_data}
+
+
+def card_filter_data(card_data: dict[str, Any]) -> dict[str, Any]:
+    filter_data = _pick_filter_fields(card_data, CARD_FILTER_FIELDS)
+    if "card_faces" in filter_data:
+        filter_data["card_faces"] = [
+            _pick_filter_fields(face, CARD_FACE_FILTER_FIELDS)
+            for face in filter_data["card_faces"]
+        ]
+    return filter_data
+
+
+def printing_filter_data(card_data: dict[str, Any]) -> dict[str, Any]:
+    return _pick_filter_fields(card_data, PRINTING_FILTER_FIELDS)
+
 
 _catalog_status: dict[str, Any] = {
     "status": "missing",
@@ -101,6 +193,7 @@ def _set_latest_card_data(card: Card, card_data: dict[str, Any]) -> None:
     card.mana_cost = card_data.get("mana_cost")
     card.type_line = card_data.get("type_line")
     card.oracle_text = card_data.get("oracle_text")
+    card.filter_data = card_filter_data(card_data)
     card.latest_scryfall_id = card_data["id"]
     card.latest_set_code = card_data.get("set")
     card.latest_set_name = card_data.get("set_name")
@@ -180,6 +273,7 @@ def _upsert_catalog_batch(card_data_batch: list[dict[str, Any]]) -> None:
             printing.art_crop_uri = _image_uri(card_data, "art_crop")
             printing.finish_options = ",".join(card_data.get("finishes") or [])
             printing.language = card_data.get("lang")
+            printing.filter_data = printing_filter_data(card_data)
             for field, value in euro_prices_from_scryfall(card_data).items():
                 setattr(printing, field, value)
             session.add(printing)
@@ -238,6 +332,7 @@ async def sync_scryfall_catalog() -> None:
                 saved_state
                 and saved_state.bulk_updated_at == bulk_updated_at
                 and saved_state.price_data_version >= PRICE_DATA_VERSION
+                and saved_state.filter_data_version >= FILTER_DATA_VERSION
                 and card_count > 0
             ):
                 _set_catalog_status(
@@ -301,10 +396,12 @@ async def sync_scryfall_catalog() -> None:
                         id=1,
                         bulk_updated_at=bulk_updated_at,
                         price_data_version=PRICE_DATA_VERSION,
+                        filter_data_version=FILTER_DATA_VERSION,
                     )
                 else:
                     state.bulk_updated_at = bulk_updated_at
                     state.price_data_version = PRICE_DATA_VERSION
+                    state.filter_data_version = FILTER_DATA_VERSION
                 session.add(state)
                 session.commit()
                 card_count = session.exec(

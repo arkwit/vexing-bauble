@@ -28,6 +28,27 @@ import {
 import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { ScryfallCard } from "@/types/scryfall";
 import {
+  COLOR_FILTERS,
+  FILTER_FIELD_GROUPS,
+  FILTER_FIELDS,
+  FORMAT_OPTIONS,
+  LEGALITY_OPTIONS,
+  NO_DEFAULT_FORMAT,
+  formatFilterOption,
+  getFilterField,
+  getFilterFieldValue,
+  getCardTypeSuggestions,
+  isFilterRuleComplete,
+  matchesColorSelection,
+  matchesFilterGroups,
+  type ColorMatchMode,
+  type FilterGroup,
+  type FilterGroupOperator,
+  type FilterOperator,
+  type FilterRule,
+} from "./card-filters";
+import { parseScryfallSearch } from "./scryfall-search";
+import {
   parseManaBoxCsv,
   type ManaBoxParseResult,
 } from "./manabox-csv";
@@ -48,7 +69,12 @@ type CopyDraft = {
   notes: string;
 };
 
-type CopyDefaults = Pick<CopyDraft, "condition" | "finish" | "language">;
+type CopyDefaults = Pick<CopyDraft, "condition" | "finish" | "language"> & {
+  format: string;
+};
+type StoredCopyDefaults = Omit<CopyDefaults, "format"> & {
+  format?: string;
+};
 type SortDirection = "asc" | "desc";
 type BinderDraft = {
   name: string;
@@ -144,9 +170,12 @@ const standardCopyDefaults: CopyDefaults = {
   condition: "Near Mint",
   finish: "Nonfoil",
   language: "English",
+  format: NO_DEFAULT_FORMAT,
 };
 const emptyDraft: CopyDraft = {
-  ...standardCopyDefaults,
+  condition: standardCopyDefaults.condition,
+  finish: standardCopyDefaults.finish,
+  language: standardCopyDefaults.language,
   binder_id: "",
   purchase_price: "",
   purchase_date: "",
@@ -425,7 +454,8 @@ function createCopyDraft(
   binderId = ""
 ): CopyDraft {
   return {
-    ...defaults,
+    condition: defaults.condition,
+    language: defaults.language,
     binder_id: binderId,
     finish,
     purchase_price: "",
@@ -434,7 +464,7 @@ function createCopyDraft(
   };
 }
 
-function isCopyDefaults(value: unknown): value is CopyDefaults {
+function isCopyDefaults(value: unknown): value is StoredCopyDefaults {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
@@ -446,7 +476,10 @@ function isCopyDefaults(value: unknown): value is CopyDefaults {
     typeof defaults.finish === "string" &&
     finishes.includes(defaults.finish) &&
     typeof defaults.language === "string" &&
-    defaults.language.trim().length > 0
+    defaults.language.trim().length > 0 &&
+    (defaults.format === undefined ||
+      defaults.format === NO_DEFAULT_FORMAT ||
+      FORMAT_OPTIONS.some((format) => format.value === defaults.format))
   );
 }
 
@@ -466,7 +499,13 @@ function readCopyDefaults() {
       throw new Error("Saved copy defaults have an invalid format.");
     }
 
-    return { defaults: parsedDefaults, error: "" };
+    return {
+      defaults: {
+        ...parsedDefaults,
+        format: parsedDefaults.format ?? NO_DEFAULT_FORMAT,
+      },
+      error: "",
+    };
   } catch (error) {
     return {
       defaults: standardCopyDefaults,
@@ -768,13 +807,41 @@ export default function CollectionManager({
   const searchRequestRef = useRef(0);
   const printingsRequestRef = useRef(0);
   const binderImageRequestRef = useRef(0);
+  const filterIdRef = useRef(0);
   const catalogRefreshStartedRef = useRef(false);
   const [collection, setCollection] = useState(initialCollection);
   const [binders, setBinders] = useState(initialBinders);
   const selectedBinderView = initialBinderView;
   const [binderDashboardQuery, setBinderDashboardQuery] = useState("");
   const [searchFilter, setSearchFilter] = useState("");
-  const [selectedSet, setSelectedSet] = useState("all");
+  const [scryfallQuery, setScryfallQuery] = useState("");
+  const [searchMode, setSearchMode] = useState<"visual" | "scryfall">("visual");
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [filterGroupOperator, setFilterGroupOperator] =
+    useState<FilterGroupOperator>("and");
+  const [filterGroups, setFilterGroups] = useState<FilterGroup[]>([
+    {
+      id: "group-0",
+      operator: "and",
+      rules: [
+        {
+          id: "rule-0",
+          field: "type_line",
+          operator: "equals",
+          value: "",
+        },
+      ],
+    },
+  ]);
+  const [openCardTypeRuleId, setOpenCardTypeRuleId] = useState<string | null>(
+    null
+  );
+  const [activeCardTypeSuggestionIndex, setActiveCardTypeSuggestionIndex] =
+    useState(-1);
+  const [selectedColors, setSelectedColors] = useState<string[]>([]);
+  const [useColorIdentity, setUseColorIdentity] = useState(false);
+  const [colorMatchMode, setColorMatchMode] =
+    useState<ColorMatchMode>("include");
   const [sortBy, setSortBy] = useState("name");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [selectedPrintingIds, setSelectedPrintingIds] = useState<number[]>([]);
@@ -1016,41 +1083,85 @@ export default function CollectionManager({
       return terms.every((term) => searchableText.includes(term));
     });
   }, [cardPrintings, printingQuery]);
-  const sets = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          visibleCollection.flatMap((card) =>
-            card.printings.map((printing) => printing.set_code.toUpperCase())
-          )
-        )
-      ).sort(),
+  const filterOptions = useMemo(() => {
+    const optionsByField = new Map<string, string[]>();
+    for (const field of FILTER_FIELDS) {
+      const options =
+        field.options ??
+        (field.kind === "select"
+          ? Array.from(
+              new Set(
+                visibleCollection.flatMap((card) =>
+                  card.printings.flatMap((printing) => {
+                    const rawValue = getFilterFieldValue(card, printing, field);
+                    const values = Array.isArray(rawValue)
+                      ? rawValue
+                      : [rawValue];
+                    return values.flatMap((value) =>
+                      typeof value === "string" ||
+                      typeof value === "number" ||
+                      typeof value === "boolean"
+                        ? [String(value)]
+                        : []
+                    );
+                  })
+                )
+              )
+            ).sort((left, right) => left.localeCompare(right))
+          : []);
+      optionsByField.set(field.key, options);
+    }
+    return optionsByField;
+  }, [visibleCollection]);
+  const cardTypeSuggestions = useMemo(
+    () => getCardTypeSuggestions(visibleCollection),
     [visibleCollection]
   );
+  const scryfallSearch = useMemo(
+    () => parseScryfallSearch(scryfallQuery),
+    [scryfallQuery]
+  );
+  const activeFilterCount = filterGroups.reduce(
+    (count, group) =>
+      count + group.rules.filter(isFilterRuleComplete).length,
+    0
+  ) + Number(selectedColors.length > 0);
+  const hasActiveSearch =
+    searchMode === "scryfall"
+      ? scryfallQuery.trim().length > 0
+      : searchFilter.trim().length > 0 || activeFilterCount > 0;
   const entries = useMemo(() => {
-    const normalizedFilter = searchFilter.trim().toLowerCase();
+    const normalizedFilter = searchFilter.trim().toLocaleLowerCase();
 
     return visibleCollection
       .flatMap((card) =>
         card.printings.map((printing) => ({ card, printing }))
       )
       .filter(({ card, printing }) => {
+        if (searchMode === "scryfall") {
+          return scryfallSearch.matches(card, printing);
+        }
+
         const matchesText =
           !normalizedFilter ||
-          [
-            card.name,
-            card.type_line ?? "",
-            printing.set_code,
-            printing.collector_number,
-          ]
-            .join(" ")
-            .toLowerCase()
-            .includes(normalizedFilter);
-        const matchesSet =
-          selectedSet === "all" ||
-          printing.set_code.toUpperCase() === selectedSet;
-
-        return matchesText && matchesSet;
+          card.name.toLocaleLowerCase().includes(normalizedFilter);
+        return (
+          matchesText &&
+          matchesFilterGroups(
+            card,
+            printing,
+            filterGroups,
+            filterGroupOperator,
+            selectedColors.length > 0
+              ? matchesColorSelection(
+                  card,
+                  selectedColors,
+                  useColorIdentity,
+                  colorMatchMode
+                )
+              : undefined
+          )
+        );
       })
       .sort((left, right) => {
         const direction = sortDirection === "asc" ? 1 : -1;
@@ -1124,7 +1235,19 @@ export default function CollectionManager({
         }
         return compareNames() * direction;
       });
-  }, [visibleCollection, searchFilter, selectedSet, sortBy, sortDirection]);
+  }, [
+    visibleCollection,
+    searchMode,
+    searchFilter,
+    scryfallSearch,
+    filterGroups,
+    filterGroupOperator,
+    selectedColors,
+    useColorIdentity,
+    colorMatchMode,
+    sortBy,
+    sortDirection,
+  ]);
   const selectedEntries = useMemo(
     () =>
       visibleCollection
@@ -1140,6 +1263,119 @@ export default function CollectionManager({
   const allVisibleSelected =
     entries.length > 0 &&
     entries.every(({ printing }) => selectedPrintingIds.includes(printing.id));
+
+  function createFilterRule(): FilterRule {
+    filterIdRef.current += 1;
+    return {
+      id: `rule-${filterIdRef.current}`,
+      field: "type_line",
+      operator: "equals",
+      value: "",
+      format: undefined,
+    };
+  }
+
+  function addFilterRule(groupId: string) {
+    const rule = createFilterRule();
+    setFilterGroups((current) =>
+      current.map((group) =>
+        group.id === groupId
+          ? { ...group, rules: [...group.rules, rule] }
+          : group
+      )
+    );
+  }
+
+  function selectCardTypeSuggestion(
+    groupId: string,
+    ruleId: string,
+    suggestion: string
+  ) {
+    const hasOtherEmptyTypeRule = filterGroups.some((group) =>
+      group.rules.some(
+        (rule) =>
+          rule.id !== ruleId &&
+          rule.field === "type_line" &&
+          rule.value.trim().length === 0
+      )
+    );
+    updateFilterRule(groupId, ruleId, { value: suggestion });
+    if (!hasOtherEmptyTypeRule) {
+      addFilterRule(groupId);
+    }
+    setOpenCardTypeRuleId(null);
+    setActiveCardTypeSuggestionIndex(-1);
+  }
+
+  function addFilterGroup() {
+    const rule = createFilterRule();
+    filterIdRef.current += 1;
+    setFilterGroups((current) => [
+      ...current,
+      {
+        id: `group-${filterIdRef.current}`,
+        operator: "and",
+        rules: [rule],
+      },
+    ]);
+  }
+
+  function updateFilterRule(
+    groupId: string,
+    ruleId: string,
+    updates: Partial<FilterRule>
+  ) {
+    setFilterGroups((current) =>
+      current.map((group) =>
+        group.id === groupId
+          ? {
+              ...group,
+              rules: group.rules.map((rule) =>
+                rule.id === ruleId ? { ...rule, ...updates } : rule
+              ),
+            }
+          : group
+      )
+    );
+  }
+
+  function updateFilterGroup(
+    groupId: string,
+    updates: Partial<FilterGroup>
+  ) {
+    setFilterGroups((current) =>
+      current.map((group) =>
+        group.id === groupId ? { ...group, ...updates } : group
+      )
+    );
+  }
+
+  function clearFilters() {
+    filterIdRef.current += 1;
+    setFilterGroups([
+      {
+        id: `group-${filterIdRef.current}`,
+        operator: "and",
+        rules: [createFilterRule()],
+      },
+    ]);
+    setFilterGroupOperator("and");
+    setSelectedColors([]);
+    setUseColorIdentity(false);
+    setColorMatchMode("include");
+  }
+
+  function toggleColorFilter(color: string) {
+    setSelectedColors((current) => {
+      if (current.includes(color)) {
+        return current.filter((value) => value !== color);
+      }
+      if (color === "C") {
+        return ["C"];
+      }
+      return [...current.filter((value) => value !== "C"), color];
+    });
+  }
 
   async function refreshCollection() {
     const updatedCollection = await getCollection();
@@ -1708,6 +1944,17 @@ export default function CollectionManager({
       return;
     }
 
+    if (
+      updatedDefaults.format !== NO_DEFAULT_FORMAT &&
+      !FORMAT_OPTIONS.some((format) => format.value === updatedDefaults.format)
+    ) {
+      setSavedCopyDefaults((current) => ({
+        ...current,
+        error: "Choose a valid default format.",
+      }));
+      return;
+    }
+
     try {
       window.localStorage.setItem(
         copyDefaultsStorageKey,
@@ -1716,11 +1963,11 @@ export default function CollectionManager({
       setSavedCopyDefaults({ defaults: updatedDefaults, error: "" });
       setSettingsDraft(updatedDefaults);
       setSettingsOpen(false);
-      setNotice("Copy defaults saved.");
+      setNotice("Settings saved.");
     } catch (error) {
       setSavedCopyDefaults((current) => ({
         ...current,
-        error: `Could not save copy defaults. ${getErrorMessage(error)}`,
+        error: `Could not save settings. ${getErrorMessage(error)}`,
       }));
     }
   }
@@ -2232,37 +2479,73 @@ export default function CollectionManager({
         </div>
 
         <div className="toolbar">
+          <div className="search-mode-toggle" role="group" aria-label="Search mode">
+            <button
+              type="button"
+              aria-pressed={searchMode === "visual"}
+              className={searchMode === "visual" ? "active" : ""}
+              onClick={() => setSearchMode("visual")}
+            >
+              Visual filters
+            </button>
+            <button
+              type="button"
+              aria-pressed={searchMode === "scryfall"}
+              className={searchMode === "scryfall" ? "active" : ""}
+              onClick={() => setSearchMode("scryfall")}
+            >
+              Scryfall syntax
+            </button>
+          </div>
           <label className="search-field">
             <span aria-hidden="true" className="search-icon">⌕</span>
             <input
-              aria-label="Search your collection"
-              placeholder="Search cards, sets, collector numbers..."
-              value={searchFilter}
-              onChange={(event) => setSearchFilter(event.target.value)}
+              aria-label={
+                searchMode === "visual"
+                  ? "Search card names"
+                  : "Search with Scryfall syntax"
+              }
+              placeholder={
+                searchMode === "visual"
+                  ? "Search card names..."
+                  : "Try t:creature c:uw mv<=3"
+              }
+              type="search"
+              value={searchMode === "visual" ? searchFilter : scryfallQuery}
+              onChange={(event) =>
+                searchMode === "visual"
+                  ? setSearchFilter(event.target.value)
+                  : setScryfallQuery(event.target.value)
+              }
             />
-            {searchFilter && (
+            {(searchMode === "visual" ? searchFilter : scryfallQuery) && (
               <button
                 className="clear-search"
                 aria-label="Clear search"
-                onClick={() => setSearchFilter("")}
+                onClick={() =>
+                  searchMode === "visual"
+                    ? setSearchFilter("")
+                    : setScryfallQuery("")
+                }
               >
                 ×
               </button>
             )}
           </label>
-          <label className="toolbar-select">
-            <span>SET</span>
-            <select
-              aria-label="Filter by set"
-              value={selectedSet}
-              onChange={(event) => setSelectedSet(event.target.value)}
+          {searchMode === "visual" && (
+            <button
+              className={`filter-toggle${filterPanelOpen ? " active" : ""}`}
+              aria-expanded={filterPanelOpen}
+              aria-controls="collection-filter-panel"
+              onClick={() => setFilterPanelOpen((open) => !open)}
             >
-              <option value="all">All sets</option>
-              {sets.map((set) => (
-                <option key={set}>{set}</option>
-              ))}
-            </select>
-          </label>
+              <span aria-hidden="true">☷</span>
+              Filters
+              {activeFilterCount > 0 && (
+                <span className="filter-count">{activeFilterCount}</span>
+              )}
+            </button>
+          )}
           <label className="toolbar-select">
             <span>SORT BY</span>
             <select
@@ -2294,6 +2577,653 @@ export default function CollectionManager({
             </select>
           </label>
         </div>
+
+        {searchMode === "scryfall" && (
+          <div className="scryfall-search-feedback" aria-live="polite">
+            <p>
+              Search only your current collection. Terms combine with AND;
+              use <code>or</code> and parentheses to group alternatives.
+            </p>
+            {scryfallSearch.syntaxErrors.length > 0 && (
+              <p className="scryfall-search-warning" role="status">
+                Query syntax issue: {scryfallSearch.syntaxErrors.join(" ")}
+                Supported parts are still applied.
+              </p>
+            )}
+            {scryfallSearch.unsupportedTerms.length > 0 && (
+              <p className="scryfall-search-warning" role="status">
+                Unsupported terms ignored:{" "}
+                {scryfallSearch.unsupportedTerms.join(", ")}. Supported query
+                parts are still applied.
+              </p>
+            )}
+          </div>
+        )}
+
+        {searchMode === "visual" && filterPanelOpen && (
+          <section
+            className="filter-panel"
+            id="collection-filter-panel"
+            aria-label="Collection filters"
+          >
+            <div className="filter-panel-header">
+              <div>
+                <strong>Filter your collection</strong>
+                <span>Combine card and printing details to narrow the list.</span>
+              </div>
+              <label className="filter-logic-select">
+                <span>Between groups</span>
+                <select
+                  aria-label="Combine filter groups"
+                  value={filterGroupOperator}
+                  onChange={(event) =>
+                    setFilterGroupOperator(
+                      event.target.value === "or" ? "or" : "and"
+                    )
+                  }
+                >
+                  <option value="and">Match all groups</option>
+                  <option value="or">Match any group</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="filter-color-section">
+              <div className="filter-color-heading">
+                <strong>Color</strong>
+                <span>
+                  {colorMatchMode === "include"
+                    ? "Cards must have all selected colors."
+                    : colorMatchMode === "exactly"
+                      ? "Cards must match the selected colors exactly."
+                      : "Cards may only have the selected colors."}
+                </span>
+              </div>
+              <div className="filter-color-options">
+                {COLOR_FILTERS.map((color) => {
+                  const selected = selectedColors.includes(color.value);
+                  return (
+                    <button
+                      className={`color-filter-chip color-${color.value.toLowerCase()}${selected ? " selected" : ""}`}
+                      key={color.value}
+                      type="button"
+                      aria-label={`Filter by ${color.label}`}
+                      aria-pressed={selected}
+                      title={color.label}
+                      onClick={() => toggleColorFilter(color.value)}
+                    >
+                      <Image
+                        src={`https://svgs.scryfall.io/card-symbols/${color.value}.svg`}
+                        alt=""
+                        aria-hidden="true"
+                        width={30}
+                        height={30}
+                        unoptimized
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="color-match-select">
+                <span>Match</span>
+                <select
+                  aria-label="Match selected colors"
+                  value={colorMatchMode}
+                  onChange={(event) =>
+                    setColorMatchMode(
+                      event.target.value as ColorMatchMode
+                    )
+                  }
+                >
+                  <option value="include">Include these colors</option>
+                  <option value="exactly">Exactly these colors</option>
+                  <option value="at-most">At most these colors</option>
+                </select>
+              </label>
+              <label className="color-identity-toggle">
+                <input
+                  type="checkbox"
+                  checked={useColorIdentity}
+                  onChange={(event) =>
+                    setUseColorIdentity(event.target.checked)
+                  }
+                />
+                <span>Use color identity</span>
+              </label>
+            </div>
+
+            <div className="filter-groups">
+              {filterGroups.map((group, groupIndex) => (
+                <div className="filter-group" key={group.id}>
+                  <div className="filter-group-heading">
+                    <strong>Group {groupIndex + 1}</strong>
+                    <label className="filter-logic-select">
+                      <span>Match</span>
+                      <select
+                        aria-label={`Combine filters in group ${groupIndex + 1}`}
+                        value={group.operator}
+                        onChange={(event) =>
+                          updateFilterGroup(group.id, {
+                            operator:
+                              event.target.value === "or" ? "or" : "and",
+                          })
+                        }
+                      >
+                        <option value="and">All filters</option>
+                        <option value="or">Any filter</option>
+                      </select>
+                    </label>
+                    {filterGroups.length > 1 && (
+                      <button
+                        className="filter-remove-button"
+                        aria-label={`Remove group ${groupIndex + 1}`}
+                        onClick={() =>
+                          setFilterGroups((current) =>
+                            current.filter((item) => item.id !== group.id)
+                          )
+                        }
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+
+                  {group.rules.map((rule) => {
+                    const field = getFilterField(rule.field);
+                    const choices = filterOptions.get(field.key) ?? [];
+                    const allCardTypeSuggestions = [
+                      ...cardTypeSuggestions.supertypes,
+                      ...cardTypeSuggestions.cardTypes,
+                      ...cardTypeSuggestions.subtypes,
+                    ];
+                    const previousTypeTerms = group.rules
+                      .slice(
+                        0,
+                        group.rules.findIndex(
+                          (candidate) => candidate.id === rule.id
+                        )
+                      )
+                      .filter(
+                        (candidate) => candidate.field === "type_line"
+                      )
+                      .flatMap((candidate) =>
+                        candidate.value.trim().split(/\s+/)
+                      )
+                      .filter(Boolean);
+                    const cardTypeNameByLowercase = new Map(
+                      Object.keys(cardTypeSuggestions.subtypesByCardType).map(
+                        (type) => [type.toLocaleLowerCase(), type]
+                      )
+                    );
+                    const contextualCardTypes = Array.from(
+                      new Set(
+                        previousTypeTerms.flatMap((type) => {
+                          const cardType = cardTypeNameByLowercase.get(
+                            type.toLocaleLowerCase()
+                          );
+                          return cardType ? [cardType] : [];
+                        })
+                      )
+                    );
+                    const contextualSubtypeGroups = contextualCardTypes
+                      .map((type) => ({
+                        label: `${type} types`,
+                        suggestions:
+                          cardTypeSuggestions.subtypesByCardType[type] ?? [],
+                      }))
+                      .filter((group) => group.suggestions.length > 0);
+                    const contextualSubtypeSuggestions = new Set(
+                      contextualSubtypeGroups.flatMap(
+                        (group) => group.suggestions
+                      )
+                    );
+                    const initialCardTypeSuggestionGroups = [
+                      {
+                        label: "Supertypes",
+                        suggestions: cardTypeSuggestions.supertypes,
+                      },
+                      ...contextualSubtypeGroups,
+                      {
+                        label: "Card types",
+                        suggestions: cardTypeSuggestions.cardTypes,
+                      },
+                      {
+                        label:
+                          contextualSubtypeGroups.length > 0
+                            ? "Other subtypes"
+                            : "Subtypes",
+                        suggestions: cardTypeSuggestions.subtypes.filter(
+                          (suggestion) =>
+                            !contextualSubtypeSuggestions.has(suggestion)
+                        ),
+                      },
+                    ].filter((suggestionGroup) =>
+                      suggestionGroup.suggestions.length > 0
+                    );
+                    const cardTypeQuery = rule.value
+                      .trim()
+                      .toLocaleLowerCase();
+                    const visibleCardTypeSuggestions = cardTypeQuery
+                      ? allCardTypeSuggestions.filter((suggestion) =>
+                          suggestion.toLocaleLowerCase().includes(cardTypeQuery)
+                        )
+                      : allCardTypeSuggestions;
+                    const cardTypeSuggestionListId = `card-types-${group.id}-${rule.id}`;
+                    const isCardTypeSuggestionListOpen =
+                      openCardTypeRuleId === rule.id;
+                    const renderCardTypeSuggestion = (
+                      suggestion: string,
+                      index: number
+                    ) => (
+                      <div
+                        aria-selected={activeCardTypeSuggestionIndex === index}
+                        className={`card-type-suggestion-option${activeCardTypeSuggestionIndex === index ? " active" : ""}`}
+                        id={`${cardTypeSuggestionListId}-option-${index}`}
+                        key={`${suggestion}-${index}`}
+                        onClick={() =>
+                          selectCardTypeSuggestion(
+                            group.id,
+                            rule.id,
+                            suggestion
+                          )
+                        }
+                        onMouseDown={(event) => event.preventDefault()}
+                        onMouseEnter={() =>
+                          setActiveCardTypeSuggestionIndex(index)
+                        }
+                        role="option"
+                      >
+                        {suggestion}
+                      </div>
+                    );
+                    const operators: {
+                      value: FilterOperator;
+                      label: string;
+                    }[] =
+                      field.kind === "number" || field.kind === "date"
+                        ? [
+                            { value: "equals", label: "is" },
+                            { value: "at-least", label: "at least" },
+                            { value: "at-most", label: "at most" },
+                          ]
+                        : field.kind === "number-text"
+                          ? [
+                              { value: "contains", label: "contains" },
+                              { value: "equals", label: "is" },
+                              { value: "at-least", label: "at least" },
+                              { value: "at-most", label: "at most" },
+                            ]
+                          : field.kind === "type"
+                            ? [
+                                { value: "equals", label: "is" },
+                                { value: "is-not", label: "is not" },
+                              ]
+                            : field.kind === "boolean"
+                              ? [
+                                  { value: "equals", label: "is" },
+                                  { value: "is-not", label: "is not" },
+                                ]
+                            : field.kind === "legality"
+                              ? [{ value: "equals", label: "is" }]
+                            : [
+                                { value: "contains", label: "contains" },
+                                { value: "equals", label: "is" },
+                              ];
+
+                    return (
+                      <div
+                        className={`filter-rule${field.kind === "boolean" ? " binary-filter-rule" : ""}`}
+                        key={rule.id}
+                      >
+                        <label>
+                          <span className="visually-hidden">Card property</span>
+                          <select
+                            aria-label="Card property"
+                            value={rule.field}
+                            onChange={(event) => {
+                              const nextField = getFilterField(
+                                event.target.value
+                              );
+                              const defaultOperator: FilterOperator =
+                                nextField.kind === "number" ||
+                                nextField.kind === "date" ||
+                                nextField.kind === "boolean" ||
+                                nextField.kind === "legality" ||
+                                nextField.kind === "type"
+                                  ? "equals"
+                                  : "contains";
+                              updateFilterRule(group.id, rule.id, {
+                                field: nextField.key,
+                                operator: defaultOperator,
+                                value:
+                                  nextField.kind === "legality" ? "legal" : "",
+                                format:
+                                  nextField.kind === "legality" &&
+                                  copyDefaults.format !== NO_DEFAULT_FORMAT
+                                    ? copyDefaults.format
+                                    : undefined,
+                              });
+                            }}
+                          >
+                            {FILTER_FIELD_GROUPS.map((fieldGroup) => (
+                              <optgroup
+                                key={fieldGroup.label}
+                                label={fieldGroup.label}
+                              >
+                                {fieldGroup.fields.map((option) => (
+                                  <option key={option.key} value={option.key}>
+                                    {option.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            ))}
+                          </select>
+                        </label>
+                        {field.kind !== "legality" && (
+                          <label>
+                            <span className="visually-hidden">Match operator</span>
+                            <select
+                              aria-label="Match operator"
+                              value={rule.operator}
+                              onChange={(event) =>
+                                updateFilterRule(group.id, rule.id, {
+                                  operator: event.target.value as FilterOperator,
+                                })
+                              }
+                            >
+                              {operators.map((operator) => (
+                                <option
+                                  key={operator.value}
+                                  value={operator.value}
+                                >
+                                  {operator.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        {field.kind === "legality" ? (
+                          <>
+                            <label>
+                              <span className="visually-hidden">
+                                Legality format
+                              </span>
+                              <select
+                                aria-label="Legality format"
+                                value={rule.format ?? ""}
+                                onChange={(event) =>
+                                  updateFilterRule(group.id, rule.id, {
+                                    format: event.target.value,
+                                  })
+                                }
+                              >
+                                <option value="">Choose format</option>
+                                {FORMAT_OPTIONS.map((format) => (
+                                  <option
+                                    key={format.value}
+                                    value={format.value}
+                                  >
+                                    {format.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label>
+                              <span className="visually-hidden">
+                                Legality status
+                              </span>
+                              <select
+                                aria-label="Legality status"
+                                value={rule.value}
+                                onChange={(event) =>
+                                  updateFilterRule(group.id, rule.id, {
+                                    value: event.target.value,
+                                  })
+                                }
+                              >
+                                {LEGALITY_OPTIONS.map((legality) => (
+                                  <option
+                                    key={legality.value}
+                                    value={legality.value}
+                                  >
+                                    {legality.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </>
+                        ) : field.kind === "boolean" ? null : field.kind === "type" ? (
+                          <label>
+                            <span className="visually-hidden">Card type</span>
+                            <div className="card-type-autocomplete">
+                              <input
+                                aria-label="Card type"
+                                aria-activedescendant={
+                                  isCardTypeSuggestionListOpen &&
+                                  activeCardTypeSuggestionIndex >= 0 &&
+                                  activeCardTypeSuggestionIndex <
+                                    visibleCardTypeSuggestions.length
+                                    ? `${cardTypeSuggestionListId}-option-${activeCardTypeSuggestionIndex}`
+                                    : undefined
+                                }
+                                aria-autocomplete="list"
+                                aria-controls={cardTypeSuggestionListId}
+                                aria-expanded={
+                                  isCardTypeSuggestionListOpen
+                                }
+                                autoComplete="off"
+                                onBlur={() => {
+                                  setOpenCardTypeRuleId(null);
+                                  setActiveCardTypeSuggestionIndex(-1);
+                                }}
+                                onChange={(event) => {
+                                  updateFilterRule(group.id, rule.id, {
+                                    value: event.target.value,
+                                  });
+                                  setOpenCardTypeRuleId(rule.id);
+                                  setActiveCardTypeSuggestionIndex(0);
+                                }}
+                                onFocus={() => {
+                                  setOpenCardTypeRuleId(rule.id);
+                                  setActiveCardTypeSuggestionIndex(0);
+                                }}
+                                onKeyDown={(event) => {
+                                  if (
+                                    event.key === "ArrowDown" ||
+                                    event.key === "ArrowUp"
+                                  ) {
+                                    event.preventDefault();
+                                    setOpenCardTypeRuleId(rule.id);
+                                    if (
+                                      visibleCardTypeSuggestions.length === 0
+                                    ) {
+                                      setActiveCardTypeSuggestionIndex(-1);
+                                      return;
+                                    }
+                                    const step =
+                                      event.key === "ArrowDown" ? 1 : -1;
+                                    setActiveCardTypeSuggestionIndex(
+                                      (current) =>
+                                        Math.min(
+                                          Math.max(
+                                            current < 0 ? 0 : current + step,
+                                            0
+                                          ),
+                                          visibleCardTypeSuggestions.length - 1
+                                        )
+                                    );
+                                  } else if (
+                                    event.key === "Enter" &&
+                                    isCardTypeSuggestionListOpen &&
+                                    visibleCardTypeSuggestions[
+                                      activeCardTypeSuggestionIndex
+                                    ]
+                                  ) {
+                                    event.preventDefault();
+                                    selectCardTypeSuggestion(
+                                      group.id,
+                                      rule.id,
+                                      visibleCardTypeSuggestions[
+                                        activeCardTypeSuggestionIndex
+                                      ]
+                                    );
+                                  } else if (event.key === "Escape") {
+                                    setOpenCardTypeRuleId(null);
+                                    setActiveCardTypeSuggestionIndex(-1);
+                                  }
+                                }}
+                                placeholder="Choose or enter a card type"
+                                role="combobox"
+                                value={rule.value}
+                              />
+                              {isCardTypeSuggestionListOpen && (
+                                <div
+                                  className="card-type-suggestion-list"
+                                  id={cardTypeSuggestionListId}
+                                  role="listbox"
+                                >
+                                  {cardTypeQuery ? (
+                                    visibleCardTypeSuggestions.length > 0 ? (
+                                      visibleCardTypeSuggestions.map(
+                                        renderCardTypeSuggestion
+                                      )
+                                    ) : (
+                                      <div className="card-type-suggestion-empty">
+                                        No matching card types
+                                      </div>
+                                    )
+                                  ) : (
+                                    initialCardTypeSuggestionGroups.map(
+                                      (suggestionGroup) => {
+                                        const groupOffset =
+                                          initialCardTypeSuggestionGroups
+                                            .slice(
+                                              0,
+                                              initialCardTypeSuggestionGroups.indexOf(
+                                                suggestionGroup
+                                              )
+                                            )
+                                            .reduce(
+                                              (count, item) =>
+                                                count +
+                                                item.suggestions.length,
+                                              0
+                                            );
+                                        return (
+                                          <div
+                                            aria-label={
+                                              suggestionGroup.label
+                                            }
+                                            key={suggestionGroup.label}
+                                            role="group"
+                                          >
+                                            <div className="card-type-suggestion-heading">
+                                              {suggestionGroup.label}
+                                            </div>
+                                            {suggestionGroup.suggestions.map(
+                                              (suggestion, index) =>
+                                                renderCardTypeSuggestion(
+                                                  suggestion,
+                                                  groupOffset + index
+                                                )
+                                            )}
+                                          </div>
+                                        );
+                                      }
+                                    )
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </label>
+                        ) : field.kind === "select" && choices.length > 0 ? (
+                          <label>
+                            <span className="visually-hidden">Value</span>
+                            <select
+                              aria-label="Filter value"
+                              value={rule.value}
+                              onChange={(event) =>
+                                updateFilterRule(group.id, rule.id, {
+                                  value: event.target.value,
+                                })
+                              }
+                            >
+                              <option value="">Choose…</option>
+                              {choices.map((choice) => (
+                                <option key={choice} value={choice}>
+                                  {formatFilterOption(choice)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : (
+                          <label>
+                            <span className="visually-hidden">Value</span>
+                            <input
+                              aria-label="Filter value"
+                              type={
+                                field.kind === "number"
+                                  ? "number"
+                                  : field.kind === "date"
+                                    ? "date"
+                                    : "text"
+                              }
+                              step={field.kind === "number" ? "any" : undefined}
+                              placeholder={
+                                field.kind === "number-text"
+                                  ? "Value (e.g. 3 or *)"
+                                  : "Enter a value"
+                              }
+                              value={rule.value}
+                              onChange={(event) =>
+                                updateFilterRule(group.id, rule.id, {
+                                  value: event.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                        )}
+                        <button
+                          className="filter-remove-button"
+                          aria-label="Remove filter"
+                          onClick={() =>
+                            updateFilterGroup(group.id, {
+                              rules: group.rules.filter(
+                                (item) => item.id !== rule.id
+                              ),
+                            })
+                          }
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  <button
+                    className="filter-add-button"
+                    onClick={() => addFilterRule(group.id)}
+                  >
+                    + Add filter
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="filter-panel-actions">
+              <button className="filter-add-button" onClick={addFilterGroup}>
+                + Add filter group
+              </button>
+              <button
+                className="text-button"
+                onClick={clearFilters}
+                disabled={activeFilterCount === 0}
+              >
+                Clear filters
+              </button>
+            </div>
+          </section>
+        )}
 
         <div className="selection-toolbar">
           <div className="selection-tools">
@@ -2503,7 +3433,7 @@ export default function CollectionManager({
             <h3>
               {collection.length === 0
                 ? "A binder full of possibility"
-                : searchFilter || selectedSet !== "all"
+                : hasActiveSearch
                   ? "No cards match that search"
                   : selectedBinderView === "unassigned"
                     ? "No unassigned copies"
@@ -2513,12 +3443,14 @@ export default function CollectionManager({
             </h3>
             <p>
               {collection.length
-                ? searchFilter || selectedSet !== "all"
-                  ? "Try a different name, set, or collector number."
+                ? hasActiveSearch
+                  ? searchMode === "scryfall"
+                    ? "Try another Scryfall query."
+                    : "Try a different card name or adjust your filters."
                   : selectedBinderView === "unassigned"
                     ? "All of your copies are already assigned to a binder."
                     : selectedBinderView === "all"
-                      ? "Try a different name, set, or collector number."
+                      ? "Try a different card name or adjust your filters."
                       : "Assign copies to this binder from the collection or bulk-edit tools."
                 : "Start your collection by adding your first card."}
             </p>
@@ -3644,7 +4576,7 @@ export default function CollectionManager({
             <div className="modal-header">
               <div>
                 <p className="eyebrow">COLLECTION PREFERENCES</p>
-                <h2 id="settings-title">Default copy settings</h2>
+                <h2 id="settings-title">Collection settings</h2>
               </div>
               <button
                 className="modal-close"
@@ -3656,9 +4588,31 @@ export default function CollectionManager({
             </div>
             <form className="settings-form" onSubmit={handleSaveSettings}>
               <p className="import-description">
-                These defaults apply to new copies. The purchase date is set to
-                today automatically.
+                Choose your preferred play format and set defaults for new
+                copies. The purchase date is set to today automatically.
               </p>
+              <label className="field">
+                <span>Default format</span>
+                <select
+                  value={settingsDraft.format}
+                  onChange={(event) =>
+                    setSettingsDraft({
+                      ...settingsDraft,
+                      format: event.target.value,
+                    })
+                  }
+                >
+                  <option value={NO_DEFAULT_FORMAT}>No default</option>
+                  {FORMAT_OPTIONS.map((format) => (
+                    <option key={format.value} value={format.value}>
+                      {format.label}
+                    </option>
+                  ))}
+                </select>
+                <small className="field-help">
+                  Prefills the format when adding a legality filter.
+                </small>
+              </label>
               <label className="field">
                 <span>Default language</span>
                 <input

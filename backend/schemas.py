@@ -1,6 +1,7 @@
 from datetime import date
 from decimal import Decimal
 import re
+from typing import Any
 
 from pydantic import field_validator
 from sqlmodel import SQLModel, Field
@@ -149,6 +150,7 @@ class PrintingCollectionRead(SQLModel):
     eur_price: Decimal | None = None
     eur_foil_price: Decimal | None = None
     eur_etched_price: Decimal | None = None
+    filter_data: dict[str, Any] | None = None
 
     copies: list[OwnedCopyRead] = Field(default_factory=list)
 
@@ -160,5 +162,6 @@ class CardCollectionRead(SQLModel):
     mana_cost: str | None = None
     type_line: str | None = None
     oracle_text: str | None = None
+    filter_data: dict[str, Any] | None = None
 
     printings: list[PrintingCollectionRead] = Field(default_factory=list)

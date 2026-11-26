@@ -22,6 +22,7 @@ export interface Printing {
   eur_price: number | string | null;
   eur_foil_price: number | string | null;
   eur_etched_price: number | string | null;
+  filter_data?: Record<string, unknown> | null;
   copies: OwnedCopy[];
 }
 
@@ -32,6 +33,7 @@ export interface Card {
   mana_cost: string | null;
   type_line: string | null;
   oracle_text: string | null;
+  filter_data?: Record<string, unknown> | null;
   printings: Printing[];
 }
 

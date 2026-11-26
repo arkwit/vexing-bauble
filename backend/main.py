@@ -29,9 +29,11 @@ from services.scryfall import (
     get_cards_by_ids,
 )
 from services.scryfall_catalog import (
+    card_filter_data,
     get_catalog_status,
     initialize_catalog_status,
     mark_catalog_sync_starting,
+    printing_filter_data,
     sync_scryfall_catalog,
 )
 from services.pricing import current_euro_price, euro_prices_from_scryfall
@@ -671,11 +673,14 @@ async def import_scryfall_printing(
             mana_cost=scryfall_card.get("mana_cost"),
             type_line=scryfall_card.get("type_line"),
             oracle_text=scryfall_card.get("oracle_text"),
+            filter_data=card_filter_data(scryfall_card),
         )
 
         session.add(card)
         session.commit()
         session.refresh(card)
+    elif card.filter_data is None:
+        card.filter_data = card_filter_data(scryfall_card)
 
     # Step 4: Extract image information
     image_uris = scryfall_card.get("image_uris", {})
@@ -700,6 +705,7 @@ async def import_scryfall_printing(
         released_at=scryfall_card.get("released_at"),
         finish_options=",".join(scryfall_card.get("finishes") or []),
         language=scryfall_card.get("lang"),
+        filter_data=printing_filter_data(scryfall_card),
         **euro_prices_from_scryfall(scryfall_card),
     )
 
@@ -746,6 +752,7 @@ def get_collection(session: Session = Depends(get_session)):
                 "mana_cost": card.mana_cost,
                 "type_line": card.type_line,
                 "oracle_text": card.oracle_text,
+                "filter_data": card.filter_data,
                 "printings": [],
             },
         )
@@ -761,6 +768,7 @@ def get_collection(session: Session = Depends(get_session)):
                 "eur_price": printing.eur_price,
                 "eur_foil_price": printing.eur_foil_price,
                 "eur_etched_price": printing.eur_etched_price,
+                "filter_data": printing.filter_data,
                 "copies": [],
             }
             printings_by_id[printing.id] = printing_data
@@ -850,6 +858,7 @@ async def import_manabox_collection(
                 mana_cost=scryfall_card.get("mana_cost"),
                 type_line=scryfall_card.get("type_line"),
                 oracle_text=scryfall_card.get("oracle_text"),
+                filter_data=card_filter_data(scryfall_card),
             )
             session.add(card)
             session.flush()
@@ -864,16 +873,19 @@ async def import_manabox_collection(
     new_printings = []
 
     for scryfall_id, scryfall_card in cards_by_scryfall_id.items():
+        oracle_id = scryfall_card["oracle_id"]
+        card = cards_by_oracle_id[oracle_id]
+        if card.id is None:
+            raise HTTPException(
+                status_code=500,
+                detail="Could not create card identity.",
+            )
+
+        if card.filter_data is None:
+            card.filter_data = card_filter_data(scryfall_card)
+
         printing = printings_by_scryfall_id.get(scryfall_id)
         if printing is None:
-            oracle_id = scryfall_card["oracle_id"]
-            card = cards_by_oracle_id[oracle_id]
-            if card.id is None:
-                raise HTTPException(
-                    status_code=500,
-                    detail="Could not create card identity.",
-                )
-
             image_uris = scryfall_card.get("image_uris") or {}
             if not image_uris:
                 faces = scryfall_card.get("card_faces", [])
@@ -893,9 +905,11 @@ async def import_manabox_collection(
                 released_at=scryfall_card.get("released_at"),
                 finish_options=",".join(scryfall_card.get("finishes") or []),
                 language=scryfall_card.get("lang"),
+                filter_data=printing_filter_data(scryfall_card),
             )
             new_printings.append(printing)
 
+        printing.filter_data = printing_filter_data(scryfall_card)
         for field, value in euro_prices_from_scryfall(scryfall_card).items():
             setattr(printing, field, value)
         session.add(printing)

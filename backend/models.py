@@ -1,6 +1,8 @@
+from sqlalchemy import JSON
 from sqlmodel import SQLModel, Field
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 
 class Card(SQLModel, table=True):
@@ -18,6 +20,7 @@ class Card(SQLModel, table=True):
     latest_rarity: str | None = None
     latest_released_at: str | None = None
     latest_finishes: str | None = None
+    filter_data: dict[str, Any] | None = Field(default=None, sa_type=JSON)
 
 
 class Printing(SQLModel, table=True):
@@ -39,12 +42,14 @@ class Printing(SQLModel, table=True):
     eur_price: Decimal | None = None
     eur_foil_price: Decimal | None = None
     eur_etched_price: Decimal | None = None
+    filter_data: dict[str, Any] | None = Field(default=None, sa_type=JSON)
 
 
 class ScryfallCatalogState(SQLModel, table=True):
     id: int = Field(default=1, primary_key=True)
     bulk_updated_at: str
     price_data_version: int = 0
+    filter_data_version: int = 0
 
 
 class Binder(SQLModel, table=True):

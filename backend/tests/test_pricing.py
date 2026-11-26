@@ -20,6 +20,7 @@ from main import (
     update_copies,
 )
 from models import Binder, Card, Printing
+from services.scryfall_catalog import card_filter_data, printing_filter_data
 from schemas import (
     BinderCreate,
     BinderUpdate,
@@ -248,6 +249,12 @@ class DatabaseMigrationTests(unittest.TestCase):
                             "PRAGMA table_info(printing)"
                         )
                     }
+                    card_columns = {
+                        row[1]
+                        for row in connection.exec_driver_sql(
+                            "PRAGMA table_info(card)"
+                        )
+                    }
                     catalog_state_columns = {
                         row[1]
                         for row in connection.exec_driver_sql(
@@ -299,6 +306,9 @@ class DatabaseMigrationTests(unittest.TestCase):
             }.issubset(printing_columns)
         )
         self.assertIn("price_data_version", catalog_state_columns)
+        self.assertIn("filter_data_version", catalog_state_columns)
+        self.assertIn("filter_data", card_columns)
+        self.assertIn("filter_data", printing_columns)
         self.assertIn("art_crop_uri", printing_columns)
         self.assertTrue({"color", "cover_printing_id"}.issubset(binder_columns))
         self.assertEqual(migrated_binder_color, "#5b9465")
@@ -432,6 +442,51 @@ class PricingTests(unittest.TestCase):
 
         self.assertEqual(current_euro_price(printing, "Paper/Proxy"), Decimal("0"))
         self.assertIsNone(current_euro_price(printing, "Foil"))
+
+
+class ScryfallFilterMetadataTests(unittest.TestCase):
+    def test_filter_metadata_keeps_card_and_printing_properties(self):
+        card_data = {
+            "colors": ["G"],
+            "color_identity": ["G"],
+            "cmc": 2.0,
+            "legalities": {"commander": "legal"},
+            "card_faces": [
+                {
+                    "name": "Front Face",
+                    "power": "2",
+                    "image_uris": {"normal": "https://example.invalid/card.jpg"},
+                }
+            ],
+            "artist": "Card Artist",
+            "set": "tst",
+            "set_name": "Test Set",
+            "lang": "en",
+            "finishes": ["nonfoil", "foil"],
+            "prices": {"eur": "1.25"},
+        }
+
+        self.assertEqual(
+            card_filter_data(card_data),
+            {
+                "colors": ["G"],
+                "color_identity": ["G"],
+                "cmc": 2.0,
+                "legalities": {"commander": "legal"},
+                "card_faces": [{"name": "Front Face", "power": "2"}],
+            },
+        )
+        self.assertEqual(
+            printing_filter_data(card_data),
+            {
+                "artist": "Card Artist",
+                "lang": "en",
+                "set": "tst",
+                "set_name": "Test Set",
+                "finishes": ["nonfoil", "foil"],
+                "prices": {"eur": "1.25"},
+            },
+        )
 
 
 if __name__ == "__main__":

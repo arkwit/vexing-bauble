@@ -3,7 +3,7 @@ from typing import Any
 import httpx
 
 BASE_URL = "https://api.scryfall.com"
-HEADERS = {"User-Agent": "Vexing-Bauble/0.1", "Accept": "application/json"}
+HEADERS = {"User-Agent": "Vexing-Bauble/0.2", "Accept": "application/json"}
 
 
 async def get_card_by_id(scryfall_id: str):

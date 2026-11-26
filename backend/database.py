@@ -17,6 +17,7 @@ def create_db_and_tables():
             "latest_rarity": "TEXT",
             "latest_released_at": "TEXT",
             "latest_finishes": "TEXT",
+            "filter_data": "JSON",
         },
         "printing": {
             "set_name": "TEXT",
@@ -28,9 +29,11 @@ def create_db_and_tables():
             "eur_price": "NUMERIC",
             "eur_foil_price": "NUMERIC",
             "eur_etched_price": "NUMERIC",
+            "filter_data": "JSON",
         },
         "scryfallcatalogstate": {
             "price_data_version": "INTEGER NOT NULL DEFAULT 0",
+            "filter_data_version": "INTEGER NOT NULL DEFAULT 0",
         },
         "ownedcopy": {
             "binder_id": "INTEGER REFERENCES binder(id)",
