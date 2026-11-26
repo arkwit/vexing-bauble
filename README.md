@@ -50,3 +50,12 @@ from the dashboard's change calculation.
 Use **Settings** on a collection page to set the default language, condition,
 and finish for new copies. These preferences are saved in the current browser.
 New copies use the current local date as their purchase-date default.
+
+## Tests
+
+`npm test` runs all tests: the frontend logic (`app/*.test.ts`) with Node's
+built-in test runner, and the backend tests (`backend/tests`) with unittest.
+`npm test -- frontend` or `npm test -- backend` runs a single suite. Backend
+tests use temporary databases (`backend/tests/support.py`) and fail if they
+try to reach Scryfall; the runner also points `VEXING_BAUBLE_DATABASE` at a
+throwaway file, so no test can touch the real collection.

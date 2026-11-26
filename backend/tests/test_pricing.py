@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
@@ -201,7 +202,9 @@ class DatabaseMigrationTests(unittest.TestCase):
     def test_legacy_schema_migrations_are_added_idempotently(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             database_path = Path(temporary_directory) / "legacy.db"
-            with sqlite3.connect(database_path) as connection:
+            # closing(): sqlite3's own context manager only ends the
+            # transaction, and on Windows the open file blocks the cleanup.
+            with closing(sqlite3.connect(database_path)) as connection:
                 connection.executescript(
                     """
                     CREATE TABLE card (id INTEGER PRIMARY KEY, name TEXT);

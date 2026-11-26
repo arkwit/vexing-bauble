@@ -1,6 +1,15 @@
+import os
+from pathlib import Path
+
 from sqlmodel import SQLModel, create_engine, Session
 
-DATABASE_URL = "sqlite:///./collection.db"
+# VEXING_BAUBLE_DATABASE points the backend at another file; the test runner
+# uses it so that no test can touch the real collection.
+DATABASE_PATH = Path(
+    os.environ.get("VEXING_BAUBLE_DATABASE")
+    or Path(__file__).resolve().parent / "collection.db"
+)
+DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
 
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 

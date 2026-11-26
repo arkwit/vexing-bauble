@@ -26,37 +26,37 @@ Arbeitspakete (AP) auf. Jedes Paket lässt sich einzeln umsetzen, testen und com
 Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilschritte ·
 **L** = sollte in mehrere Commits/Teilschritte zerlegt werden.
 
-| AP | Arbeitspaket | Größe | Voraussetzung |
-|---|---|---|---|
-| **0** | **Fundament** | | |
-| 0.1 | Projektstand in Git sichern | S | – |
-| 0.2 | Versionierte Migrationen + automatisches Backup | M | 0.1 |
-| 0.3 | Testgrundlage (Backend + Frontend-Logik) | S | 0.1 |
-| 0.4 | Wiederverwendbare UI-Bausteine | M | 0.1 |
-| **1** | **Sammlung sauber halten** | | |
-| 1.1 | ManaBox-Import ohne Duplikate | M | 0.3 |
-| 1.2 | Export und Backup per Knopf | S | 0.2 |
-| 1.3 | Verlauf und Rückgängig | M | 0.2 |
-| **2** | **Lagerorte und Decks** | | |
-| 2.1 | Binder werden Lagerorte | S | 0.4 |
-| 2.2 | Datenmodell für Decks | L | 0.2, 2.1 |
-| 2.3 | Deck-Seiten und Umwandlung | M | 2.2 |
-| 2.4 | Verleihen | S | 2.2 |
-| **3** | **Deckbuilding (Vorbild Archidekt)** | | |
-| 3.1 | Deck-Editor | L | 2.3, 0.4 |
-| 3.2 | Kategorien und Ansichten | M–L | 3.1 |
-| 3.3 | Statistiken und Formatprüfung | M | 3.1 |
-| **4** | **Decks physisch nutzen** | | |
-| 4.1 | Deck bauen (Entnahmeliste) | M–L | 3.1, 1.3 |
-| 4.2 | Deck zerlegen (Rückräumliste) | S–M | 4.1 |
-| 4.3 | Deck-Status und Konfliktübersicht | M | 4.1 |
-| **5** | **Proxies drucken** | | |
-| 5.1 | Druckansicht | M | – (jederzeit vorziehbar) |
-| 5.2 | Druckaufträge aus der App | S–M | 5.1, 4.3 |
-| **6** | **Wert und Handel** | | |
-| 6.1 | Preisverlauf | M | 0.2 |
-| 6.2 | Preisalarme | S | 6.1 |
-| 6.3 | Tauschliste | M | 3.1 |
+| AP | Arbeitspaket | Größe | Voraussetzung | Stand |
+|---|---|---|---|---|
+| **0** | **Fundament** | | | |
+| 0.1 | Projektstand in Git sichern | S | – | ✓ |
+| 0.2 | Versionierte Migrationen + automatisches Backup | M | 0.1 | |
+| 0.3 | Testgrundlage (Backend + Frontend-Logik) | S | 0.1 | ✓ |
+| 0.4 | Wiederverwendbare UI-Bausteine | M | 0.1 | |
+| **1** | **Sammlung sauber halten** | | | |
+| 1.1 | ManaBox-Import ohne Duplikate | M | 0.3 | |
+| 1.2 | Export und Backup per Knopf | S | 0.2 | |
+| 1.3 | Verlauf und Rückgängig | M | 0.2 | |
+| **2** | **Lagerorte und Decks** | | | |
+| 2.1 | Binder werden Lagerorte | S | 0.4 | |
+| 2.2 | Datenmodell für Decks | L | 0.2, 2.1 | |
+| 2.3 | Deck-Seiten und Umwandlung | M | 2.2 | |
+| 2.4 | Verleihen | S | 2.2 | |
+| **3** | **Deckbuilding (Vorbild Archidekt)** | | | |
+| 3.1 | Deck-Editor | L | 2.3, 0.4 | |
+| 3.2 | Kategorien und Ansichten | M–L | 3.1 | |
+| 3.3 | Statistiken und Formatprüfung | M | 3.1 | |
+| **4** | **Decks physisch nutzen** | | | |
+| 4.1 | Deck bauen (Entnahmeliste) | M–L | 3.1, 1.3 | |
+| 4.2 | Deck zerlegen (Rückräumliste) | S–M | 4.1 | |
+| 4.3 | Deck-Status und Konfliktübersicht | M | 4.1 | |
+| **5** | **Proxies drucken** | | | |
+| 5.1 | Druckansicht | M | – (jederzeit vorziehbar) | |
+| 5.2 | Druckaufträge aus der App | S–M | 5.1, 4.3 | |
+| **6** | **Wert und Handel** | | | |
+| 6.1 | Preisverlauf | M | 0.2 | |
+| 6.2 | Preisalarme | S | 6.1 | |
+| 6.3 | Tauschliste | M | 3.1 | |
 
 ## Zielbild Datenmodell
 
