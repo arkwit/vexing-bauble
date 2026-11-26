@@ -1,13 +1,19 @@
 import asyncio
+import shutil
+import tempfile
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from anyio import from_thread
 from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 import httpx
 
+from backup import create_backup_archive
 from database import create_db_and_tables, get_session
 from models import Binder, Card, Printing, OwnedCopy
 from schemas import (
@@ -783,6 +789,7 @@ def get_collection(session: Session = Depends(get_session)):
                 "scryfall_id": printing.scryfall_id,
                 "set_code": printing.set_code,
                 "collector_number": printing.collector_number,
+                "set_name": printing.set_name,
                 "rarity": printing.rarity,
                 "image_uri": printing.image_uri,
                 "eur_price": printing.eur_price,
@@ -796,6 +803,24 @@ def get_collection(session: Session = Depends(get_session)):
         printing_data["copies"].append(copy)
 
     return list(collection_by_card.values())
+
+
+@app.get("/backup")
+def download_backup(session: Session = Depends(get_session)):
+    database_path = Path(session.get_bind().url.database)
+    directory = Path(tempfile.mkdtemp(prefix="vexing-bauble-backup-"))
+    try:
+        archive = create_backup_archive(database_path, directory)
+    except Exception:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    # The temporary directory goes once the response has been sent.
+    return FileResponse(
+        archive,
+        media_type="application/zip",
+        filename=archive.name,
+        background=BackgroundTask(shutil.rmtree, directory, ignore_errors=True),
+    )
 
 
 def collection_fingerprint(session: Session) -> CollectionFingerprint:

@@ -4428,3 +4428,42 @@ a:focus-visible {
 .import-nothing-new {
   margin: 0 0 18px;
 }
+
+/* Export and backup (export-dialog.tsx) */
+.export-modal {
+  width: min(100%, 680px);
+}
+
+.export-options {
+  display: grid;
+  gap: 10px;
+}
+
+.export-option {
+  min-height: 0;
+}
+
+.export-option .file-picker-controls {
+  flex: 0 0 auto;
+}
+
+.export-option .file-picker-icon .progress-spinner {
+  width: 16px;
+  height: 16px;
+}
+
+.export-restore-help {
+  margin: 14px 0 0;
+}
+
+@media (max-width: 560px) {
+  .export-option {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .export-option .file-picker-controls {
+    justify-content: flex-end;
+  }
+}

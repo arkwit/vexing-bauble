@@ -14,6 +14,7 @@ const HEADER = [
   "Purchase price currency",
   "Condition",
   "Language",
+  "Proxy",
 ];
 
 function csvRow(values: Record<string, string>) {
@@ -77,6 +78,19 @@ describe("parseManaBoxCsv finishes", () => {
     assert.deepEqual(
       result.previewRows.map((row) => row.finish),
       ["Nonfoil", "Foil", "Etched", "Nonfoil", "Foil"]
+    );
+  });
+
+  test("ManaBox's Proxy column marks proxies, whatever the foil", () => {
+    const result = parseRows([
+      { "Scryfall ID": "a", Foil: "foil", Proxy: "true" },
+      { "Scryfall ID": "b", Foil: "normal", Proxy: "false" },
+      { "Scryfall ID": "c", Foil: "normal" },
+    ]);
+
+    assert.deepEqual(
+      result.previewRows.map((row) => row.finish),
+      ["Paper/Proxy", "Nonfoil", "Nonfoil"]
     );
   });
 

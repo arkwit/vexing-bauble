@@ -153,6 +153,7 @@ class PrintingCollectionRead(SQLModel):
     scryfall_id: str
     set_code: str
     collector_number: str
+    set_name: str | None = None
     rarity: str | None = None
     image_uri: str | None = None
     eur_price: Decimal | None = None

@@ -16,6 +16,7 @@ export interface Printing {
   scryfall_id: string;
   set_code: string;
   collector_number: string;
+  set_name?: string | null;
   rarity: string | null;
   image_uri: string | null;
   art_crop_uri?: string | null;

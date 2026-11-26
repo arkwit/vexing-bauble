@@ -236,30 +236,45 @@ export function normalizeCondition(value: string) {
   }
 }
 
+// Scryfall's language codes, which ManaBox exports, and the names the app stores.
+const LANGUAGE_NAMES: Record<string, string> = {
+  ar: "Arabic",
+  de: "German",
+  en: "English",
+  es: "Spanish",
+  fr: "French",
+  grc: "Ancient Greek",
+  he: "Hebrew",
+  it: "Italian",
+  ja: "Japanese",
+  ko: "Korean",
+  la: "Latin",
+  ph: "Phyrexian",
+  pt: "Portuguese",
+  ru: "Russian",
+  sa: "Sanskrit",
+  zhs: "Simplified Chinese",
+  zht: "Traditional Chinese",
+};
+
 export function normalizeLanguage(value: string) {
   const language = value.trim();
-  const names: Record<string, string> = {
-    ar: "Arabic",
-    de: "German",
-    en: "English",
-    es: "Spanish",
-    fr: "French",
-    grc: "Ancient Greek",
-    he: "Hebrew",
-    it: "Italian",
-    ja: "Japanese",
-    ko: "Korean",
-    la: "Latin",
-    ph: "Phyrexian",
-    pt: "Portuguese",
-    ru: "Russian",
-    sa: "Sanskrit",
-    zhs: "Simplified Chinese",
-    zht: "Traditional Chinese",
-  };
   const normalized = language.toLowerCase().replace(/[\s_-]+/g, "");
 
-  return names[normalized] ?? language;
+  return LANGUAGE_NAMES[normalized] ?? language;
+}
+
+/** "German" → "de"; values without a known code are returned trimmed. */
+export function languageCode(value: string) {
+  const name = normalizeLanguage(value).toLowerCase();
+  const code = Object.keys(LANGUAGE_NAMES).find(
+    (key) => LANGUAGE_NAMES[key].toLowerCase() === name
+  );
+  return code ?? value.trim();
+}
+
+function isTrue(value: string) {
+  return ["true", "yes", "1"].includes(value.trim().toLowerCase());
 }
 
 export function parseManaBoxCsv(content: string): ManaBoxParseResult {
@@ -363,10 +378,13 @@ export function parseManaBoxCsv(content: string): ManaBoxParseResult {
     }
 
     const condition = normalizeCondition(readField(row, columns, "Condition"));
-    const finish = parseFinish(
-      readField(row, columns, "Finish"),
-      readField(row, columns, "Foil")
-    );
+    // ManaBox marks proxies in a column of their own.
+    const finish = isTrue(readField(row, columns, "Proxy"))
+      ? "Paper/Proxy"
+      : parseFinish(
+          readField(row, columns, "Finish"),
+          readField(row, columns, "Foil")
+        );
     const language = normalizeLanguage(readField(row, columns, "Language") || "en");
     const copy = {
       quantity,

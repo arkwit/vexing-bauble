@@ -55,6 +55,7 @@ import {
   type FilterRule,
 } from "./card-filters";
 import { parseScryfallSearch } from "./scryfall-search";
+import ExportDialog from "./export-dialog";
 import ManaBoxImportDialog from "./manabox-import-dialog";
 
 type CollectionManagerProps = {
@@ -858,6 +859,7 @@ export default function CollectionManager({
   const settingsError = savedCopyDefaults.error;
   const [settingsDraft, setSettingsDraft] = useState(copyDefaults);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [deckListOpen, setDeckListOpen] = useState(false);
   const [bulkCondition, setBulkCondition] = useState("");
@@ -2156,6 +2158,13 @@ export default function CollectionManager({
             disabled={busy}
           >
             ↑ Import ManaBox CSV
+          </button>
+          <button
+            className="secondary-button export-button"
+            onClick={() => setIsExportOpen(true)}
+            disabled={busy}
+          >
+            ↓ Export
           </button>
           <button
             className="secondary-button deck-list-button"
@@ -3844,6 +3853,14 @@ export default function CollectionManager({
           refreshCollection={refreshCollection}
           onClose={() => setIsImportOpen(false)}
           onImported={handleManaBoxImported}
+        />
+      )}
+
+      {isExportOpen && (
+        <ExportDialog
+          collection={collection}
+          binders={binders}
+          onClose={() => setIsExportOpen(false)}
         />
       )}
 

@@ -35,7 +35,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 0.4 | Wiederverwendbare UI-Bausteine | M | 0.1 | ✓ |
 | **1** | **Sammlung sauber halten** | | | |
 | 1.1 | ManaBox-Import ohne Duplikate | M | 0.3 | ✓ |
-| 1.2 | Export und Backup per Knopf | S | 0.2 | |
+| 1.2 | Export und Backup per Knopf | S | 0.2 | ✓ |
 | 1.3 | Verlauf und Rückgängig | M | 0.2 | |
 | **2** | **Lagerorte und Decks** | | | |
 | 2.1 | Binder werden Lagerorte | S | 0.4 | |
@@ -167,8 +167,18 @@ price_snapshot      Preisverlauf
 ### AP 1.2 Export und Backup per Knopf · S
 - CSV-Export der Sammlung im ManaBox-Spaltenformat (lässt sich wieder importieren) und in
   einem Format für Moxfield; genaue Spalten beim Umsetzen gegen deren Import-Doku prüfen.
-- Decklisten als Text exportieren (sobald es Decks gibt).
+- Decklisten als Text exportieren (sobald es Decks gibt) – wandert mit dem Text-Export
+  in AP 3.1.
 - Knopf „Backup herunterladen“: konsistente Kopie der Datenbank.
+- Umgesetzt: Knopf „Export“ neben dem Import, Dialog in `app/export-dialog.tsx`, CSV-Erzeugung
+  in `app/collection-export.ts`. Die ManaBox-CSV hat exakt die Spalten eines echten
+  ManaBox-Exports (Stand November 2026, inkl. „Proxy“ und „Added“); der Import liest die
+  ManaBox-Spalte „Proxy“ jetzt mit. Die Moxfield-CSV folgt Moxfields eigenem Exportformat
+  (Moxfields Hilfeseite war nicht abrufbar), Cardmarket-Zustände werden dabei eine Stufe
+  herabgesetzt (EX → NM, GD → LP, LP → MP, PL → HP, PO → D).
+- Backup: `GET /backup` schreibt per `VACUUM INTO` einen konsistenten Snapshot, packt ihn
+  mit einer README zur Wiederherstellung als Zip (~45 MB statt ~230 MB) und räumt danach
+  auf; `app/api/backup/route.ts` reicht ihn an den Browser durch.
 - **Fertig, wenn** eine exportierte CSV sich wieder importieren lässt, ohne Duplikate
   (dank AP 1.1).
 
