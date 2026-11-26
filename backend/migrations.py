@@ -243,6 +243,79 @@ def _baseline(connection: sqlite3.Connection) -> None:
         connection.execute(create_trigger)
 
 
+# --- Version 2: activity log, ids that are never reused ---------------------
+#
+# The activity log (AP 1.3) restores deleted copies and binders under their old
+# id. SQLite reuses the highest id once its row is deleted, unless the table is
+# declared AUTOINCREMENT, which needs a rebuild: create the new table, copy the
+# rows, drop the old one, rename (https://www.sqlite.org/lang_altertable.html).
+
+_STABLE_ID_TABLES: list[tuple[str, str, str, list[str]]] = [
+    (
+        "binder",
+        """
+        CREATE TABLE binder_v2 (
+            id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            name VARCHAR(80) NOT NULL,
+            color VARCHAR NOT NULL,
+            cover_printing_id INTEGER,
+            FOREIGN KEY(cover_printing_id) REFERENCES printing (id)
+        )
+        """,
+        "id, name, color, cover_printing_id",
+        ["CREATE UNIQUE INDEX ix_binder_name ON binder (name)"],
+    ),
+    (
+        "ownedcopy",
+        """
+        CREATE TABLE ownedcopy_v2 (
+            id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            printing_id INTEGER NOT NULL,
+            binder_id INTEGER,
+            condition VARCHAR NOT NULL,
+            finish VARCHAR NOT NULL,
+            language VARCHAR NOT NULL,
+            purchase_price NUMERIC,
+            purchase_date DATE,
+            notes VARCHAR,
+            FOREIGN KEY(printing_id) REFERENCES printing (id),
+            FOREIGN KEY(binder_id) REFERENCES binder (id)
+        )
+        """,
+        "id, printing_id, binder_id, condition, finish, language, "
+        "purchase_price, purchase_date, notes",
+        ["CREATE INDEX ix_ownedcopy_binder_id ON ownedcopy (binder_id)"],
+    ),
+]
+
+
+def _activity_log(connection: sqlite3.Connection) -> None:
+    # Foreign keys are not enforced on this connection, so the referenced
+    # binder table may briefly be missing.
+    for table, create_table, columns, create_indexes in _STABLE_ID_TABLES:
+        connection.execute(create_table)
+        connection.execute(
+            f"INSERT INTO {table}_v2 ({columns}) SELECT {columns} FROM {table}"
+        )
+        connection.execute(f"DROP TABLE {table}")
+        connection.execute(f"ALTER TABLE {table}_v2 RENAME TO {table}")
+        for create_index in create_indexes:
+            connection.execute(create_index)
+
+    connection.execute(
+        """
+        CREATE TABLE activitylog (
+            id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            created_at DATETIME NOT NULL,
+            action VARCHAR NOT NULL,
+            summary VARCHAR NOT NULL,
+            payload JSON NOT NULL,
+            undone_at DATETIME
+        )
+        """
+    )
+
+
 # --- Registry ---------------------------------------------------------------
 
 Migration = Callable[[sqlite3.Connection], None]
@@ -250,6 +323,7 @@ Migration = Callable[[sqlite3.Connection], None]
 # MIGRATIONS[n - 1] upgrades a database from version n - 1 to version n.
 MIGRATIONS: list[Migration] = [
     _baseline,
+    _activity_log,
 ]
 
 

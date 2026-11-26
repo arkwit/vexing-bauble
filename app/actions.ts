@@ -262,14 +262,40 @@ export async function updateManyOwnedCopies(
   });
 }
 
+/** `reason` explains the deletion in the history, e.g. "no longer in the ManaBox export". */
 export async function deleteManyOwnedCopies(
-  copyIds: number[]
+  copyIds: number[],
+  reason?: string
 ): Promise<{ deleted: number }> {
   return backendFetch("/copies/bulk-delete", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ copy_ids: copyIds }),
+    body: JSON.stringify({ copy_ids: copyIds, reason: reason ?? null }),
   });
+}
+
+export interface ActivityEntry {
+  id: number;
+  /** UTC, e.g. "2026-11-26T19:43:40Z". */
+  created_at: string;
+  action: "add" | "edit" | "delete" | "import" | "binder_delete" | string;
+  summary: string;
+  copy_count: number;
+  undone_at: string | null;
+  /** What undoing does, e.g. "Deletes the 3 copies it created." */
+  undo_effect: string;
+  /** Why it cannot be undone right now; null if it can (or was undone). */
+  blocked_by: string | null;
+}
+
+export async function getActivity(): Promise<ActivityEntry[]> {
+  return backendFetch<ActivityEntry[]>("/activity?limit=100");
+}
+
+export async function undoActivity(
+  activityId: number
+): Promise<{ id: number; summary: string }> {
+  return backendFetch(`/activity/${activityId}/undo`, { method: "POST" });
 }
 
 export interface CollectionFingerprint {

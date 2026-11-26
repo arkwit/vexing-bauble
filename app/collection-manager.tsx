@@ -56,6 +56,7 @@ import {
 } from "./card-filters";
 import { parseScryfallSearch } from "./scryfall-search";
 import ExportDialog from "./export-dialog";
+import HistoryView from "./history-view";
 import ManaBoxImportDialog from "./manabox-import-dialog";
 
 type CollectionManagerProps = {
@@ -1070,6 +1071,8 @@ export default function CollectionManager({
       ? "Unassigned copies"
       : activeBinder?.name ?? "Cards on the shelf";
   const isDashboard = selectedBinderView === "dashboard";
+  const isHistory = selectedBinderView === "history";
+  const isCollectionView = !isDashboard && !isHistory;
   const visiblePrintings = useMemo(() => {
     const terms = printingQuery
       .trim()
@@ -1389,6 +1392,14 @@ export default function CollectionManager({
       }
       return [...current.filter((value) => value !== "C"), color];
     });
+  }
+
+  async function refreshCollectionAndBinders() {
+    const [, updatedBinders] = await Promise.all([
+      refreshCollection(),
+      getBinders(),
+    ]);
+    setBinders(updatedBinders);
   }
 
   async function refreshCollection() {
@@ -2092,6 +2103,14 @@ export default function CollectionManager({
               <span aria-hidden="true">▤</span>
               Unassigned
             </Link>
+            <Link
+              className={`side-navigation-link${isHistory ? " selected" : ""}`}
+              href="/history"
+              aria-current={isHistory ? "page" : undefined}
+            >
+              <span aria-hidden="true">↺</span>
+              History
+            </Link>
             <p className="side-navigation-label side-navigation-binders">
               BINDERS
             </p>
@@ -2136,15 +2155,19 @@ export default function CollectionManager({
           <h1>
             {isDashboard
               ? "Collection overview"
-              : activeBinder?.name ?? activeBinderName}
+              : isHistory
+                ? "History"
+                : activeBinder?.name ?? activeBinderName}
           </h1>
           <p className="hero-description">
             {isDashboard
               ? "Your collection at a glance."
-              : "Every printing, every copy, all in one place."}
+              : isHistory
+                ? "Every change to your copies and binders, and the way back."
+                : "Every printing, every copy, all in one place."}
           </p>
         </div>
-        {!isDashboard && <div className="hero-actions">
+        {isCollectionView && <div className="hero-actions">
           <button
             className="secondary-button settings-button"
             onClick={openSettingsDialog}
@@ -2184,7 +2207,7 @@ export default function CollectionManager({
         </div>}
       </section>
 
-      {!isDashboard && catalogStatus &&
+      {isCollectionView && catalogStatus &&
         (catalogStatus.status !== "ready" ||
           catalogStatus.refreshing ||
           catalogStatus.error) && (
@@ -2375,7 +2398,11 @@ export default function CollectionManager({
         )}
       </section>}
 
-      {!isDashboard && <section className="collection-section">
+      {isHistory && (
+        <HistoryView onChanged={refreshCollectionAndBinders} />
+      )}
+
+      {isCollectionView && <section className="collection-section">
         <div className="section-heading">
           <div className="inventory-heading">
             {activeBinder && (

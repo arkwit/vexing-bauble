@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 import httpx
 
+import activity
 from backup import create_backup_archive
 from database import create_db_and_tables, get_session
 from models import Binder, Card, Printing, OwnedCopy
@@ -29,6 +30,7 @@ from schemas import (
     OwnedCopyUpdate,
     BulkCopyDelete,
     BulkCopyUpdate,
+    ActivityRead,
     CardCollectionRead,
     CollectionFingerprint,
     ManaBoxImportRequest,
@@ -219,10 +221,18 @@ def delete_binder(binder_id: int, session: Session = Depends(get_session)):
     copies = session.exec(
         select(OwnedCopy).where(OwnedCopy.binder_id == binder_id)
     ).all()
+    changes = []
     for copy in copies:
-        copy.binder_id = None
+        changes.append((copy, activity.apply_changes(copy, {"binder_id": None})))
         session.add(copy)
 
+    summary = f"Deleted the binder {binder.name}"
+    if copies:
+        unassigned = "1 copy" if len(copies) == 1 else f"{len(copies):,} copies"
+        summary += f" ({unassigned} now unassigned)"
+    activity.record(
+        session, "binder_delete", summary, updated=changes, binder=binder
+    )
     session.delete(binder)
     session.commit()
     return {"message": "Binder deleted; its copies are now unassigned."}
@@ -350,6 +360,13 @@ def delete_copies(
     if len(copies) != len(copy_ids):
         raise HTTPException(status_code=404, detail="One or more copies were not found.")
 
+    summary = activity.summarize(
+        session,
+        [copy.printing_id for copy in copies],
+        "Deleted",
+        f" ({request.reason})" if request.reason else "",
+    )
+    activity.record(session, "delete", summary, deleted=copies)
     for copy in copies:
         session.delete(copy)
 
@@ -392,10 +409,28 @@ def update_copies(
     if len(copies) != len(copy_ids):
         raise HTTPException(status_code=404, detail="One or more copies were not found.")
 
+    changes = []
     for copy in copies:
-        for key, value in update_data.items():
-            setattr(copy, key, value)
+        before = activity.apply_changes(copy, update_data)
         session.add(copy)
+        if before:
+            changes.append((copy, before))
+
+    if changes:
+        if set(update_data) == {"binder_id"}:
+            binder = (
+                session.get(Binder, update_data["binder_id"])
+                if update_data["binder_id"] is not None
+                else None
+            )
+            verb, suffix = ("Moved", f" to {binder.name}") if binder else ("Unassigned", "")
+        else:
+            fields = sorted({field for _, before in changes for field in before})
+            verb, suffix = f"Changed {activity.describe_fields(fields)} of", ""
+        summary = activity.summarize(
+            session, [copy.printing_id for copy, _ in changes], verb, suffix
+        )
+        activity.record(session, "edit", summary, updated=changes)
 
     session.commit()
     for copy in copies:
@@ -447,6 +482,13 @@ def create_copy(
     new_copy = OwnedCopy(**copy_values)
 
     session.add(new_copy)
+    session.flush()
+    activity.record(
+        session,
+        "add",
+        activity.summarize(session, [printing_id], "Added"),
+        created=[new_copy],
+    )
     session.commit()
     session.refresh(new_copy)
 
@@ -470,10 +512,16 @@ def update_copy(
     if "binder_id" in update_data:
         validate_binder_id(session, update_data["binder_id"])
 
-    for key, value in update_data.items():
-        setattr(existing_copy, key, value)
-
+    before = activity.apply_changes(existing_copy, update_data)
     session.add(existing_copy)
+    if before:
+        verb = f"Changed {activity.describe_fields(before)} of"
+        activity.record(
+            session,
+            "edit",
+            activity.summarize(session, [existing_copy.printing_id], verb),
+            updated=[(existing_copy, before)],
+        )
     session.commit()
     session.refresh(existing_copy)
 
@@ -489,6 +537,12 @@ def delete_copy(copy_id: int, session: Session = Depends(get_session)):
     if existing_copy is None:
         raise HTTPException(status_code=404, detail="Copy not found.")
 
+    activity.record(
+        session,
+        "delete",
+        activity.summarize(session, [existing_copy.printing_id], "Deleted"),
+        deleted=[existing_copy],
+    )
     session.delete(existing_copy)
     session.commit()
 
@@ -805,6 +859,20 @@ def get_collection(session: Session = Depends(get_session)):
     return list(collection_by_card.values())
 
 
+@app.get("/activity", response_model=list[ActivityRead])
+def get_activity(
+    limit: int = Query(default=100, ge=1, le=500),
+    session: Session = Depends(get_session),
+):
+    return activity.list_activity(session, limit)
+
+
+@app.post("/activity/{activity_id}/undo")
+def undo_activity(activity_id: int, session: Session = Depends(get_session)):
+    entry = activity.undo(session, activity_id)
+    return {"id": entry.id, "summary": entry.summary}
+
+
 @app.get("/backup")
 def download_backup(session: Session = Depends(get_session)):
     database_path = Path(session.get_bind().url.database)
@@ -1015,6 +1083,18 @@ def import_manabox_collection(
             )
 
     session.add_all(new_copies)
+    session.flush()
+    activity.record(
+        session,
+        "import",
+        activity.summarize(
+            session,
+            [copy.printing_id for copy in new_copies],
+            "Imported",
+            " from ManaBox",
+        ),
+        created=new_copies,
+    )
     session.commit()
 
     return {

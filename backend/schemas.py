@@ -146,6 +146,8 @@ class BulkCopyUpdate(SQLModel):
 
 class BulkCopyDelete(SQLModel):
     copy_ids: list[int] = Field(min_length=1)
+    # Why, for the activity log, e.g. "no longer in the ManaBox export".
+    reason: str | None = Field(default=None, max_length=120)
 
 
 class PrintingCollectionRead(SQLModel):
@@ -174,3 +176,15 @@ class CardCollectionRead(SQLModel):
     filter_data: dict[str, Any] | None = None
 
     printings: list[PrintingCollectionRead] = Field(default_factory=list)
+
+
+class ActivityRead(SQLModel):
+    id: int
+    created_at: str
+    action: str
+    summary: str
+    copy_count: int
+    undone_at: str | None = None
+    undo_effect: str
+    # Why it cannot be undone right now; None if it can (or was undone).
+    blocked_by: str | None = None

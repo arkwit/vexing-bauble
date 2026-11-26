@@ -4467,3 +4467,140 @@ a:focus-visible {
     justify-content: flex-end;
   }
 }
+
+/* History (history-view.tsx) */
+.history-section {
+  max-width: 900px;
+}
+
+.history-list {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+
+.history-entry {
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #101713;
+}
+
+.history-entry.undone {
+  opacity: 0.6;
+}
+
+.history-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #354c3a;
+  border-radius: 50%;
+  color: #9bd2a5;
+  background: #1b2b20;
+  font-size: 15px;
+}
+
+.history-body {
+  min-width: 0;
+}
+
+.history-summary {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.history-entry.undone .history-summary {
+  text-decoration: line-through;
+  text-decoration-color: var(--muted);
+}
+
+.history-meta {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.history-blocked {
+  margin: 6px 0 0;
+  color: #e2b86f;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.history-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid #48604d;
+  border-radius: 6px;
+  background: #141d17;
+}
+
+.history-confirm p {
+  margin: 0;
+  color: #c9d6cc;
+  font-size: 12px;
+}
+
+.history-confirm > div {
+  display: flex;
+  gap: 8px;
+}
+
+.history-badge {
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.history-empty {
+  padding: 22px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.history-empty strong {
+  color: var(--ink);
+}
+
+.history-empty p {
+  margin: 6px 0 0;
+}
+
+.history-footnote {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@media (max-width: 560px) {
+  .history-entry {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+
+  .history-undo,
+  .history-badge {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

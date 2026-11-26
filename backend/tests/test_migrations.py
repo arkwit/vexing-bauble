@@ -64,6 +64,11 @@ class MigrationTestCase(unittest.TestCase):
     def migrate(self):
         return migrations.migrate(self.database_path, self.backup_directory)
 
+    def migrate_to(self, version: int):
+        """Migrate as code that only knew the first `version` migrations."""
+        with patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS[:version]):
+            return self.migrate()
+
     def backups(self) -> list[Path]:
         if not self.backup_directory.exists():
             return []
@@ -106,7 +111,7 @@ class ExistingDatabaseTests(MigrationTestCase):
     def create_pre_versioning_database(self):
         """A database as the code before versioning left it: full schema,
         user_version 0, some data."""
-        self.migrate()
+        self.migrate_to(1)
         with connect(self.database_path) as connection:
             connection.executescript(
                 """
@@ -126,10 +131,10 @@ class ExistingDatabaseTests(MigrationTestCase):
         self.create_pre_versioning_database()
         schema_before = schema_snapshot(self.database_path)
 
-        backup_path = self.migrate()
+        backup_path = self.migrate_to(1)
 
         self.assertEqual(schema_snapshot(self.database_path), schema_before)
-        self.assertEqual(user_version(self.database_path), len(migrations.MIGRATIONS))
+        self.assertEqual(user_version(self.database_path), 1)
         self.assertEqual(self.backups(), [backup_path])
         self.assertTrue(backup_path.name.endswith("-v0.db"))
         with connect(backup_path) as backup:
@@ -183,6 +188,98 @@ class ExistingDatabaseTests(MigrationTestCase):
 
         with self.assertRaisesRegex(RuntimeError, "only knows versions up to"):
             self.migrate()
+
+
+class ActivityLogMigrationTests(MigrationTestCase):
+    """Version 2: activity log, binder and copy ids that are never reused."""
+
+    COPIES = "SELECT * FROM ownedcopy ORDER BY id"
+    BINDERS = "SELECT * FROM binder ORDER BY id"
+
+    def fill_version_1(self):
+        self.migrate_to(1)
+        with connect(self.database_path) as connection:
+            connection.executescript(
+                """
+                INSERT INTO card (id, oracle_id, name) VALUES (1, 'o1', 'Sol Ring');
+                INSERT INTO printing (id, card_id, scryfall_id, set_code, collector_number)
+                    VALUES (1, 1, 's1', 'c21', '263');
+                INSERT INTO binder (id, name, color, cover_printing_id)
+                    VALUES (1, 'Sauron Deck', '#123456', 1), (2, 'Box', '#5b9465', NULL);
+                INSERT INTO ownedcopy (id, printing_id, binder_id, condition, finish,
+                        language, purchase_price, purchase_date, notes)
+                    VALUES (1, 1, 1, 'Near Mint', 'Foil', 'English', 0.36, '2025-09-02', 'a'),
+                           (2, 1, NULL, 'excellent', 'Nonfoil', 'German', NULL, NULL, NULL),
+                           (3, 1, 2, 'Near Mint', 'Paper/Proxy', 'English', 1.5, NULL, NULL);
+                """
+            )
+
+    def test_rows_survive_and_deleted_ids_are_not_reused(self):
+        self.fill_version_1()
+        with connect(self.database_path) as connection:
+            copies, binders = (
+                connection.execute(self.COPIES).fetchall(),
+                connection.execute(self.BINDERS).fetchall(),
+            )
+
+        backup_path = self.migrate()
+
+        self.assertTrue(backup_path.name.endswith("-v1.db"))
+        self.assertEqual(user_version(self.database_path), len(migrations.MIGRATIONS))
+        with connect(self.database_path) as connection:
+            self.assertEqual(connection.execute(self.COPIES).fetchall(), copies)
+            self.assertEqual(connection.execute(self.BINDERS).fetchall(), binders)
+            self.assertTrue(migrations._table_exists(connection, "activitylog"))
+            # The highest ids are deleted; new rows still get higher ones.
+            connection.executescript(
+                """
+                DELETE FROM ownedcopy WHERE id = 3;
+                DELETE FROM binder WHERE id = 2;
+                INSERT INTO ownedcopy (printing_id, condition, finish, language)
+                    VALUES (1, 'Near Mint', 'Nonfoil', 'English');
+                INSERT INTO binder (name, color) VALUES ('New', '#000000');
+                """
+            )
+            self.assertEqual(
+                connection.execute("SELECT max(id) FROM ownedcopy").fetchone(), (4,)
+            )
+            self.assertEqual(
+                connection.execute("SELECT max(id) FROM binder").fetchone(), (3,)
+            )
+
+    def test_legacy_database_with_added_columns_is_rebuilt(self):
+        # Tables from before binders had colors or copies had binders.
+        with connect(self.database_path) as connection:
+            connection.executescript(
+                """
+                CREATE TABLE card (id INTEGER PRIMARY KEY, oracle_id VARCHAR NOT NULL,
+                    name VARCHAR NOT NULL);
+                CREATE TABLE printing (id INTEGER PRIMARY KEY, card_id INTEGER NOT NULL,
+                    scryfall_id VARCHAR NOT NULL, set_code VARCHAR NOT NULL,
+                    collector_number VARCHAR NOT NULL);
+                CREATE TABLE binder (id INTEGER PRIMARY KEY, name VARCHAR(80) NOT NULL);
+                CREATE TABLE ownedcopy (id INTEGER PRIMARY KEY, printing_id INTEGER NOT NULL,
+                    condition VARCHAR NOT NULL, finish VARCHAR NOT NULL,
+                    language VARCHAR NOT NULL, purchase_price NUMERIC,
+                    purchase_date DATE, notes VARCHAR);
+                INSERT INTO card VALUES (1, 'o1', 'Sol Ring');
+                INSERT INTO printing VALUES (1, 1, 's1', 'c21', '263');
+                INSERT INTO binder VALUES (5, 'Old Binder');
+                INSERT INTO ownedcopy VALUES (7, 1, 'Near Mint', 'Foil', 'English', 2, NULL, NULL);
+                """
+            )
+
+        self.migrate()
+
+        with connect(self.database_path) as connection:
+            self.assertEqual(
+                connection.execute(self.BINDERS).fetchall(),
+                [(5, "Old Binder", "#5b9465", None)],
+            )
+            self.assertEqual(
+                connection.execute(self.COPIES).fetchall(),
+                [(7, 1, None, "Near Mint", "Foil", "English", 2, None, None)],
+            )
 
 
 class BackupTests(MigrationTestCase):

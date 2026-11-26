@@ -36,7 +36,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | **1** | **Sammlung sauber halten** | | | |
 | 1.1 | ManaBox-Import ohne Duplikate | M | 0.3 | ✓ |
 | 1.2 | Export und Backup per Knopf | S | 0.2 | ✓ |
-| 1.3 | Verlauf und Rückgängig | M | 0.2 | |
+| 1.3 | Verlauf und Rückgängig | M | 0.2 | ✓ |
 | **2** | **Lagerorte und Decks** | | | |
 | 2.1 | Binder werden Lagerorte | S | 0.4 | |
 | 2.2 | Datenmodell für Decks | L | 0.2, 2.1 | |
@@ -188,6 +188,19 @@ price_snapshot      Preisverlauf
   und zerlegen.
 - Seite „Verlauf“ mit „Rückgängig“ für die letzten Aktionen.
 - Bewusst vor Phase 4 eingeplant, weil dort viele Karten auf einmal umgebucht werden.
+- Umgesetzt in `backend/activity.py`: Jede Änderung an Kopien (hinzufügen, bearbeiten,
+  Bulk-Edit/Verschieben, löschen, Import) und das Löschen eines Binders schreibt in derselben
+  Transaktion einen Eintrag mit, was „Rückgängig“ braucht (angelegte IDs, gelöschte Zeilen,
+  vorher/nachher geänderter Felder, gelöschter Binder). Änderungen ohne Wirkung werden nicht
+  protokolliert. Binder anlegen und umbenennen wird nicht protokolliert.
+- Rückgängig geht Schritt für Schritt: Ein Eintrag lässt sich nur zurücknehmen, solange
+  kein späterer, noch gültiger Eintrag dieselben Kopien geändert oder einen davon
+  benötigten Binder gelöscht hat; die Seite nennt dann den Eintrag, der zuerst dran ist.
+- Migration 2 legt `activitylog` an und baut `ownedcopy` und `binder` mit AUTOINCREMENT
+  neu auf, damit IDs gelöschter Zeilen nie neu vergeben werden und „Rückgängig“ sie unter
+  ihrer alten ID wiederherstellen kann.
+- Seite „History“ (`/history`, `app/history-view.tsx`) mit den letzten 100 Einträgen und
+  einer Bestätigung, die sagt, was das Rückgängigmachen tut.
 - **Fertig, wenn** Bulk-Edit, Löschen und Import sich vollständig rückgängig machen lassen.
 
 ## Phase 2 – Lagerorte und Decks

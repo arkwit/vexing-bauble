@@ -1,6 +1,6 @@
 from sqlalchemy import JSON
 from sqlmodel import SQLModel, Field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -53,6 +53,10 @@ class ScryfallCatalogState(SQLModel, table=True):
 
 
 class Binder(SQLModel, table=True):
+    # Ids are never reused, so the activity log can restore deleted rows
+    # under their old id.
+    __table_args__ = {"sqlite_autoincrement": True}
+
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(index=True, unique=True, max_length=80)
     color: str = "#5b9465"
@@ -62,6 +66,8 @@ class Binder(SQLModel, table=True):
 
 
 class OwnedCopy(SQLModel, table=True):
+    __table_args__ = {"sqlite_autoincrement": True}
+
     id: int | None = Field(default=None, primary_key=True)
 
     printing_id: int = Field(foreign_key="printing.id")
@@ -74,3 +80,16 @@ class OwnedCopy(SQLModel, table=True):
     purchase_price: Decimal | None = None
     purchase_date: date | None = None
     notes: str | None = None
+
+
+class ActivityLog(SQLModel, table=True):
+    """One change to copies or binders, with what undoing it needs (activity.py)."""
+
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime
+    action: str
+    summary: str
+    payload: dict[str, Any] = Field(sa_type=JSON)
+    undone_at: datetime | None = None

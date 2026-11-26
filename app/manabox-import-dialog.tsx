@@ -128,7 +128,7 @@ export default function ManaBoxImportDialog({
         await importManaBoxCollection(plan.printings, plan.expectedCollection);
       }
       if (extraIds.length > 0) {
-        await deleteManyOwnedCopies(extraIds);
+        await deleteManyOwnedCopies(extraIds, "no longer in the ManaBox export");
       }
       await refreshCollection();
       onImported(
