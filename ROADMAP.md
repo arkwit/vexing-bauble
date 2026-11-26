@@ -30,7 +30,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 |---|---|---|---|---|
 | **0** | **Fundament** | | | |
 | 0.1 | Projektstand in Git sichern | S | – | ✓ |
-| 0.2 | Versionierte Migrationen + automatisches Backup | M | 0.1 | |
+| 0.2 | Versionierte Migrationen + automatisches Backup | M | 0.1 | ✓ |
 | 0.3 | Testgrundlage (Backend + Frontend-Logik) | S | 0.1 | ✓ |
 | 0.4 | Wiederverwendbare UI-Bausteine | M | 0.1 | |
 | **1** | **Sammlung sauber halten** | | | |
@@ -110,13 +110,15 @@ price_snapshot      Preisverlauf
 - **Fertig, wenn** `git status` sauber ist.
 
 ### AP 0.2 Versionierte Migrationen + automatisches Backup · M
-- Heute ergänzt `database.py` nur fehlende Spalten. Für Umbenennungen, neue Tabellen und
-  Datenübernahmen (AP 2.2) braucht es nummerierte Migrationen: Tabelle `schema_version`,
-  Migrationen laufen beim Start der Reihe nach.
-- Empfehlung: kleiner eigener Migrations-Runner statt Alembic – SQLite kann viele
-  `ALTER`-Befehle nicht direkt, und das Projekt arbeitet bereits ohne ORM-Migrationen.
+- Bisher ergänzte `database.py` nur fehlende Spalten. Für Umbenennungen, neue Tabellen und
+  Datenübernahmen (AP 2.2) braucht es nummerierte Migrationen.
+- Umgesetzt in `backend/migrations.py`: kleiner eigener Runner statt Alembic. Die Version
+  steht in SQLites `PRAGMA user_version`. Jede Migration ist reines SQL und läuft in einer
+  eigenen Transaktion, die bei einem Fehler komplett zurückgerollt wird. Migration 1
+  („Baseline“) friert das Schema von November 2026 ein.
 - Vor jeder Migration automatisch ein Backup von `collection.db` nach `backend/backups/`
-  (SQLite-Backup-API, die letzten N behalten).
+  (SQLite-Backup-API, die letzten 3 bleiben; jedes ist wegen des Katalogs ~230 MB groß).
+- Ein Test prüft, dass eine frisch migrierte Datenbank genau den Modellen entspricht.
 - **Fertig, wenn** eine bestehende Datenbank unverändert startet, ein Test eine alte
   Datenbank-Kopie migriert und vor der Migration eine Backup-Datei entsteht.
 

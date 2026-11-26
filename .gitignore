@@ -47,3 +47,6 @@ collection.db
 # python
 __pycache__/
 *.py[cod]
+
+# database backups written before migrations
+/backend/backups/
