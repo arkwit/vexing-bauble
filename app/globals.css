@@ -4222,13 +4222,14 @@ a:focus-visible {
   font-weight: 600;
 }
 
-.deck-list-grid {
+/* Version picker: card image with a version dropdown (components/version-picker.tsx) */
+.version-picker-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 18px 14px;
 }
 
-.deck-list-tile {
+.version-picker {
   min-width: 0;
   margin: 0;
   display: flex;
@@ -4236,7 +4237,7 @@ a:focus-visible {
   gap: 7px;
 }
 
-.deck-list-art {
+.version-picker-art {
   position: relative;
   overflow: hidden;
   border: 1px solid rgb(177 218 188 / 24%);
@@ -4245,16 +4246,16 @@ a:focus-visible {
   aspect-ratio: 488 / 680;
 }
 
-.deck-list-art .card-placeholder > span {
+.version-picker-art .card-placeholder > span {
   font-size: 48px;
 }
 
-.deck-list-tile.is-skip .card-art {
+.version-picker[data-tone="inactive"] .card-art {
   opacity: 0.35;
   filter: grayscale(1);
 }
 
-.deck-list-badge {
+.version-picker-badge {
   position: absolute;
   right: 6px;
   bottom: 6px;
@@ -4268,46 +4269,46 @@ a:focus-visible {
   text-align: center;
 }
 
-.is-assign .deck-list-badge {
+.version-picker[data-tone="positive"] .version-picker-badge {
   color: var(--green);
 }
 
-.is-move .deck-list-badge {
+.version-picker[data-tone="warning"] .version-picker-badge {
   color: #e2b86f;
 }
 
-.is-in-binder .deck-list-badge {
+.version-picker[data-tone="neutral"] .version-picker-badge {
   color: var(--muted);
 }
 
-.is-skip .deck-list-badge {
+.version-picker[data-tone="inactive"] .version-picker-badge {
   color: var(--rust);
 }
 
-.deck-list-tile figcaption {
+.version-picker figcaption {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.deck-list-tile figcaption strong,
-.deck-list-tile figcaption small {
+.version-picker figcaption strong,
+.version-picker figcaption small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.deck-list-tile figcaption strong {
+.version-picker figcaption strong {
   font-size: 12px;
 }
 
-.deck-list-tile figcaption small {
+.version-picker figcaption small {
   color: var(--muted);
   font-size: 10px;
 }
 
-.deck-list-tile select {
+.version-picker select {
   width: 100%;
   min-height: 32px;
   margin-top: 2px;
@@ -4320,10 +4321,12 @@ a:focus-visible {
   font-size: 11px;
 }
 
-.deck-list-tile select:focus {
+.version-picker select:focus {
   border-color: #6ea17a;
   outline: 0;
 }
+
+/* Assign deck list dialog, continued */
 
 .deck-list-missing {
   margin-top: 18px;
@@ -4358,7 +4361,7 @@ a:focus-visible {
 }
 
 @media (max-width: 560px) {
-  .deck-list-grid {
+  .version-picker-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px 10px;
   }

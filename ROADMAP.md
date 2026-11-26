@@ -32,7 +32,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 0.1 | Projektstand in Git sichern | S | – | ✓ |
 | 0.2 | Versionierte Migrationen + automatisches Backup | M | 0.1 | ✓ |
 | 0.3 | Testgrundlage (Backend + Frontend-Logik) | S | 0.1 | ✓ |
-| 0.4 | Wiederverwendbare UI-Bausteine | M | 0.1 | |
+| 0.4 | Wiederverwendbare UI-Bausteine | M | 0.1 | ✓ |
 | **1** | **Sammlung sauber halten** | | | |
 | 1.1 | ManaBox-Import ohne Duplikate | M | 0.3 | |
 | 1.2 | Export und Backup per Knopf | S | 0.2 | |
@@ -135,6 +135,10 @@ price_snapshot      Preisverlauf
   Dateien.
 - Herauslösen: Versionswähler (Kartenbild + Dropdown aus dem Listen-Dialog), Kartenkachel,
   Dialog-Rahmen, Kartensuche im lokalen Katalog.
+- Umgesetzt in `app/components/`: `Modal` (alle 8 Dialoge), `CardImage`/`CardPlaceholder`,
+  `VersionPicker` (Statusfarben über `data-tone`), `useCatalogSearch`, `useCardPrintings`
+  und `CatalogStatusNotice` (Add-Dialog und Cover-Wähler). Die Abfrage des
+  Katalog-Status bleibt in `collection-manager.tsx`, bis der Deck-Editor sie braucht.
 - **Fertig, wenn** Listen-Dialog und „Add a card“ die gemeinsamen Bausteine nutzen, ohne
   sichtbare Änderung.
 

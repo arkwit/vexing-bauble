@@ -12,7 +12,6 @@ import {
   deleteOwnedCopy,
   getBinders,
   getCardCatalogStatus,
-  getCardPrintings,
   getCollection,
   importManaBoxCollection,
   importScryfallPrinting,
@@ -28,6 +27,13 @@ import {
 } from "./actions";
 import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { ScryfallCard } from "@/types/scryfall";
+import { CardImage, CardPlaceholder } from "./components/card-image";
+import {
+  CatalogStatusNotice,
+  useCardPrintings,
+  useCatalogSearch,
+} from "./components/catalog-search";
+import Modal from "./components/modal";
 import DeckListDialog from "./deck-list-dialog";
 import {
   COLOR_FILTERS,
@@ -809,8 +815,6 @@ export default function CollectionManager({
 }: CollectionManagerProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const searchRequestRef = useRef(0);
-  const printingsRequestRef = useRef(0);
   const binderImageRequestRef = useRef(0);
   const filterIdRef = useRef(0);
   const catalogRefreshStartedRef = useRef(false);
@@ -889,24 +893,32 @@ export default function CollectionManager({
   );
   const [binderImageCard, setBinderImageCard] =
     useState<ScryfallCard | null>(null);
-  const [binderImagePrintings, setBinderImagePrintings] = useState<
-    ScryfallCard[]
-  >([]);
+  const coverPrintings = useCardPrintings(binderImageCard);
+  const binderImagePrintings = coverPrintings.printings;
   const [binderImageLoading, setBinderImageLoading] = useState(false);
   const [binderImageError, setBinderImageError] = useState("");
+  const coverPickerBusy = binderImageLoading || coverPrintings.loading;
+  const coverPickerError = binderImageError || coverPrintings.error;
   const [searchQuery, setSearchQuery] = useState("");
   const [catalogStatus, setCatalogStatus] =
     useState<CardCatalogStatus | null>(null);
   const [catalogPollVersion, setCatalogPollVersion] = useState(0);
-  const [searchResults, setSearchResults] = useState<ScryfallCard[]>([]);
+  const cardSearch = useCatalogSearch(
+    searchQuery,
+    isAddOpen && catalogStatus?.status === "ready"
+  );
+  const searchResults = cardSearch.results;
+  const searching = cardSearch.searching;
   const [selectedSearchCard, setSelectedSearchCard] =
     useState<ScryfallCard | null>(null);
-  const [cardPrintings, setCardPrintings] = useState<ScryfallCard[]>([]);
+  const {
+    printings: cardPrintings,
+    loading: loadingPrintings,
+    error: printingsError,
+  } = useCardPrintings(selectedSearchCard);
+  const searchError = cardSearch.error || printingsError;
   const [printingQuery, setPrintingQuery] = useState("");
-  const [loadingPrintings, setLoadingPrintings] = useState(false);
   const [selectedCard, setSelectedCard] = useState<ScryfallCard | null>(null);
-  const [searchError, setSearchError] = useState("");
-  const [searching, setSearching] = useState(false);
   const [addDraft, setAddDraft] = useState<CopyDraft>(emptyDraft);
   const [autoPurchasePrice, setAutoPurchasePrice] = useState(false);
   const [activeEntry, setActiveEntry] = useState<CollectionEntry | null>(null);
@@ -1015,42 +1027,6 @@ export default function CollectionManager({
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    const query = searchQuery.trim();
-    if (
-      !isAddOpen ||
-      query.length < 2 ||
-      catalogStatus?.status !== "ready"
-    ) {
-      return;
-    }
-
-    const requestId = ++searchRequestRef.current;
-    const timeoutId = window.setTimeout(async () => {
-      try {
-        const results = await searchCardCatalog(query);
-        if (requestId === searchRequestRef.current) {
-          setSearchResults(results.slice(0, 24));
-        }
-      } catch (error) {
-        if (requestId === searchRequestRef.current) {
-          setSearchError(getErrorMessage(error));
-        }
-      } finally {
-        if (requestId === searchRequestRef.current) {
-          setSearching(false);
-        }
-      }
-    }, 150);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-      if (requestId === searchRequestRef.current) {
-        searchRequestRef.current += 1;
-      }
-    };
-  }, [isAddOpen, searchQuery, catalogStatus?.status]);
 
   const portfolio = useMemo(
     () => getPortfolioValue(collection, binders),
@@ -1456,52 +1432,19 @@ export default function CollectionManager({
     );
   }
 
+  // Search results and printings follow from searchQuery and
+  // selectedSearchCard (useCatalogSearch, useCardPrintings).
   function handleSearchQueryChange(query: string) {
-    searchRequestRef.current += 1;
-    printingsRequestRef.current += 1;
     setSearchQuery(query);
     setPrintingQuery("");
-    setSearchResults([]);
     setSelectedSearchCard(null);
-    setCardPrintings([]);
     setSelectedCard(null);
-    setLoadingPrintings(false);
-    setSearching(query.trim().length >= 2);
-    setSearchError("");
   }
 
-  async function handleSelectSearchCard(card: ScryfallCard) {
+  function handleSelectSearchCard(card: ScryfallCard) {
     setSelectedSearchCard(card);
     setSelectedCard(null);
-    setCardPrintings([]);
     setPrintingQuery("");
-    setSearchError("");
-    const requestId = ++printingsRequestRef.current;
-
-    if (!card.oracle_id) {
-      setCardPrintings([card]);
-      return;
-    }
-
-    setLoadingPrintings(true);
-    try {
-      const printings = await getCardPrintings(card.oracle_id);
-      if (requestId === printingsRequestRef.current) {
-        setCardPrintings(
-          [...printings].sort((left, right) =>
-            (right.released_at ?? "").localeCompare(left.released_at ?? "")
-          )
-        );
-      }
-    } catch (error) {
-      if (requestId === printingsRequestRef.current) {
-        setSearchError(getErrorMessage(error));
-      }
-    } finally {
-      if (requestId === printingsRequestRef.current) {
-        setLoadingPrintings(false);
-      }
-    }
   }
 
   async function handleCatalogSync() {
@@ -1518,13 +1461,9 @@ export default function CollectionManager({
   }
 
   function returnToSearchResults() {
-    printingsRequestRef.current += 1;
     setSelectedSearchCard(null);
-    setCardPrintings([]);
     setPrintingQuery("");
     setSelectedCard(null);
-    setLoadingPrintings(false);
-    setSearchError("");
   }
 
   function selectPrinting(printing: ScryfallCard) {
@@ -1575,9 +1514,7 @@ export default function CollectionManager({
       setIsAddOpen(false);
       setSearchQuery("");
       setPrintingQuery("");
-      setSearchResults([]);
       setSelectedSearchCard(null);
-      setCardPrintings([]);
       setSelectedCard(null);
       setAddDraft(
         createCopyDraft(copyDefaults, copyDefaults.finish, activeBinderDraftValue)
@@ -1689,12 +1626,8 @@ export default function CollectionManager({
     setPageError("");
     setSearchQuery("");
     setPrintingQuery("");
-    setSearchResults([]);
     setSelectedSearchCard(null);
-    setCardPrintings([]);
     setSelectedCard(null);
-    setSearchError("");
-    setSearching(false);
     setAddDraft(
       createCopyDraft(copyDefaults, copyDefaults.finish, activeBinderDraftValue)
     );
@@ -1731,7 +1664,6 @@ export default function CollectionManager({
     setBinderImageQuery("");
     setBinderImageResults([]);
     setBinderImageCard(null);
-    setBinderImagePrintings([]);
     setBinderImageError("");
     setBinderCoverPickerOpen(true);
   }
@@ -1757,7 +1689,6 @@ export default function CollectionManager({
     setBinderImageLoading(true);
     setBinderImageError("");
     setBinderImageCard(null);
-    setBinderImagePrintings([]);
     try {
       const results = await searchCardCatalog(query);
       if (requestId === binderImageRequestRef.current) {
@@ -1774,43 +1705,19 @@ export default function CollectionManager({
     }
   }
 
-  async function handleSelectBinderImageCard(card: ScryfallCard) {
+  // The printings follow from binderImageCard (useCardPrintings).
+  function handleSelectBinderImageCard(card: ScryfallCard) {
     if (!card.oracle_id) {
       setBinderImageError("This card does not have a printable card identity.");
       return;
     }
-
-    const requestId = ++binderImageRequestRef.current;
     setBinderImageCard(card);
-    setBinderImagePrintings([]);
-    setBinderImageLoading(true);
     setBinderImageError("");
-    try {
-      const printings = await getCardPrintings(card.oracle_id);
-      if (requestId === binderImageRequestRef.current) {
-        setBinderImagePrintings(
-          [...printings].sort((left, right) =>
-            (right.released_at ?? "").localeCompare(left.released_at ?? "")
-          )
-        );
-      }
-    } catch (error) {
-      if (requestId === binderImageRequestRef.current) {
-        setBinderImageError(getErrorMessage(error));
-      }
-    } finally {
-      if (requestId === binderImageRequestRef.current) {
-        setBinderImageLoading(false);
-      }
-    }
   }
 
   function returnToBinderImageResults() {
-    binderImageRequestRef.current += 1;
     setBinderImageCard(null);
-    setBinderImagePrintings([]);
     setBinderImageError("");
-    setBinderImageLoading(false);
   }
 
   function handleChooseBinderCover(printing: ScryfallCard) {
@@ -3414,21 +3321,17 @@ export default function CollectionManager({
                         : openManageDialog({ card, printing })
                     }
                   >
-                    {imageUrl ? (
-                      <Image
-                        className="card-art"
-                        src={imageUrl}
-                        alt={card.name}
-                        width={488}
-                        height={680}
-                        unoptimized
-                      />
-                    ) : (
-                      <span className="card-placeholder">
-                        <span>{card.name.slice(0, 1)}</span>
-                        <small>{card.type_line ?? "MAGIC CARD"}</small>
-                      </span>
-                    )}
+                    <CardImage
+                      className="card-art"
+                      src={imageUrl}
+                      alt={card.name}
+                      fallback={
+                        <CardPlaceholder
+                          name={card.name}
+                          detail={card.type_line ?? "MAGIC CARD"}
+                        />
+                      }
+                    />
                     {foil && (
                       <span className="foil-sheen" aria-hidden="true" />
                     )}
@@ -3541,773 +3444,687 @@ export default function CollectionManager({
       </footer>
 
       {binderManagerOpen && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closeBinderManager();
-            }
-          }}
+        <Modal
+          className="binder-manager-modal"
+          titleId="binder-manager-title"
+          eyebrow="ORGANIZE YOUR COPIES"
+          title={editingBinderId === null ? "Manage binders" : "Edit binder"}
+          busy={binderBusy}
+          onClose={closeBinderManager}
         >
-          <section
-            className="modal binder-manager-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="binder-manager-title"
-          >
-            <div className="modal-header">
-              <div>
-                <p className="eyebrow">ORGANIZE YOUR COPIES</p>
-                <h2 id="binder-manager-title">
-                  {editingBinderId === null ? "Manage binders" : "Edit binder"}
-                </h2>
+          {editingBinderId === null ? (
+            <>
+              <p className="import-description">
+                Each copy can belong to one binder. Deleting a binder keeps
+                its cards and moves those copies to Unassigned.
+              </p>
+              <form
+                className="binder-create-form"
+                onSubmit={handleCreateBinder}
+              >
+                <div className="binder-draft-controls">
+                  <label className="field">
+                    <span>New binder name</span>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      autoComplete="off"
+                      placeholder="e.g. Modern deck"
+                      value={newBinderDraft.name}
+                      onChange={(event) =>
+                        setNewBinderDraft((current) => ({
+                          ...current,
+                          name: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className="field binder-color-field">
+                    <span>Color</span>
+                    <input
+                      type="color"
+                      aria-label="New binder color"
+                      value={newBinderDraft.color}
+                      onChange={(event) =>
+                        setNewBinderDraft((current) => ({
+                          ...current,
+                          color: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+                <div className="binder-cover-controls">
+                  <BinderCoverPreview binder={newBinderDraft} />
+                  <div>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => openBinderCoverPicker("new")}
+                      disabled={binderBusy}
+                    >
+                      Choose cover art
+                    </button>
+                    {newBinderDraft.cover_printing_id !== null && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => handleClearBinderCover("new")}
+                        disabled={binderBusy}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <button
+                  className="primary-button"
+                  disabled={binderBusy || !newBinderDraft.name.trim()}
+                >
+                  {binderBusy ? "Saving..." : "Create binder"}
+                </button>
+              </form>
+              <div className="binder-manager-list">
+                {binders.length === 0 ? (
+                  <p className="binder-manager-empty">
+                    No binders yet. Create one to start organizing copies.
+                  </p>
+                ) : (
+                  binders.map((binder) => (
+                    <div className="binder-manager-row" key={binder.id}>
+                      <div className="binder-row-summary">
+                        <span
+                          className="binder-row-color"
+                          style={{ backgroundColor: binder.color }}
+                        />
+                        <span
+                          className="binder-row-cover"
+                          style={{ backgroundColor: `${binder.color}30` }}
+                        >
+                          {binder.cover_image_uri && (
+                            <Image
+                              src={binder.cover_image_uri}
+                              alt=""
+                              width={160}
+                              height={72}
+                              unoptimized
+                            />
+                          )}
+                        </span>
+                        <span className="binder-row-copy">
+                          <strong>{binder.name}</strong>
+                          <small>
+                            {binder.cover_card_name
+                              ? `${binder.cover_card_name}${binder.cover_set_code ? ` · ${binder.cover_set_code.toUpperCase()}` : ""}`
+                              : "No cover art selected"}
+                          </small>
+                        </span>
+                      </div>
+                      <div className="binder-row-actions">
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => {
+                            setEditingBinderId(binder.id);
+                            setEditingBinderDraft({
+                              name: binder.name,
+                              color: binder.color,
+                              cover_printing_id: binder.cover_printing_id,
+                              cover_image_uri: binder.cover_image_uri,
+                              cover_card_name: binder.cover_card_name,
+                              cover_set_code: binder.cover_set_code,
+                              cover_collector_number:
+                                binder.cover_collector_number,
+                            });
+                            setBinderError("");
+                          }}
+                          disabled={binderBusy}
+                        >
+                          Edit binder
+                        </button>
+                        <button
+                          type="button"
+                          className="text-button danger-text-button"
+                          onClick={() => void handleDeleteBinder(binder)}
+                          disabled={binderBusy}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
+            </>
+          ) : editingBinder ? (
+            <>
               <button
-                className="modal-close"
-                aria-label="Close"
-                onClick={closeBinderManager}
+                type="button"
+                className="secondary-button binder-editor-back"
+                onClick={() => {
+                  setEditingBinderId(null);
+                  setEditingBinderDraft(emptyBinderDraft);
+                  setBinderError("");
+                }}
                 disabled={binderBusy}
               >
-                ×
+                Back to binders
               </button>
-            </div>
-            {editingBinderId === null ? (
-              <>
-                <p className="import-description">
-                  Each copy can belong to one binder. Deleting a binder keeps
-                  its cards and moves those copies to Unassigned.
-                </p>
-                <form
-                  className="binder-create-form"
-                  onSubmit={handleCreateBinder}
-                >
-                  <div className="binder-draft-controls">
-                    <label className="field">
-                      <span>New binder name</span>
-                      <input
-                        type="text"
-                        maxLength={80}
-                        autoComplete="off"
-                        placeholder="e.g. Modern deck"
-                        value={newBinderDraft.name}
-                        onChange={(event) =>
-                          setNewBinderDraft((current) => ({
-                            ...current,
-                            name: event.target.value,
-                          }))
-                        }
-                      />
-                    </label>
-                    <label className="field binder-color-field">
-                      <span>Color</span>
-                      <input
-                        type="color"
-                        aria-label="New binder color"
-                        value={newBinderDraft.color}
-                        onChange={(event) =>
-                          setNewBinderDraft((current) => ({
-                            ...current,
-                            color: event.target.value,
-                          }))
-                        }
-                      />
-                    </label>
+              <form
+                className="binder-edit-form"
+                onSubmit={(event) =>
+                  handleSaveBinder(event, editingBinder.id)
+                }
+              >
+                <div className="binder-editor-heading">
+                  <div>
+                    <span className="eyebrow">EDITING BINDER</span>
+                    <strong>{editingBinder.name}</strong>
+                  </div>
+                  <span
+                    className="binder-editor-color-chip"
+                    style={{
+                      backgroundColor: editingBinderDraft.color,
+                    }}
+                    aria-hidden="true"
+                  />
+                </div>
+                <div className="binder-editor-fields">
+                  <label className="field">
+                    <span>Binder name</span>
+                    <input
+                      type="text"
+                      aria-label={`Rename ${editingBinder.name}`}
+                      maxLength={80}
+                      value={editingBinderDraft.name}
+                      onChange={(event) =>
+                        setEditingBinderDraft((current) => ({
+                          ...current,
+                          name: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className="field binder-color-field">
+                    <span>Binder color</span>
+                    <input
+                      type="color"
+                      aria-label={`${editingBinder.name} color`}
+                      value={editingBinderDraft.color}
+                      onChange={(event) =>
+                        setEditingBinderDraft((current) => ({
+                          ...current,
+                          color: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+                <div className="binder-editor-cover">
+                  <div className="binder-editor-section-heading">
+                    <strong>Cover artwork</strong>
+                    <span>
+                      Used to identify this binder in your collection.
+                    </span>
                   </div>
                   <div className="binder-cover-controls">
-                    <BinderCoverPreview binder={newBinderDraft} />
+                    <BinderCoverPreview binder={editingBinderDraft} />
                     <div>
                       <button
                         type="button"
                         className="secondary-button"
-                        onClick={() => openBinderCoverPicker("new")}
+                        onClick={() =>
+                          openBinderCoverPicker(editingBinder.id)
+                        }
                         disabled={binderBusy}
                       >
-                        Choose cover art
+                        Choose artwork
                       </button>
-                      {newBinderDraft.cover_printing_id !== null && (
+                      {editingBinderDraft.cover_printing_id !== null && (
                         <button
                           type="button"
                           className="text-button"
-                          onClick={() => handleClearBinderCover("new")}
+                          onClick={() =>
+                            handleClearBinderCover(editingBinder.id)
+                          }
                           disabled={binderBusy}
                         >
-                          Clear
+                          Remove cover
                         </button>
                       )}
                     </div>
                   </div>
+                </div>
+                <div className="binder-edit-actions">
                   <button
                     className="primary-button"
-                    disabled={binderBusy || !newBinderDraft.name.trim()}
+                    disabled={
+                      binderBusy || !editingBinderDraft.name.trim()
+                    }
                   >
-                    {binderBusy ? "Saving..." : "Create binder"}
+                    {binderBusy ? "Saving..." : "Save changes"}
                   </button>
-                </form>
-                <div className="binder-manager-list">
-                  {binders.length === 0 ? (
-                    <p className="binder-manager-empty">
-                      No binders yet. Create one to start organizing copies.
-                    </p>
-                  ) : (
-                    binders.map((binder) => (
-                      <div className="binder-manager-row" key={binder.id}>
-                        <div className="binder-row-summary">
-                          <span
-                            className="binder-row-color"
-                            style={{ backgroundColor: binder.color }}
-                          />
-                          <span
-                            className="binder-row-cover"
-                            style={{ backgroundColor: `${binder.color}30` }}
-                          >
-                            {binder.cover_image_uri && (
-                              <Image
-                                src={binder.cover_image_uri}
-                                alt=""
-                                width={160}
-                                height={72}
-                                unoptimized
-                              />
-                            )}
-                          </span>
-                          <span className="binder-row-copy">
-                            <strong>{binder.name}</strong>
-                            <small>
-                              {binder.cover_card_name
-                                ? `${binder.cover_card_name}${binder.cover_set_code ? ` · ${binder.cover_set_code.toUpperCase()}` : ""}`
-                                : "No cover art selected"}
-                            </small>
-                          </span>
-                        </div>
-                        <div className="binder-row-actions">
-                          <button
-                            type="button"
-                            className="text-button"
-                            onClick={() => {
-                              setEditingBinderId(binder.id);
-                              setEditingBinderDraft({
-                                name: binder.name,
-                                color: binder.color,
-                                cover_printing_id: binder.cover_printing_id,
-                                cover_image_uri: binder.cover_image_uri,
-                                cover_card_name: binder.cover_card_name,
-                                cover_set_code: binder.cover_set_code,
-                                cover_collector_number:
-                                  binder.cover_collector_number,
-                              });
-                              setBinderError("");
-                            }}
-                            disabled={binderBusy}
-                          >
-                            Edit binder
-                          </button>
-                          <button
-                            type="button"
-                            className="text-button danger-text-button"
-                            onClick={() => void handleDeleteBinder(binder)}
-                            disabled={binderBusy}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      setEditingBinderId(null);
+                      setEditingBinderDraft(emptyBinderDraft);
+                      setBinderError("");
+                    }}
+                    disabled={binderBusy}
+                  >
+                    Cancel
+                  </button>
                 </div>
-              </>
-            ) : editingBinder ? (
-              <>
-                <button
-                  type="button"
-                  className="secondary-button binder-editor-back"
-                  onClick={() => {
-                    setEditingBinderId(null);
-                    setEditingBinderDraft(emptyBinderDraft);
-                    setBinderError("");
-                  }}
-                  disabled={binderBusy}
-                >
-                  Back to binders
-                </button>
-                <form
-                  className="binder-edit-form"
-                  onSubmit={(event) =>
-                    handleSaveBinder(event, editingBinder.id)
-                  }
-                >
-                  <div className="binder-editor-heading">
-                    <div>
-                      <span className="eyebrow">EDITING BINDER</span>
-                      <strong>{editingBinder.name}</strong>
-                    </div>
-                    <span
-                      className="binder-editor-color-chip"
-                      style={{
-                        backgroundColor: editingBinderDraft.color,
-                      }}
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <div className="binder-editor-fields">
-                    <label className="field">
-                      <span>Binder name</span>
-                      <input
-                        type="text"
-                        aria-label={`Rename ${editingBinder.name}`}
-                        maxLength={80}
-                        value={editingBinderDraft.name}
-                        onChange={(event) =>
-                          setEditingBinderDraft((current) => ({
-                            ...current,
-                            name: event.target.value,
-                          }))
-                        }
-                      />
-                    </label>
-                    <label className="field binder-color-field">
-                      <span>Binder color</span>
-                      <input
-                        type="color"
-                        aria-label={`${editingBinder.name} color`}
-                        value={editingBinderDraft.color}
-                        onChange={(event) =>
-                          setEditingBinderDraft((current) => ({
-                            ...current,
-                            color: event.target.value,
-                          }))
-                        }
-                      />
-                    </label>
-                  </div>
-                  <div className="binder-editor-cover">
-                    <div className="binder-editor-section-heading">
-                      <strong>Cover artwork</strong>
-                      <span>
-                        Used to identify this binder in your collection.
-                      </span>
-                    </div>
-                    <div className="binder-cover-controls">
-                      <BinderCoverPreview binder={editingBinderDraft} />
-                      <div>
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          onClick={() =>
-                            openBinderCoverPicker(editingBinder.id)
-                          }
-                          disabled={binderBusy}
-                        >
-                          Choose artwork
-                        </button>
-                        {editingBinderDraft.cover_printing_id !== null && (
-                          <button
-                            type="button"
-                            className="text-button"
-                            onClick={() =>
-                              handleClearBinderCover(editingBinder.id)
-                            }
-                            disabled={binderBusy}
-                          >
-                            Remove cover
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="binder-edit-actions">
-                    <button
-                      className="primary-button"
-                      disabled={
-                        binderBusy || !editingBinderDraft.name.trim()
-                      }
-                    >
-                      {binderBusy ? "Saving..." : "Save changes"}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => {
-                        setEditingBinderId(null);
-                        setEditingBinderDraft(emptyBinderDraft);
-                        setBinderError("");
-                      }}
-                      disabled={binderBusy}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              </>
-            ) : (
-              <p className="inline-error" role="alert">
-                This binder is no longer available.
-              </p>
-            )}
-            {binderError && (
-              <p className="inline-error" role="alert">
-                {binderError}
-              </p>
-            )}
-            {editingBinderId === null && (
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={closeBinderManager}
-                  disabled={binderBusy}
-                >
-                  Done
-                </button>
-              </div>
-            )}
-          </section>
-        </div>
+              </form>
+            </>
+          ) : (
+            <p className="inline-error" role="alert">
+              This binder is no longer available.
+            </p>
+          )}
+          {binderError && (
+            <p className="inline-error" role="alert">
+              {binderError}
+            </p>
+          )}
+          {editingBinderId === null && (
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={closeBinderManager}
+                disabled={binderBusy}
+              >
+                Done
+              </button>
+            </div>
+          )}
+        </Modal>
       )}
 
       {binderCoverPickerOpen && (
-        <div
-          className="modal-backdrop binder-cover-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !binderImageLoading) {
-              closeBinderCoverPicker();
-            }
-          }}
+        <Modal
+          className="binder-image-modal"
+          backdropClassName="binder-cover-backdrop"
+          titleId="binder-cover-title"
+          eyebrow="SELECT A PRINTING"
+          title="Choose cover artwork"
+          busy={coverPickerBusy}
+          onClose={closeBinderCoverPicker}
         >
-          <section
-            className="modal binder-image-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="binder-cover-title"
-          >
-            <div className="modal-header">
-              <div>
-                <p className="eyebrow">SELECT A PRINTING</p>
-                <h2 id="binder-cover-title">Choose cover artwork</h2>
-              </div>
-              <button
-                type="button"
-                className="modal-close"
-                aria-label="Close"
-                onClick={closeBinderCoverPicker}
-                disabled={binderImageLoading}
+          <p className="import-description">
+            Search for a card, then choose its printing. The binder uses
+            Scryfall&apos;s artwork-only crop rather than the full card frame.
+          </p>
+          {!binderImageCard && (
+            <>
+              <form
+                className="binder-image-search"
+                onSubmit={handleSearchBinderImage}
               >
-                ×
-              </button>
-            </div>
-            <p className="import-description">
-              Search for a card, then choose its printing. The binder uses
-              Scryfall&apos;s artwork-only crop rather than the full card frame.
-            </p>
-            {!binderImageCard && (
-              <>
-                <form
-                  className="binder-image-search"
-                  onSubmit={handleSearchBinderImage}
-                >
-                  <label className="search-field">
-                    <span aria-hidden="true" className="search-icon">⌕</span>
-                    <input
-                      autoFocus
-                      aria-label="Search cards for binder cover"
-                      placeholder="Search card names..."
-                      value={binderImageQuery}
-                      onChange={(event) =>
-                        setBinderImageQuery(event.target.value)
-                      }
-                    />
-                  </label>
-                  <button
-                    className="primary-button"
-                    disabled={binderImageLoading}
-                  >
-                    {binderImageLoading ? "Searching..." : "Search"}
-                  </button>
-                </form>
-                {binderImageResults.length > 0 && (
-                  <div className="binder-image-results">
-                    {binderImageResults.map((card) => (
-                      <button
-                        type="button"
-                        className="binder-image-result"
-                        key={`${card.oracle_id ?? card.id}-${card.id}`}
-                        onClick={() =>
-                          void handleSelectBinderImageCard(card)
-                        }
-                        disabled={binderImageLoading}
-                      >
-                        <strong>{card.name}</strong>
-                        <span>
-                          {card.set_name} · {card.set.toUpperCase()}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-            {binderImageCard && (
-              <div className="binder-image-printings-view">
+                <label className="search-field">
+                  <span aria-hidden="true" className="search-icon">⌕</span>
+                  <input
+                    autoFocus
+                    aria-label="Search cards for binder cover"
+                    placeholder="Search card names..."
+                    value={binderImageQuery}
+                    onChange={(event) =>
+                      setBinderImageQuery(event.target.value)
+                    }
+                  />
+                </label>
                 <button
-                  type="button"
-                  className="text-button"
-                  onClick={returnToBinderImageResults}
+                  className="primary-button"
                   disabled={binderImageLoading}
                 >
-                  ← Back to search results
+                  {binderImageLoading ? "Searching..." : "Search"}
                 </button>
-                <div className="binder-image-printings-heading">
-                  <h3>{binderImageCard.name}</h3>
-                  <span>
-                    {binderImageLoading
-                      ? "Loading printings..."
-                      : `${binderImagePrintings.length} printings`}
-                  </span>
+              </form>
+              {binderImageResults.length > 0 && (
+                <div className="binder-image-results">
+                  {binderImageResults.map((card) => (
+                    <button
+                      type="button"
+                      className="binder-image-result"
+                      key={`${card.oracle_id ?? card.id}-${card.id}`}
+                      onClick={() => handleSelectBinderImageCard(card)}
+                      disabled={coverPickerBusy}
+                    >
+                      <strong>{card.name}</strong>
+                      <span>
+                        {card.set_name} · {card.set.toUpperCase()}
+                      </span>
+                    </button>
+                  ))}
                 </div>
-                {!binderImageLoading &&
-                  binderImagePrintings.length === 0 &&
-                  !binderImageError && (
-                    <p className="search-status">
-                      No printings were found in the local catalog.
-                    </p>
-                  )}
-                <div className="binder-printing-grid">
-                  {binderImagePrintings.map((printing) => {
-                    const artCrop = printing.image_uris?.art_crop;
-                    return (
-                      <button
-                        type="button"
-                        className="binder-printing-choice"
-                        key={printing.printing_id ?? printing.id}
-                        onClick={() => handleChooseBinderCover(printing)}
-                        disabled={
-                          binderImageLoading ||
-                          printing.printing_id === undefined ||
-                          !artCrop
-                        }
-                      >
-                        <span className="binder-printing-art">
-                          {artCrop ? (
-                            <Image
-                              src={artCrop}
-                              alt=""
-                              width={488}
-                              height={220}
-                              unoptimized
-                            />
-                          ) : (
-                            <span>No artwork crop</span>
-                          )}
-                        </span>
-                        <span className="binder-printing-meta">
-                          <strong>{printing.set_name}</strong>
-                          <small>
-                            {printing.set.toUpperCase()} · #
-                            {printing.collector_number}
-                            {printing.released_at
-                              ? ` · ${printing.released_at.slice(0, 4)}`
-                              : ""}
-                          </small>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            {binderImageError && (
-              <p className="inline-error" role="alert">
-                {binderImageError}
-              </p>
-            )}
-            <div className="modal-actions">
+              )}
+            </>
+          )}
+          {binderImageCard && (
+            <div className="binder-image-printings-view">
               <button
                 type="button"
-                className="secondary-button"
-                onClick={closeBinderCoverPicker}
-                disabled={binderImageLoading}
+                className="text-button"
+                onClick={returnToBinderImageResults}
+                disabled={coverPickerBusy}
               >
-                Cancel
+                ← Back to search results
               </button>
+              <div className="binder-image-printings-heading">
+                <h3>{binderImageCard.name}</h3>
+                <span>
+                  {coverPrintings.loading
+                    ? "Loading printings..."
+                    : `${binderImagePrintings.length} printings`}
+                </span>
+              </div>
+              {!coverPrintings.loading &&
+                binderImagePrintings.length === 0 &&
+                !coverPickerError && (
+                  <p className="search-status">
+                    No printings were found in the local catalog.
+                  </p>
+                )}
+              <div className="binder-printing-grid">
+                {binderImagePrintings.map((printing) => {
+                  const artCrop = printing.image_uris?.art_crop;
+                  return (
+                    <button
+                      type="button"
+                      className="binder-printing-choice"
+                      key={printing.printing_id ?? printing.id}
+                      onClick={() => handleChooseBinderCover(printing)}
+                      disabled={
+                        coverPickerBusy ||
+                        printing.printing_id === undefined ||
+                        !artCrop
+                      }
+                    >
+                      <span className="binder-printing-art">
+                        {artCrop ? (
+                          <Image
+                            src={artCrop}
+                            alt=""
+                            width={488}
+                            height={220}
+                            unoptimized
+                          />
+                        ) : (
+                          <span>No artwork crop</span>
+                        )}
+                      </span>
+                      <span className="binder-printing-meta">
+                        <strong>{printing.set_name}</strong>
+                        <small>
+                          {printing.set.toUpperCase()} · #
+                          {printing.collector_number}
+                          {printing.released_at
+                            ? ` · ${printing.released_at.slice(0, 4)}`
+                            : ""}
+                        </small>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </section>
-        </div>
+          )}
+          {coverPickerError && (
+            <p className="inline-error" role="alert">
+              {coverPickerError}
+            </p>
+          )}
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={closeBinderCoverPicker}
+              disabled={coverPickerBusy}
+            >
+              Cancel
+            </button>
+          </div>
+        </Modal>
       )}
 
       {isImportOpen && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !busy) {
-              setIsImportOpen(false);
-            }
-          }}
+        <Modal
+          className="import-modal"
+          titleId="import-title"
+          eyebrow="BRING YOUR BINDER OVER"
+          title="Import from ManaBox"
+          busy={busy}
+          onClose={() => setIsImportOpen(false)}
         >
-          <section
-            className="modal import-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="import-title"
-          >
-            <div className="modal-header">
-              <div>
-                <p className="eyebrow">BRING YOUR BINDER OVER</p>
-                <h2 id="import-title">Import from ManaBox</h2>
-              </div>
+          <p className="import-description">
+            Choose a ManaBox collection CSV export. We match each row using
+            its Scryfall ID and preserve quantity, finish, condition,
+            language, purchase price, date, and notes when present. This
+            adds to your current collection, so importing the same export
+            again will add those copies again.
+          </p>
+          <div className="file-picker">
+            <div className="file-picker-title">
+              <span className="file-picker-icon" aria-hidden="true">↑</span>
+              <span>
+                <strong>Choose your ManaBox export</strong>
+                <small>CSV file · must include Scryfall ID and Quantity</small>
+              </span>
+            </div>
+            <div className="file-picker-controls">
+              <span className="upload-file-name">
+                {importFileName || "No file selected"}
+              </span>
               <button
-                className="modal-close"
-                aria-label="Close"
-                onClick={() => setIsImportOpen(false)}
+                type="button"
+                className="file-browse-button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={busy}
               >
-                ×
+                Browse files
               </button>
             </div>
-            <p className="import-description">
-              Choose a ManaBox collection CSV export. We match each row using
-              its Scryfall ID and preserve quantity, finish, condition,
-              language, purchase price, date, and notes when present. This
-              adds to your current collection, so importing the same export
-              again will add those copies again.
-            </p>
-            <div className="file-picker">
-              <div className="file-picker-title">
-                <span className="file-picker-icon" aria-hidden="true">↑</span>
+            <input
+              ref={fileInputRef}
+              id="manabox-csv-file"
+              className="file-input-hidden"
+              type="file"
+              accept=".csv,text/csv,application/vnd.ms-excel"
+              aria-label="Choose ManaBox CSV file"
+              onChange={handleManaBoxFile}
+              disabled={busy}
+            />
+          </div>
+          {importPreview && (
+            <div className="import-preview">
+              <div className="import-summary">
+                <strong>{importPreview.totalCopies.toLocaleString()}</strong>
                 <span>
-                  <strong>Choose your ManaBox export</strong>
-                  <small>CSV file · must include Scryfall ID and Quantity</small>
+                  copies across {importPreview.printings.length} printings
                 </span>
               </div>
-              <div className="file-picker-controls">
-                <span className="upload-file-name">
-                  {importFileName || "No file selected"}
-                </span>
-                <button
-                  type="button"
-                  className="file-browse-button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={busy}
-                >
-                  Browse files
-                </button>
-              </div>
-              <input
-                ref={fileInputRef}
-                id="manabox-csv-file"
-                className="file-input-hidden"
-                type="file"
-                accept=".csv,text/csv,application/vnd.ms-excel"
-                aria-label="Choose ManaBox CSV file"
-                onChange={handleManaBoxFile}
-                disabled={busy}
-              />
-            </div>
-            {importPreview && (
-              <div className="import-preview">
-                <div className="import-summary">
-                  <strong>{importPreview.totalCopies.toLocaleString()}</strong>
-                  <span>
-                    copies across {importPreview.printings.length} printings
-                  </span>
-                </div>
-                {importPreview.previewRows.length > 0 && (
-                  <div className="preview-table-wrap">
-                    <table className="preview-table">
-                      <thead>
-                        <tr>
-                          <th>Card</th>
-                          <th>Set</th>
-                          <th>Qty</th>
-                          <th>Condition · finish · language</th>
+              {importPreview.previewRows.length > 0 && (
+                <div className="preview-table-wrap">
+                  <table className="preview-table">
+                    <thead>
+                      <tr>
+                        <th>Card</th>
+                        <th>Set</th>
+                        <th>Qty</th>
+                        <th>Condition · finish · language</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {importPreview.previewRows.slice(0, 6).map((row) => (
+                        <tr key={`${row.rowNumber}-${row.name}`}>
+                          <td>{row.name}</td>
+                          <td>{row.setCode || "—"}</td>
+                          <td>{row.quantity}</td>
+                          <td>
+                            {row.condition} · {row.finish} · {row.language}
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {importPreview.previewRows.slice(0, 6).map((row) => (
-                          <tr key={`${row.rowNumber}-${row.name}`}>
-                            <td>{row.name}</td>
-                            <td>{row.setCode || "—"}</td>
-                            <td>{row.quantity}</td>
-                            <td>
-                              {row.condition} · {row.finish} · {row.language}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    {importPreview.previewRows.length > 6 && (
-                      <p className="preview-more">
-                        And {importPreview.previewRows.length - 6} more rows
-                      </p>
-                    )}
-                  </div>
-                )}
-                {importPreview.errors.length > 0 && (
-                  <div className="import-validation" role="alert">
-                    <strong>
-                      Fix these CSV issues before importing:
-                    </strong>
-                    <ul>
-                      {importPreview.errors.slice(0, 8).map((error) => (
-                        <li key={error}>{error}</li>
                       ))}
-                    </ul>
-                    {importPreview.errors.length > 8 && (
-                      <span>
-                        And {importPreview.errors.length - 8} more issues.
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-            {busy && isImportOpen && (
-              <div className="import-progress" role="status">
-                <span className="progress-spinner" aria-hidden="true" />
-                <span>
-                  <strong>Import in progress</strong>
-                  <small>
-                    Resolving {importPreview?.printings.length.toLocaleString()} printings and saving {importPreview?.totalCopies.toLocaleString()} copies. Keep this window open.
-                  </small>
-                </span>
-              </div>
-            )}
-            {importError && (
-              <div className="import-error" role="alert">
-                <strong>The import could not be completed</strong>
-                <p>{importError}</p>
+                    </tbody>
+                  </table>
+                  {importPreview.previewRows.length > 6 && (
+                    <p className="preview-more">
+                      And {importPreview.previewRows.length - 6} more rows
+                    </p>
+                  )}
+                </div>
+              )}
+              {importPreview.errors.length > 0 && (
+                <div className="import-validation" role="alert">
+                  <strong>
+                    Fix these CSV issues before importing:
+                  </strong>
+                  <ul>
+                    {importPreview.errors.slice(0, 8).map((error) => (
+                      <li key={error}>{error}</li>
+                    ))}
+                  </ul>
+                  {importPreview.errors.length > 8 && (
+                    <span>
+                      And {importPreview.errors.length - 8} more issues.
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          {busy && isImportOpen && (
+            <div className="import-progress" role="status">
+              <span className="progress-spinner" aria-hidden="true" />
+              <span>
+                <strong>Import in progress</strong>
                 <small>
-                  Check that the backend is running and that the file’s
-                  Scryfall IDs are valid, then try again.
+                  Resolving {importPreview?.printings.length.toLocaleString()} printings and saving {importPreview?.totalCopies.toLocaleString()} copies. Keep this window open.
                 </small>
-              </div>
-            )}
+              </span>
+            </div>
+          )}
+          {importError && (
+            <div className="import-error" role="alert">
+              <strong>The import could not be completed</strong>
+              <p>{importError}</p>
+              <small>
+                Check that the backend is running and that the file’s
+                Scryfall IDs are valid, then try again.
+              </small>
+            </div>
+          )}
+          <div className="modal-actions">
+            <button
+              className="secondary-button"
+              onClick={() => setIsImportOpen(false)}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+            <button
+              className="primary-button"
+              onClick={handleManaBoxImport}
+              disabled={
+                busy ||
+                !importPreview ||
+                importPreview.errors.length > 0 ||
+                importPreview.totalCopies === 0
+              }
+            >
+              {busy ? "Importing..." : "Import copies"}
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {bulkEditOpen && (
+        <Modal
+          className="bulk-edit-modal"
+          titleId="bulk-edit-title"
+          eyebrow="UPDATE SELECTED COPIES"
+          title="Bulk edit"
+          busy={busy}
+          onClose={() => setBulkEditOpen(false)}
+        >
+          <p className="import-description">
+            Changes apply to {selectedCopyIds.length} copies across{" "}
+            {selectedEntries.length} selected printings. Leave a field
+            unchanged to keep its current value.
+          </p>
+          <form className="bulk-edit-form" onSubmit={handleBulkEdit}>
+            <label className="field">
+              <span>Language</span>
+              <input
+                type="text"
+                placeholder="Leave unchanged"
+                value={bulkLanguage}
+                onChange={(event) => setBulkLanguage(event.target.value)}
+              />
+            </label>
+            <div className="form-grid">
+              <label className="field">
+                <span>Condition</span>
+                <select
+                  value={bulkCondition}
+                  onChange={(event) => setBulkCondition(event.target.value)}
+                >
+                  <option value="">Leave unchanged</option>
+                  {conditions.map((condition) => (
+                    <option key={condition}>{condition}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Finish</span>
+                <select
+                  value={bulkFinish}
+                  onChange={(event) => setBulkFinish(event.target.value)}
+                >
+                  <option value="">Leave unchanged</option>
+                  {finishes.map((finish) => (
+                    <option key={finish}>{finish}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <label className="field">
+              <span>Binder</span>
+              <select
+                value={bulkBinder}
+                onChange={(event) => setBulkBinder(event.target.value)}
+              >
+                <option value="unchanged">Leave unchanged</option>
+                <option value="unassigned">Unassigned</option>
+                {binders.map((binder) => (
+                  <option key={binder.id} value={`binder:${binder.id}`}>
+                    {binder.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {bulkError && <p className="inline-error">{bulkError}</p>}
             <div className="modal-actions">
               <button
+                type="button"
                 className="secondary-button"
-                onClick={() => setIsImportOpen(false)}
+                onClick={() => setBulkEditOpen(false)}
                 disabled={busy}
               >
                 Cancel
               </button>
               <button
                 className="primary-button"
-                onClick={handleManaBoxImport}
-                disabled={
-                  busy ||
-                  !importPreview ||
-                  importPreview.errors.length > 0 ||
-                  importPreview.totalCopies === 0
-                }
+                disabled={busy || selectedCopyIds.length === 0}
               >
-                {busy ? "Importing..." : "Import copies"}
+                {busy ? "Saving..." : "Update selected copies"}
               </button>
             </div>
-          </section>
-        </div>
-      )}
-
-      {bulkEditOpen && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !busy) {
-              setBulkEditOpen(false);
-            }
-          }}
-        >
-          <section
-            className="modal bulk-edit-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bulk-edit-title"
-          >
-            <div className="modal-header">
-              <div>
-                <p className="eyebrow">UPDATE SELECTED COPIES</p>
-                <h2 id="bulk-edit-title">Bulk edit</h2>
-              </div>
-              <button
-                className="modal-close"
-                aria-label="Close"
-                onClick={() => setBulkEditOpen(false)}
-              >
-                ×
-              </button>
-            </div>
-            <p className="import-description">
-              Changes apply to {selectedCopyIds.length} copies across{" "}
-              {selectedEntries.length} selected printings. Leave a field
-              unchanged to keep its current value.
-            </p>
-            <form className="bulk-edit-form" onSubmit={handleBulkEdit}>
-              <label className="field">
-                <span>Language</span>
-                <input
-                  type="text"
-                  placeholder="Leave unchanged"
-                  value={bulkLanguage}
-                  onChange={(event) => setBulkLanguage(event.target.value)}
-                />
-              </label>
-              <div className="form-grid">
-                <label className="field">
-                  <span>Condition</span>
-                  <select
-                    value={bulkCondition}
-                    onChange={(event) => setBulkCondition(event.target.value)}
-                  >
-                    <option value="">Leave unchanged</option>
-                    {conditions.map((condition) => (
-                      <option key={condition}>{condition}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  <span>Finish</span>
-                  <select
-                    value={bulkFinish}
-                    onChange={(event) => setBulkFinish(event.target.value)}
-                  >
-                    <option value="">Leave unchanged</option>
-                    {finishes.map((finish) => (
-                      <option key={finish}>{finish}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label className="field">
-                <span>Binder</span>
-                <select
-                  value={bulkBinder}
-                  onChange={(event) => setBulkBinder(event.target.value)}
-                >
-                  <option value="unchanged">Leave unchanged</option>
-                  <option value="unassigned">Unassigned</option>
-                  {binders.map((binder) => (
-                    <option key={binder.id} value={`binder:${binder.id}`}>
-                      {binder.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {bulkError && <p className="inline-error">{bulkError}</p>}
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => setBulkEditOpen(false)}
-                  disabled={busy}
-                >
-                  Cancel
-                </button>
-                <button
-                  className="primary-button"
-                  disabled={busy || selectedCopyIds.length === 0}
-                >
-                  {busy ? "Saving..." : "Update selected copies"}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
+          </form>
+        </Modal>
       )}
 
       {deckListOpen && (
@@ -4321,606 +4138,521 @@ export default function CollectionManager({
       )}
 
       {isAddOpen && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !busy) {
-              setIsAddOpen(false);
-            }
-          }}
+        <Modal
+          className="add-modal"
+          titleId="add-title"
+          eyebrow="GROW YOUR BINDER"
+          title="Add a card"
+          busy={busy}
+          onClose={() => setIsAddOpen(false)}
         >
-          <section className="modal add-modal" role="dialog" aria-modal="true" aria-labelledby="add-title">
-            <div className="modal-header">
-              <div>
-                <p className="eyebrow">GROW YOUR BINDER</p>
-                <h2 id="add-title">Add a card</h2>
-              </div>
-              <button
-                className="modal-close"
-                aria-label="Close"
-                onClick={() => setIsAddOpen(false)}
-              >
-                ×
-              </button>
-            </div>
-            <div className="modal-search">
-              <label className="search-field">
-                <span aria-hidden="true" className="search-icon">⌕</span>
-                <input
-                  autoFocus
-                  placeholder="Search card names in the local catalog..."
-                  value={searchQuery}
-                  onChange={(event) =>
-                    handleSearchQueryChange(event.target.value)
-                  }
-                />
-              </label>
-            </div>
+          <div className="modal-search">
+            <label className="search-field">
+              <span aria-hidden="true" className="search-icon">⌕</span>
+              <input
+                autoFocus
+                placeholder="Search card names in the local catalog..."
+                value={searchQuery}
+                onChange={(event) =>
+                  handleSearchQueryChange(event.target.value)
+                }
+              />
+            </label>
+          </div>
 
-            <div className="add-modal-content">
-            {catalogStatus &&
-              (catalogStatus.status !== "ready" ||
-                catalogStatus.refreshing ||
-                catalogStatus.error) && (
-              <div className="catalog-status" role="status">
-                <p>{catalogStatus.message}</p>
-                {catalogStatus.error && (
-                  <p className="inline-error">{catalogStatus.error}</p>
-                )}
-                {(catalogStatus.status === "missing" ||
-                  catalogStatus.status === "error" ||
-                  catalogStatus.error) && (
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => void handleCatalogSync()}
-                  >
-                    {catalogStatus.status === "missing"
-                      ? "Download catalog"
-                      : "Retry catalog sync"}
-                  </button>
-                )}
-              </div>
-            )}
+          <div className="add-modal-content">
+          <CatalogStatusNotice
+            status={catalogStatus}
+            onSync={() => void handleCatalogSync()}
+          />
 
-            {searchError && <p className="inline-error">{searchError}</p>}
+          {searchError && <p className="inline-error">{searchError}</p>}
 
-            {searching && catalogStatus?.status === "ready" && (
-              <p className="search-status" role="status">
-                Searching local catalog...
+          {searching && catalogStatus?.status === "ready" && (
+            <p className="search-status" role="status">
+              Searching local catalog...
+            </p>
+          )}
+
+          {catalogStatus?.status === "ready" &&
+            searchQuery.trim().length < 2 &&
+            !selectedSearchCard && (
+              <p className="search-status">
+                Search across{" "}
+                {catalogStatus.card_count?.toLocaleString() ?? "all"} local
+                card identities.
               </p>
             )}
 
-            {catalogStatus?.status === "ready" &&
-              searchQuery.trim().length < 2 &&
-              !selectedSearchCard && (
-                <p className="search-status">
-                  Search across{" "}
-                  {catalogStatus.card_count?.toLocaleString() ?? "all"} local
-                  card identities.
+          {catalogStatus?.status === "ready" &&
+            !searching &&
+            searchQuery.trim().length >= 2 &&
+            searchResults.length === 0 &&
+            !selectedSearchCard &&
+            !searchError && (
+              <p className="search-status">No cards found. Try another name.</p>
+            )}
+
+          {searchResults.length > 0 &&
+            !selectedSearchCard &&
+            !selectedCard && (
+            <div className="search-results">
+              {searchResults.map((result) => {
+                return (
+                  <button
+                    type="button"
+                    className="search-result"
+                    key={result.id}
+                    onClick={() => handleSelectSearchCard(result)}
+                  >
+                    <span className="search-result-copy">
+                      <strong>{result.name}</strong>
+                      <small>Latest printing · {result.set_name}</small>
+                      <small>
+                        {result.set.toUpperCase()} · #
+                        {result.collector_number}
+                        {result.released_at
+                          ? ` · ${result.released_at.slice(0, 4)}`
+                          : ""}
+                      </small>
+                    </span>
+                    <span className="result-arrow" aria-hidden="true">
+                      Choose printing →
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {selectedSearchCard && !selectedCard && (
+            <section className="printing-picker" aria-label="Choose a printing">
+              <div className="printing-picker-header">
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={returnToSearchResults}
+                >
+                  ← Back to cards
+                </button>
+                <div>
+                  <h3>{selectedSearchCard.name}</h3>
+                  <p>
+                    {loadingPrintings
+                      ? "Loading available printings..."
+                      : printingQuery.trim()
+                        ? `${visiblePrintings.length} of ${cardPrintings.length} printings · newest first`
+                        : `${cardPrintings.length} printings · newest first`}
+                  </p>
+                </div>
+              </div>
+
+              <label className="search-field printing-search-field">
+                <span aria-hidden="true" className="search-icon">⌕</span>
+                <input
+                  type="text"
+                  aria-label="Filter available printings"
+                  placeholder="Search set, collector number, year, or finish..."
+                  value={printingQuery}
+                  onChange={(event) => setPrintingQuery(event.target.value)}
+                />
+                {printingQuery && (
+                  <button
+                    type="button"
+                    className="clear-search"
+                    aria-label="Clear printing search"
+                    onClick={() => setPrintingQuery("")}
+                  >
+                    ×
+                  </button>
+                )}
+              </label>
+
+              {loadingPrintings && (
+                <p className="search-status" role="status">
+                  Loading printings...
                 </p>
               )}
 
-            {catalogStatus?.status === "ready" &&
-              !searching &&
-              searchQuery.trim().length >= 2 &&
-              searchResults.length === 0 &&
-              !selectedSearchCard &&
-              !searchError && (
-                <p className="search-status">No cards found. Try another name.</p>
+              {!loadingPrintings && cardPrintings.length === 0 && !searchError && (
+                <p className="search-status">
+                  No printings were found for this card.
+                </p>
               )}
 
-            {searchResults.length > 0 &&
-              !selectedSearchCard &&
-              !selectedCard && (
-              <div className="search-results">
-                {searchResults.map((result) => {
-                  return (
-                    <button
-                      type="button"
-                      className="search-result"
-                      key={result.id}
-                      onClick={() => void handleSelectSearchCard(result)}
-                    >
-                      <span className="search-result-copy">
-                        <strong>{result.name}</strong>
-                        <small>Latest printing · {result.set_name}</small>
-                        <small>
-                          {result.set.toUpperCase()} · #
-                          {result.collector_number}
-                          {result.released_at
-                            ? ` · ${result.released_at.slice(0, 4)}`
-                            : ""}
-                        </small>
-                      </span>
-                      <span className="result-arrow" aria-hidden="true">
-                        Choose printing →
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {selectedSearchCard && !selectedCard && (
-              <section className="printing-picker" aria-label="Choose a printing">
-                <div className="printing-picker-header">
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={returnToSearchResults}
-                  >
-                    ← Back to cards
-                  </button>
-                  <div>
-                    <h3>{selectedSearchCard.name}</h3>
-                    <p>
-                      {loadingPrintings
-                        ? "Loading available printings..."
-                        : printingQuery.trim()
-                          ? `${visiblePrintings.length} of ${cardPrintings.length} printings · newest first`
-                          : `${cardPrintings.length} printings · newest first`}
-                    </p>
-                  </div>
-                </div>
-
-                <label className="search-field printing-search-field">
-                  <span aria-hidden="true" className="search-icon">⌕</span>
-                  <input
-                    type="text"
-                    aria-label="Filter available printings"
-                    placeholder="Search set, collector number, year, or finish..."
-                    value={printingQuery}
-                    onChange={(event) => setPrintingQuery(event.target.value)}
-                  />
-                  {printingQuery && (
-                    <button
-                      type="button"
-                      className="clear-search"
-                      aria-label="Clear printing search"
-                      onClick={() => setPrintingQuery("")}
-                    >
-                      ×
-                    </button>
-                  )}
-                </label>
-
-                {loadingPrintings && (
-                  <p className="search-status" role="status">
-                    Loading printings...
-                  </p>
-                )}
-
-                {!loadingPrintings && cardPrintings.length === 0 && !searchError && (
+              {!loadingPrintings &&
+                cardPrintings.length > 0 &&
+                visiblePrintings.length === 0 && (
                   <p className="search-status">
-                    No printings were found for this card.
+                    No printings match “{printingQuery.trim()}”.
                   </p>
                 )}
 
-                {!loadingPrintings &&
-                  cardPrintings.length > 0 &&
-                  visiblePrintings.length === 0 && (
-                    <p className="search-status">
-                      No printings match “{printingQuery.trim()}”.
-                    </p>
-                  )}
-
-                {!loadingPrintings && cardPrintings.length > 0 && (
-                  <div className="search-results printing-results">
-                    {visiblePrintings.map((printing) => {
-                      const thumbnail = getScryfallThumbnail(printing);
-                      const printingPrices = [
-                        {
-                          finish: "nonfoil",
-                          price: getScryfallCurrentEuroPrice(printing, "Nonfoil"),
-                        },
-                        {
-                          finish: "foil",
-                          price: getScryfallCurrentEuroPrice(printing, "Foil"),
-                        },
-                        {
-                          finish: "etched",
-                          price: getScryfallCurrentEuroPrice(printing, "Etched"),
-                        },
-                      ].filter(
-                        (entry): entry is { finish: string; price: number } =>
-                          entry.price !== null
-                      );
-                      return (
-                        <button
-                          type="button"
-                          className="search-result printing-result"
-                          key={printing.id}
-                          onClick={() => selectPrinting(printing)}
-                        >
-                          {thumbnail ? (
-                            <Image
-                              className="printing-thumbnail"
-                              src={thumbnail}
-                              alt=""
-                              width={146}
-                              height={204}
-                              loading="lazy"
-                              style={{ width: "100%", height: "auto" }}
-                              unoptimized
-                            />
-                          ) : (
+              {!loadingPrintings && cardPrintings.length > 0 && (
+                <div className="search-results printing-results">
+                  {visiblePrintings.map((printing) => {
+                    const thumbnail = getScryfallThumbnail(printing);
+                    const printingPrices = [
+                      {
+                        finish: "nonfoil",
+                        price: getScryfallCurrentEuroPrice(printing, "Nonfoil"),
+                      },
+                      {
+                        finish: "foil",
+                        price: getScryfallCurrentEuroPrice(printing, "Foil"),
+                      },
+                      {
+                        finish: "etched",
+                        price: getScryfallCurrentEuroPrice(printing, "Etched"),
+                      },
+                    ].filter(
+                      (entry): entry is { finish: string; price: number } =>
+                        entry.price !== null
+                    );
+                    return (
+                      <button
+                        type="button"
+                        className="search-result printing-result"
+                        key={printing.id}
+                        onClick={() => selectPrinting(printing)}
+                      >
+                        <CardImage
+                          className="printing-thumbnail"
+                          src={thumbnail}
+                          size="small"
+                          loading="lazy"
+                          style={{ width: "100%", height: "auto" }}
+                          fallback={
                             <span className="printing-thumbnail-placeholder">
                               Image unavailable
                             </span>
-                          )}
-                          <span className="search-result-copy">
-                            <strong>{printing.set_name}</strong>
+                          }
+                        />
+                        <span className="search-result-copy">
+                          <strong>{printing.set_name}</strong>
+                          <small>
+                            {printing.set.toUpperCase()} · #
+                            {printing.collector_number}
+                            {printing.released_at
+                              ? ` · ${printing.released_at.slice(0, 4)}`
+                              : ""}
+                          </small>
+                          <small>
+                            {printing.finishes?.join(" · ") ?? "Finish unknown"}
+                          </small>
+                          {printingPrices.length > 0 && (
                             <small>
-                              {printing.set.toUpperCase()} · #
-                              {printing.collector_number}
-                              {printing.released_at
-                                ? ` · ${printing.released_at.slice(0, 4)}`
-                                : ""}
+                              {printingPrices
+                                .map(
+                                  ({ finish, price }) =>
+                                    `${formatCurrency(price)} ${finish}`
+                                )
+                                .join(" · ")}
                             </small>
-                            <small>
-                              {printing.finishes?.join(" · ") ?? "Finish unknown"}
-                            </small>
-                            {printingPrices.length > 0 && (
-                              <small>
-                                {printingPrices
-                                  .map(
-                                    ({ finish, price }) =>
-                                      `${formatCurrency(price)} ${finish}`
-                                  )
-                                  .join(" · ")}
-                              </small>
-                            )}
-                          </span>
-                          {printing.id === cardPrintings[0]?.id && (
-                            <span className="latest-printing-tag">LATEST</span>
                           )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            )}
-
-            {selectedCard && (
-              <form className="selected-card-form" onSubmit={handleAddCard}>
-                <div className="selected-card">
-                  {getScryfallImage(selectedCard) ? (
-                    <Image
-                      src={getScryfallImage(selectedCard)!}
-                      alt=""
-                      width={488}
-                      height={680}
-                      unoptimized
-                    />
-                  ) : (
-                    <span className="search-result-placeholder">✳</span>
-                  )}
-                  <div>
-                    <span className="eyebrow">SELECTED PRINTING</span>
-                    <strong>{selectedCard.name}</strong>
-                    <span>{selectedCard.set_name}</span>
-                    <span>
-                      {selectedCard.set.toUpperCase()} · #{selectedCard.collector_number}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => setSelectedCard(null)}
-                  >
-                    Change printing
-                  </button>
+                        </span>
+                        {printing.id === cardPrintings[0]?.id && (
+                          <span className="latest-printing-tag">LATEST</span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
-                <CopyFields
-                  draft={addDraft}
-                  onChange={handleAddDraftChange}
-                  binders={binders}
-                />
-                {dialogError && <p className="inline-error">{dialogError}</p>}
-                <div className="modal-actions">
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => setIsAddOpen(false)}
-                    disabled={busy}
-                  >
-                    Cancel
-                  </button>
-                  <button className="primary-button" disabled={busy}>
-                    {busy ? "Adding card..." : "Add to collection"}
-                  </button>
-                </div>
-              </form>
-            )}
-            </div>
-          </section>
-        </div>
-      )}
-
-      {settingsOpen && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setSettingsOpen(false);
-            }
-          }}
-        >
-          <section
-            className="modal settings-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="settings-title"
-          >
-            <div className="modal-header">
-              <div>
-                <p className="eyebrow">COLLECTION PREFERENCES</p>
-                <h2 id="settings-title">Collection settings</h2>
-              </div>
-              <button
-                className="modal-close"
-                aria-label="Close settings"
-                onClick={() => setSettingsOpen(false)}
-              >
-                ×
-              </button>
-            </div>
-            <form className="settings-form" onSubmit={handleSaveSettings}>
-              <p className="import-description">
-                Choose your preferred play format and set defaults for new
-                copies. The purchase date is set to today automatically.
-              </p>
-              <label className="field">
-                <span>Default format</span>
-                <select
-                  value={settingsDraft.format}
-                  onChange={(event) =>
-                    setSettingsDraft({
-                      ...settingsDraft,
-                      format: event.target.value,
-                    })
-                  }
-                >
-                  <option value={NO_DEFAULT_FORMAT}>No default</option>
-                  {FORMAT_OPTIONS.map((format) => (
-                    <option key={format.value} value={format.value}>
-                      {format.label}
-                    </option>
-                  ))}
-                </select>
-                <small className="field-help">
-                  Prefills the format when adding a legality filter.
-                </small>
-              </label>
-              <label className="field">
-                <span>Default language</span>
-                <input
-                  type="text"
-                  value={settingsDraft.language}
-                  onChange={(event) =>
-                    setSettingsDraft({
-                      ...settingsDraft,
-                      language: event.target.value,
-                    })
-                  }
-                  required
-                />
-              </label>
-              <div className="form-grid">
-                <label className="field">
-                  <span>Default condition</span>
-                  <select
-                    value={settingsDraft.condition}
-                    onChange={(event) =>
-                      setSettingsDraft({
-                        ...settingsDraft,
-                        condition: event.target.value,
-                      })
-                    }
-                  >
-                    {conditions.map((condition) => (
-                      <option key={condition}>{condition}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  <span>Default finish</span>
-                  <select
-                    value={settingsDraft.finish}
-                    onChange={(event) =>
-                      setSettingsDraft({
-                        ...settingsDraft,
-                        finish: event.target.value,
-                      })
-                    }
-                  >
-                    {finishes.map((finish) => (
-                      <option key={finish}>{finish}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              {settingsError && (
-                <p className="inline-error" role="alert">
-                  {settingsError}
-                </p>
               )}
+            </section>
+          )}
+
+          {selectedCard && (
+            <form className="selected-card-form" onSubmit={handleAddCard}>
+              <div className="selected-card">
+                <CardImage
+                  src={getScryfallImage(selectedCard)}
+                  fallback={<span className="search-result-placeholder">✳</span>}
+                />
+                <div>
+                  <span className="eyebrow">SELECTED PRINTING</span>
+                  <strong>{selectedCard.name}</strong>
+                  <span>{selectedCard.set_name}</span>
+                  <span>
+                    {selectedCard.set.toUpperCase()} · #{selectedCard.collector_number}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => setSelectedCard(null)}
+                >
+                  Change printing
+                </button>
+              </div>
+              <CopyFields
+                draft={addDraft}
+                onChange={handleAddDraftChange}
+                binders={binders}
+              />
+              {dialogError && <p className="inline-error">{dialogError}</p>}
               <div className="modal-actions">
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() => setSettingsOpen(false)}
+                  onClick={() => setIsAddOpen(false)}
+                  disabled={busy}
                 >
                   Cancel
                 </button>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={resetSettingsDraft}
-                >
-                  Use standard defaults
+                <button className="primary-button" disabled={busy}>
+                  {busy ? "Adding card..." : "Add to collection"}
                 </button>
-                <button className="primary-button">Save defaults</button>
               </div>
             </form>
-          </section>
-        </div>
+          )}
+          </div>
+        </Modal>
+      )}
+
+      {settingsOpen && (
+        <Modal
+          className="settings-modal"
+          titleId="settings-title"
+          eyebrow="COLLECTION PREFERENCES"
+          title="Collection settings"
+          closeLabel="Close settings"
+          onClose={() => setSettingsOpen(false)}
+        >
+          <form className="settings-form" onSubmit={handleSaveSettings}>
+            <p className="import-description">
+              Choose your preferred play format and set defaults for new
+              copies. The purchase date is set to today automatically.
+            </p>
+            <label className="field">
+              <span>Default format</span>
+              <select
+                value={settingsDraft.format}
+                onChange={(event) =>
+                  setSettingsDraft({
+                    ...settingsDraft,
+                    format: event.target.value,
+                  })
+                }
+              >
+                <option value={NO_DEFAULT_FORMAT}>No default</option>
+                {FORMAT_OPTIONS.map((format) => (
+                  <option key={format.value} value={format.value}>
+                    {format.label}
+                  </option>
+                ))}
+              </select>
+              <small className="field-help">
+                Prefills the format when adding a legality filter.
+              </small>
+            </label>
+            <label className="field">
+              <span>Default language</span>
+              <input
+                type="text"
+                value={settingsDraft.language}
+                onChange={(event) =>
+                  setSettingsDraft({
+                    ...settingsDraft,
+                    language: event.target.value,
+                  })
+                }
+                required
+              />
+            </label>
+            <div className="form-grid">
+              <label className="field">
+                <span>Default condition</span>
+                <select
+                  value={settingsDraft.condition}
+                  onChange={(event) =>
+                    setSettingsDraft({
+                      ...settingsDraft,
+                      condition: event.target.value,
+                    })
+                  }
+                >
+                  {conditions.map((condition) => (
+                    <option key={condition}>{condition}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Default finish</span>
+                <select
+                  value={settingsDraft.finish}
+                  onChange={(event) =>
+                    setSettingsDraft({
+                      ...settingsDraft,
+                      finish: event.target.value,
+                    })
+                  }
+                >
+                  {finishes.map((finish) => (
+                    <option key={finish}>{finish}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {settingsError && (
+              <p className="inline-error" role="alert">
+                {settingsError}
+              </p>
+            )}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setSettingsOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={resetSettingsDraft}
+              >
+                Use standard defaults
+              </button>
+              <button className="primary-button">Save defaults</button>
+            </div>
+          </form>
+        </Modal>
       )}
 
       {activeEntry && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !busy) {
-              setActiveEntry(null);
-            }
-          }}
+        <Modal
+          className="manage-modal"
+          titleId="manage-title"
+          eyebrow={
+            <>
+              {activeEntry.printing.set_code.toUpperCase()} · #
+              {activeEntry.printing.collector_number}
+            </>
+          }
+          title={activeEntry.card.name}
+          busy={busy}
+          onClose={() => setActiveEntry(null)}
         >
-          <section className="modal manage-modal" role="dialog" aria-modal="true" aria-labelledby="manage-title">
-            <div className="modal-header">
-              <div>
-                <p className="eyebrow">
-                  {activeEntry.printing.set_code.toUpperCase()} · #
-                  {activeEntry.printing.collector_number}
-                </p>
-                <h2 id="manage-title">{activeEntry.card.name}</h2>
-              </div>
-              <button
-                className="modal-close"
-                aria-label="Close"
-                onClick={() => setActiveEntry(null)}
-              >
-                ×
-              </button>
+          <div className="card-detail-overview">
+            <div className="card-detail-art">
+              <CardImage
+                src={activeEntry.printing.image_uri}
+                alt={activeEntry.card.name}
+                fallback={<span>{activeEntry.card.name.slice(0, 1)}</span>}
+              />
             </div>
-            <div className="card-detail-overview">
-              <div className="card-detail-art">
-                {activeEntry.printing.image_uri ? (
-                  <Image
-                    src={activeEntry.printing.image_uri}
-                    alt={activeEntry.card.name}
-                    width={488}
-                    height={680}
-                    unoptimized
-                  />
+            <div className="card-detail-copy">
+              <p className="card-detail-type">
+                {activeEntry.card.type_line ?? "Magic card"}
+              </p>
+              <p className="card-detail-printing">
+                <strong>{activeEntry.printing.set_code.toUpperCase()}</strong>
+                <span>#{activeEntry.printing.collector_number}</span>
+                {activeEntry.printing.rarity && (
+                  <span>{activeEntry.printing.rarity}</span>
+                )}
+                {activeEntry.card.mana_cost && (
+                  <span>{activeEntry.card.mana_cost}</span>
+                )}
+              </p>
+              {activeEntry.card.oracle_text && (
+                <p className="oracle-text">{activeEntry.card.oracle_text}</p>
+              )}
+              <div className="detail-copy-count">
+                <strong>{activeEntry.printing.copies.length}</strong>
+                <span>
+                  owned{" "}
+                  {activeEntry.printing.copies.length === 1 ? "copy" : "copies"}
+                </span>
+              </div>
+            </div>
+          </div>
+          <div className="copies-heading">
+            <span>OWNED COPIES</span>
+            <button
+              className="text-button"
+              onClick={() => handleQuickAdd()}
+              disabled={busy}
+            >
+              + Add another
+            </button>
+          </div>
+          {dialogError && <p className="inline-error">{dialogError}</p>}
+          <div className="copy-list">
+            {activeEntry.printing.copies.map((copy, index) => (
+              <article className="copy-record" key={copy.id}>
+                {editingCopyId === copy.id ? (
+                  <form
+                    className="copy-edit-form"
+                    onSubmit={(event) => handleSaveCopy(event, copy.id)}
+                  >
+                    <div className="copy-edit-heading">
+                      <strong>Copy {index + 1}</strong>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setEditingCopyId(null)}
+                      >
+                        Cancel edit
+                      </button>
+                    </div>
+                    <CopyFields
+                      draft={editDraft}
+                      onChange={setEditDraft}
+                      binders={binders}
+                    />
+                    <button className="primary-button" disabled={busy}>
+                      {busy ? "Saving..." : "Save changes"}
+                    </button>
+                  </form>
                 ) : (
-                  <span>{activeEntry.card.name.slice(0, 1)}</span>
-                )}
-              </div>
-              <div className="card-detail-copy">
-                <p className="card-detail-type">
-                  {activeEntry.card.type_line ?? "Magic card"}
-                </p>
-                <p className="card-detail-printing">
-                  <strong>{activeEntry.printing.set_code.toUpperCase()}</strong>
-                  <span>#{activeEntry.printing.collector_number}</span>
-                  {activeEntry.printing.rarity && (
-                    <span>{activeEntry.printing.rarity}</span>
-                  )}
-                  {activeEntry.card.mana_cost && (
-                    <span>{activeEntry.card.mana_cost}</span>
-                  )}
-                </p>
-                {activeEntry.card.oracle_text && (
-                  <p className="oracle-text">{activeEntry.card.oracle_text}</p>
-                )}
-                <div className="detail-copy-count">
-                  <strong>{activeEntry.printing.copies.length}</strong>
-                  <span>
-                    owned{" "}
-                    {activeEntry.printing.copies.length === 1 ? "copy" : "copies"}
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div className="copies-heading">
-              <span>OWNED COPIES</span>
-              <button
-                className="text-button"
-                onClick={() => handleQuickAdd()}
-                disabled={busy}
-              >
-                + Add another
-              </button>
-            </div>
-            {dialogError && <p className="inline-error">{dialogError}</p>}
-            <div className="copy-list">
-              {activeEntry.printing.copies.map((copy, index) => (
-                <article className="copy-record" key={copy.id}>
-                  {editingCopyId === copy.id ? (
-                    <form
-                      className="copy-edit-form"
-                      onSubmit={(event) => handleSaveCopy(event, copy.id)}
-                    >
-                      <div className="copy-edit-heading">
-                        <strong>Copy {index + 1}</strong>
+                  <>
+                    <div className="copy-record-top">
+                      <span className="copy-index">{String(index + 1).padStart(2, "0")}</span>
+                      <div className="copy-tags">
+                        <span>{copy.condition}</span>
+                        <span>{copy.finish}</span>
+                        <span>{copy.language}</span>
+                      </div>
+                      <div className="copy-controls">
                         <button
-                          type="button"
-                          className="text-button"
-                          onClick={() => setEditingCopyId(null)}
+                          className="icon-button"
+                          aria-label={`Edit copy ${index + 1}`}
+                          title="Edit copy"
+                          onClick={() => {
+                            setEditDraft(getCopyDraft(copy));
+                            setEditingCopyId(copy.id);
+                          }}
                         >
-                          Cancel edit
+                          Edit
+                        </button>
+                        <button
+                          className="icon-button delete-button"
+                          aria-label={`Remove copy ${index + 1}`}
+                          title="Remove copy"
+                          onClick={() => handleDeleteCopy(copy)}
+                          disabled={busy}
+                        >
+                          Remove
                         </button>
                       </div>
-                      <CopyFields
-                        draft={editDraft}
-                        onChange={setEditDraft}
-                        binders={binders}
-                      />
-                      <button className="primary-button" disabled={busy}>
-                        {busy ? "Saving..." : "Save changes"}
-                      </button>
-                    </form>
-                  ) : (
-                    <>
-                      <div className="copy-record-top">
-                        <span className="copy-index">{String(index + 1).padStart(2, "0")}</span>
-                        <div className="copy-tags">
-                          <span>{copy.condition}</span>
-                          <span>{copy.finish}</span>
-                          <span>{copy.language}</span>
-                        </div>
-                        <div className="copy-controls">
-                          <button
-                            className="icon-button"
-                            aria-label={`Edit copy ${index + 1}`}
-                            title="Edit copy"
-                            onClick={() => {
-                              setEditDraft(getCopyDraft(copy));
-                              setEditingCopyId(copy.id);
-                            }}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            className="icon-button delete-button"
-                            aria-label={`Remove copy ${index + 1}`}
-                            title="Remove copy"
-                            onClick={() => handleDeleteCopy(copy)}
-                            disabled={busy}
-                          >
-                            Remove
-                          </button>
-                        </div>
+                    </div>
+                    {(copy.purchase_price || copy.purchase_date || copy.notes) && (
+                      <div className="copy-meta">
+                        {formatCurrency(copy.purchase_price) && (
+                          <span>{formatCurrency(copy.purchase_price)}</span>
+                        )}
+                        {copy.purchase_date && <span>{copy.purchase_date}</span>}
+                        {copy.notes && <span>{copy.notes}</span>}
                       </div>
-                      {(copy.purchase_price || copy.purchase_date || copy.notes) && (
-                        <div className="copy-meta">
-                          {formatCurrency(copy.purchase_price) && (
-                            <span>{formatCurrency(copy.purchase_price)}</span>
-                          )}
-                          {copy.purchase_date && <span>{copy.purchase_date}</span>}
-                          {copy.notes && <span>{copy.notes}</span>}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </article>
-              ))}
-            </div>
-          </section>
-        </div>
+                    )}
+                  </>
+                )}
+              </article>
+            ))}
+          </div>
+        </Modal>
       )}
         </div>
       </div>
