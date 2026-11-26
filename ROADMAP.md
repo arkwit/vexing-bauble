@@ -1,0 +1,333 @@
+# Roadmap: Lagerorte, Decks und mehr
+
+Stand: 26.11.2026. Dieser Plan teilt die nächsten Ausbaustufen von Vexing Bauble in
+Arbeitspakete (AP) auf. Jedes Paket lässt sich einzeln umsetzen, testen und committen.
+
+## Leitprinzipien
+
+1. **Jede Kopie ist physisch an genau einem Ort:** in einem Lagerort (Binder, Box), in
+   einem Deck, verliehen – oder noch ohne Ort. Nie an zwei Orten gleichzeitig.
+2. **Deckliste und Deckinhalt sind getrennt.** Die Deckliste beschreibt, was ins Deck
+   gehört – auch Karten, die du nicht besitzt. Welche Kopie tatsächlich drinsteckt, ist
+   eine zweite Frage.
+3. **Eine Karte darf in beliebig vielen Decklisten stehen.** Physisch steckt jede Kopie
+   aber nur in einem Deck. Wer ein Deck baut, bekommt eine Entnahmeliste: was aus welchem
+   Lagerort oder welchem anderen Deck geholt werden muss oder bestellt/gedruckt werden muss. 
+4. **„Aktiv“ heißt „gebaut“:** Die Karten der Deckliste stecken im Deck. Mehrere Decks
+   können gleichzeitig gebaut sein, solange sie sich keine Kopien teilen.
+5. **Keine Massenänderung ohne Vorschau und ohne Rückgängig.**
+6. **Standardländer sind immer vorhanden.** Die meisten Basics sind nicht eingescannt,
+   nur einzelne teure Drucke, um ihren Preis zu verfolgen. Deshalb gilt ein Standardland
+   in einer Deckliste nie als fehlend und nie als Konflikt. Es landet auch nie auf einer
+   Kauf- oder Druckliste. Eingescannte Basics lassen sich trotzdem ins Deck buchen.
+
+## Übersicht
+
+Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilschritte ·
+**L** = sollte in mehrere Commits/Teilschritte zerlegt werden.
+
+| AP | Arbeitspaket | Größe | Voraussetzung |
+|---|---|---|---|
+| **0** | **Fundament** | | |
+| 0.1 | Projektstand in Git sichern | S | – |
+| 0.2 | Versionierte Migrationen + automatisches Backup | M | 0.1 |
+| 0.3 | Testgrundlage (Backend + Frontend-Logik) | S | 0.1 |
+| 0.4 | Wiederverwendbare UI-Bausteine | M | 0.1 |
+| **1** | **Sammlung sauber halten** | | |
+| 1.1 | ManaBox-Import ohne Duplikate | M | 0.3 |
+| 1.2 | Export und Backup per Knopf | S | 0.2 |
+| 1.3 | Verlauf und Rückgängig | M | 0.2 |
+| **2** | **Lagerorte und Decks** | | |
+| 2.1 | Binder werden Lagerorte | S | 0.4 |
+| 2.2 | Datenmodell für Decks | L | 0.2, 2.1 |
+| 2.3 | Deck-Seiten und Umwandlung | M | 2.2 |
+| 2.4 | Verleihen | S | 2.2 |
+| **3** | **Deckbuilding (Vorbild Archidekt)** | | |
+| 3.1 | Deck-Editor | L | 2.3, 0.4 |
+| 3.2 | Kategorien und Ansichten | M–L | 3.1 |
+| 3.3 | Statistiken und Formatprüfung | M | 3.1 |
+| **4** | **Decks physisch nutzen** | | |
+| 4.1 | Deck bauen (Entnahmeliste) | M–L | 3.1, 1.3 |
+| 4.2 | Deck zerlegen (Rückräumliste) | S–M | 4.1 |
+| 4.3 | Deck-Status und Konfliktübersicht | M | 4.1 |
+| **5** | **Proxies drucken** | | |
+| 5.1 | Druckansicht | M | – (jederzeit vorziehbar) |
+| 5.2 | Druckaufträge aus der App | S–M | 5.1, 4.3 |
+| **6** | **Wert und Handel** | | |
+| 6.1 | Preisverlauf | M | 0.2 |
+| 6.2 | Preisalarme | S | 6.1 |
+| 6.3 | Tauschliste | M | 3.1 |
+
+## Zielbild Datenmodell
+
+```text
+location            (heute: binder)
+  id, name, color, cover_printing_id
+  kind              storage | deck | lent
+  storage_type      Binder, Box, …            (nur storage)
+  format, notes     (nur deck)
+  borrower, lent_at (nur lent)
+
+owned_copy
+  …bestehende Felder…
+  location_id       genau ein Ort oder leer   (heute: binder_id)
+  home_location_id  Lagerort, in den die Kopie beim Zerlegen zurückgeht
+
+deck_entry          Was gehört ins Deck? (auch Karten ohne eigene Kopie)
+  id, deck_id → location, card_id → card, printing_id? (bevorzugter Druck), quantity
+
+deck_category       Kategorien wie bei Archidekt
+  id, deck_id, name, position, counts_in_deck, counts_in_price
+
+deck_entry_category
+  entry_id, category_id, is_primary
+
+activity_log        Verlauf und Rückgängig
+  id, created_at, action, payload (JSON mit den vorherigen Werten)
+
+price_snapshot      Preisverlauf
+  printing_id, date, eur, eur_foil, eur_etched
+```
+
+- Decklisten verweisen auf die **Karte** (Oracle-Identität), nicht auf Kopien. Jede
+  Kopie dieser Karte im Deck erfüllt den Eintrag. Der bevorzugte Druck bestimmt das Bild
+  und die Vorauswahl beim Bauen.
+- Sideboard, Maybeboard und Commander sind **Kategorien mit Flags** („zählt zum Deck“,
+  „zählt zum Preis“) – so macht es Archidekt, und es braucht kein eigenes Board-Feld.
+- Weil der lokale Katalog alle Karten kennt, können Decklisten jede Karte enthalten,
+  auch ohne eigene Kopie.
+- **Standardland** = Karte mit dem Supertyp „Basic“ in der `type_line`. Die Typzeile ist
+  bereits gespeichert, es braucht kein neues Feld.
+
+---
+
+## Phase 0 – Fundament
+
+### AP 0.1 Projektstand in Git sichern · S
+- Offene Änderungen thematisch committen: Code-Review, Backend-Fixes (Katalog-Sync,
+  Import, Reversible Cards), Listen-Dialog, `run_server.ps1`.
+- `.gitignore` um `__pycache__/` und `*.pyc` ergänzen.
+- **Fertig, wenn** `git status` sauber ist.
+
+### AP 0.2 Versionierte Migrationen + automatisches Backup · M
+- Heute ergänzt `database.py` nur fehlende Spalten. Für Umbenennungen, neue Tabellen und
+  Datenübernahmen (AP 2.2) braucht es nummerierte Migrationen: Tabelle `schema_version`,
+  Migrationen laufen beim Start der Reihe nach.
+- Empfehlung: kleiner eigener Migrations-Runner statt Alembic – SQLite kann viele
+  `ALTER`-Befehle nicht direkt, und das Projekt arbeitet bereits ohne ORM-Migrationen.
+- Vor jeder Migration automatisch ein Backup von `collection.db` nach `backend/backups/`
+  (SQLite-Backup-API, die letzten N behalten).
+- **Fertig, wenn** eine bestehende Datenbank unverändert startet, ein Test eine alte
+  Datenbank-Kopie migriert und vor der Migration eine Backup-Datei entsteht.
+
+### AP 0.3 Testgrundlage · S
+- Backend: gemeinsame Test-Fixture (FastAPI-TestClient, temporäre Datenbank,
+  Katalog-Sync abgeschaltet).
+- Frontend: reine Logik-Module wie `app/deck-list.ts` mit `node --test` testen. Node 24
+  führt TypeScript direkt aus, es ist kein neues Paket nötig.
+- Den Migrationstest reparieren, der unter Windows an einer gesperrten Temp-Datei scheitert.
+- **Fertig, wenn** ein Befehl alle Tests ausführt und alle grün sind.
+
+### AP 0.4 Wiederverwendbare UI-Bausteine · M
+- `app/collection-manager.tsx` hat knapp 5.000 Zeilen. Neue Funktionen kommen in eigene
+  Dateien.
+- Herauslösen: Versionswähler (Kartenbild + Dropdown aus dem Listen-Dialog), Kartenkachel,
+  Dialog-Rahmen, Kartensuche im lokalen Katalog.
+- **Fertig, wenn** Listen-Dialog und „Add a card“ die gemeinsamen Bausteine nutzen, ohne
+  sichtbare Änderung.
+
+## Phase 1 – Sammlung sauber halten
+
+### AP 1.1 ManaBox-Import ohne Duplikate · M
+- Heute legt jeder Import alle Kopien neu an; ein zweiter Import verdoppelt die Sammlung.
+- Neu: Abgleich pro Druck + Finish + Sprache + Zustand. Angelegt wird nur die Differenz
+  zwischen Export und App.
+- Vorschau mit drei Gruppen: „neu“, „schon vorhanden“, „in der App, aber nicht mehr im
+  Export“ (nur anzeigen, optional löschen).
+- Kaufpreis und -datum vorhandener Kopien bleiben unverändert.
+- **Fertig, wenn** derselbe Export zweimal importiert nichts ändert und ein Export mit drei
+  zusätzlichen Karten genau drei Kopien anlegt.
+
+### AP 1.2 Export und Backup per Knopf · S
+- CSV-Export der Sammlung im ManaBox-Spaltenformat (lässt sich wieder importieren) und in
+  einem Format für Moxfield; genaue Spalten beim Umsetzen gegen deren Import-Doku prüfen.
+- Decklisten als Text exportieren (sobald es Decks gibt).
+- Knopf „Backup herunterladen“: konsistente Kopie der Datenbank.
+- **Fertig, wenn** eine exportierte CSV sich wieder importieren lässt, ohne Duplikate
+  (dank AP 1.1).
+
+### AP 1.3 Verlauf und Rückgängig · M
+- Tabelle `activity_log`: Zeitpunkt, Aktion, betroffene Kopien mit ihren vorherigen Werten.
+- Protokolliert werden Bulk-Edit, Verschieben, Löschen, Import und später Deck bauen
+  und zerlegen.
+- Seite „Verlauf“ mit „Rückgängig“ für die letzten Aktionen.
+- Bewusst vor Phase 4 eingeplant, weil dort viele Karten auf einmal umgebucht werden.
+- **Fertig, wenn** Bulk-Edit, Löschen und Import sich vollständig rückgängig machen lassen.
+
+## Phase 2 – Lagerorte und Decks
+
+### AP 2.1 Binder werden Lagerorte · S
+- In der Oberfläche heißt „Binder“ künftig „Lagerort“. Jeder Lagerort hat einen Typ
+  (Binder, Box, …) mit eigenem Symbol.
+- Das Seitenmenü bekommt zwei Gruppen: „Lagerorte“ und „Decks“.
+- **Fertig, wenn** kein „Binder“ mehr in der Oberfläche steht und bestehende Binder als
+  Lagerorte vom Typ Binder erscheinen.
+
+### AP 2.2 Datenmodell für Decks · L
+- Neue Ort-Art „Deck“. Eine Kopie hat genau einen Ort (`location_id`) und merkt sich
+  ihren Heimat-Lagerort (`home_location_id`).
+- Decklisten (`deck_entry`) und Kategorien (`deck_category`, `deck_entry_category`) wie im
+  Zielbild.
+- Migration: bestehende Binder werden Lagerorte, `binder_id` wird `location_id`.
+- API: Decks anlegen, ändern, löschen; Einträge und Kategorien bearbeiten; Kopien
+  verschieben. Die Regel „ein Ort pro Kopie“ wird im Backend erzwungen.
+- **Fertig, wenn** die Migration mit einer Kopie der echten Datenbank getestet ist und ein
+  Test belegt, dass eine Kopie nie an zwei Orten sein kann.
+
+### AP 2.3 Deck-Seiten und Umwandlung · M
+- Einfache Deck-Seite: Deckliste plus das, was physisch im Deck steckt.
+- „Lagerort in Deck umwandeln“: Der Inhalt wird zur Deckliste, die Kopien bleiben, wo sie
+  sind. Gedacht für Fälle wie das heutige „Sauron Deck“.
+- Deck löschen: Kopien gehen zurück in ihren Heimat-Lagerort oder werden „ohne Ort“.
+- Bulk-Edit und Verschieben bieten Lagerorte und Decks als Ziel an.
+- Dashboard: Wert je Lagerort und je Deck.
+- **Fertig, wenn** „Sauron Deck“ als Deck mit Deckliste erscheint und sein Wert im
+  Dashboard unter „Decks“ steht.
+
+### AP 2.4 Verleihen · S
+- Ort-Art „Verliehen“ mit Person und Datum. „Zurückgegeben“ bringt die Kopien zurück in
+  ihren Heimat-Lagerort.
+- Übersicht: was ist an wen verliehen, seit wann, mit welchem Wert.
+- **Fertig, wenn** verliehene Karten in der Sammlung als „verliehen an …“ erkennbar sind.
+
+## Phase 3 – Deckbuilding (Vorbild Archidekt)
+
+### AP 3.1 Deck-Editor · L
+- Karten aus dem lokalen Katalog suchen und hinzufügen, auch ohne eigene Kopie.
+- Anzahl ändern, Karten entfernen, Druckversion per Versionswähler wählen (alle Drucke aus
+  dem Katalog, eigene zuerst).
+- Listen-Import und -Export als Text. Der Import ersetzt den heutigen Dialog „Assign deck
+  list“ und übernimmt Kategorien aus Archidekt-Exporten (`[Ramp]`), die der Parser heute
+  noch verwirft.
+- Besitzstatus je Karte: im Deck · in Lagerort X verfügbar · in Deck Y verbaut · nicht im
+  Besitz · Standardland (immer verfügbar).
+- **Fertig, wenn** sich ein 100-Karten-Commander-Deck per Import anlegen und im Editor
+  bearbeiten lässt.
+
+### AP 3.2 Kategorien und Ansichten · M–L
+- Kategorien anlegen, umbenennen und sortieren. Jede Karte hat eine Hauptkategorie und
+  beliebige Zusatzkategorien.
+- Vorlagen je Format, z. B. Commander: Commander, Ramp, Draw, Removal, Board Wipes, Lands,
+  Sideboard, Maybeboard.
+- Ansichten: Spalten mit überlappenden Kartenstapeln (wie Archidekt), Liste, Text.
+  Karten per Drag & Drop zwischen Kategorien verschieben.
+- **Fertig, wenn** Kategorien und Reihenfolge nach dem Neuladen erhalten bleiben und
+  Sideboard/Maybeboard nicht zur Kartenzahl zählen.
+
+### AP 3.3 Statistiken und Formatprüfung · M
+- Manakurve, Farbverteilung (Manasymbole und Länder), Typen, Gesamtpreis und Preis der
+  fehlenden Karten.
+- Formatprüfung: Kartenanzahl, Singleton (Standardländer ausgenommen), Farbidentität des
+  Commanders, Legalität (die Daten liegen bereits im lokalen Katalog).
+- Besitzquote, z. B. „87 % im Besitz, 13 Karten fehlen (≈ 42 €)“. Standardländer zählen
+  immer als im Besitz und nie zum Preis der fehlenden Karten.
+- **Fertig, wenn** ein Commander-Deck mit einer illegalen Karte und einer Karte außerhalb
+  der Farbidentität beide Fehler anzeigt.
+
+## Phase 4 – Decks physisch nutzen
+
+### AP 4.1 Deck bauen (Entnahmeliste) · M–L
+- Für jede fehlende Karte eine Kachel mit Versionswähler (Weiterentwicklung des heutigen
+  Listen-Dialogs). Vorauswahl in dieser Reihenfolge:
+  1. bevorzugter Druck aus einem Lagerort,
+  2. anderer Druck aus einem Lagerort,
+  3. aus einem anderen Deck – mit Warnung „Deck X wird dadurch unvollständig“,
+  4. nicht im Besitz – weiter zu Proxy-Druck oder Kaufliste.
+- Ausgabe gruppiert nach Fundort, zum Abhaken beim Heraussuchen.
+- Standardländer bilden eine eigene Gruppe am Ende, z. B. „aus der Länderkiste: 12× Forest,
+  10× Island“, ohne Warnung. Eine eingescannte Kopie wird nur vorausgewählt, wenn ihr Druck
+  in der Deckliste als bevorzugter Druck steht und sie frei in einem Lagerort liegt.
+- Bestätigen bucht die Orte um, merkt sich den Heimat-Lagerort und schreibt den Verlauf.
+- Teilweises Bauen ist möglich, z. B. nur einzelne Karten holen.
+- **Fertig, wenn** das Bauen eines Decks, das sich Karten mit einem gebauten Deck teilt,
+  die Konflikte anzeigt und sich danach rückgängig machen lässt.
+
+### AP 4.2 Deck zerlegen (Rückräumliste) · S–M
+- Rückräumliste gruppiert nach Heimat-Lagerort. Für Kopien ohne Heimat wählst du das Ziel.
+- Variante „Aufräumen“: nur Karten zurücklegen, die nicht mehr in der Deckliste stehen
+  (nach einer Deckänderung).
+- Nicht eingescannte Standardländer erscheinen nur als Hinweis („zurück in die
+  Länderkiste: …“), da es für sie keine Kopien zum Umbuchen gibt.
+- **Fertig, wenn** nach Bauen und Zerlegen jede Kopie wieder an ihrem ursprünglichen
+  Lagerort ist.
+
+### AP 4.3 Deck-Status und Konfliktübersicht · M
+- Status je Deck im Seitenmenü: gebaut ✓ · unvollständig (n) · zerlegt. Nicht
+  eingescannte Standardländer machen ein Deck nie unvollständig.
+- Konfliktübersicht: Karten, die in mehreren Decklisten stehen, und wie viele Kopien fehlen,
+  um alle Decks gleichzeitig gebaut zu haben – mit Weiterleitung zu Proxy-Druck oder
+  Kaufliste. Standardländer sind ausgenommen.
+- **Fertig, wenn** die Übersicht für deine echten Decks stimmt (Stichprobe von Hand) und
+  kein Standardland als fehlend oder Konflikt erscheint.
+
+## Phase 5 – Proxies drucken
+
+### AP 5.1 Druckansicht · M
+- Eigene Seite: A4 oder Letter, 3 × 3 Karten in Originalgröße 63 × 88 mm, Schnittmarken,
+  wählbarer Abstand.
+- Hochauflösende Bilder von Scryfall (Größe `large` oder `png`; gespeichert ist bisher
+  nur `normal`, das für den Druck zu grob ist).
+- Doppelseitige Karten: Vorder- und Rückseite als zwei einzelne Karten.
+- Drucken oder „Als PDF speichern“ übernimmt der Browser. Eine Testseite prüft, ob der
+  Drucker die Größe exakt einhält.
+- Hat keine Voraussetzungen und kann jederzeit vorgezogen werden.
+- **Fertig, wenn** ein ausgedrucktes Blatt deckungsgleich mit einer echten Karte ist.
+
+### AP 5.2 Druckaufträge aus der App · S–M
+- „Drucken“ aus: fehlenden Karten eines Decks (ohne Standardländer), der
+  Konfliktübersicht, einer Auswahl in der Sammlung, der Katalogsuche.
+- Option: gedruckte Karten als Kopien mit Finish „Paper/Proxy“ direkt ins Deck legen.
+  Sie zählen 0 € und erscheinen in der Besitzquote als „Proxy“.
+- Proxies sind für Testspiele und Casual-Runden gedacht, nicht für Turniere.
+- **Fertig, wenn** „fehlende Karten drucken“ aus einem Deck die Druckansicht mit genau
+  diesen Karten öffnet.
+
+## Phase 6 – Wert und Handel
+
+### AP 6.1 Preisverlauf · M
+- Bei jedem Katalog-Update die Preise der eigenen Drucke speichern (`price_snapshot`),
+  dazu den Tageswert der Sammlung.
+- Dashboard: Wertkurve, größte Gewinner und Verlierer (7 und 30 Tage), Preiskurve pro Karte.
+- Einschränkung: Werte entstehen nur an Tagen, an denen das Backend läuft.
+- **Fertig, wenn** nach einigen Tagen Nutzung die Wertkurve Punkte für diese Tage zeigt.
+
+### AP 6.2 Preisalarme · S
+- Schwelle pro Karte: über oder unter X € oder Änderung um ±Y %.
+- Hinweis beim Öffnen der App (keine Push-Nachrichten).
+- **Fertig, wenn** ein Alarm nach einem Katalog-Update mit passender Preisänderung erscheint.
+
+### AP 6.3 Tauschliste · M
+- Automatisch: Kopien in Lagerorten, die keine Deckliste braucht und die über der
+  Behalte-Grenze liegen (z. B. 1 je Karte, 4 für 60-Karten-Formate).
+- Manuell: Kopien als „zum Tausch/Verkauf“ markieren.
+- Liste mit Wert, Link zur Kartensuche auf Cardmarket und Export.
+- „Verkauft“ entfernt die Kopie (mit Verlaufseintrag).
+- **Fertig, wenn** eine Karte, die in einem Deck gebraucht wird, nie als überzählig erscheint.
+
+---
+
+## Offene Entscheidungen
+
+| Frage | Empfehlung | Spätestens vor |
+|---|---|---|
+| Auch im Code `binder` → `location` umbenennen oder nur in der Oberfläche? | Im Code mit umbenennen, sonst bleiben dauerhaft zwei Begriffe für dasselbe. | AP 2.1 |
+| Bleibt „ohne Ort“ erlaubt? | Ja, für frisch importierte Karten; optional ein Standard-Lagerort „Neuzugänge“. | AP 2.2 |
+| Zählen Snow-Covered-Länder und Wastes auch als Standardland? | Ja, alles mit dem Supertyp „Basic“. Nach dieser Regel dürfen sie auch beliebig oft ins Deck. | AP 3.1 |
+| Welche Kategorie-Vorlagen je Format? | Mit Commander und 60-Karten-Constructed starten. | AP 3.2 |
+| Sollen Proxies im Deck beim Bauen automatisch gegen echte Karten getauscht werden, sobald eine frei ist? | Als Vorschlag in der Entnahmeliste anbieten, nicht automatisch. | AP 4.1 |
+| Behalte-Grenze für die Tauschliste | Einstellbar, Standard 1 je Karte. | AP 6.3 |
+
+## Bewusst nicht geplant
+
+Physische Binder-Seitenansicht, Wunschliste, Smart Binder (gespeicherte Suchen),
+Set-Vervollständigung und Commander-Vorschläge.
