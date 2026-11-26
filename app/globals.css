@@ -4184,3 +4184,188 @@ a:focus-visible {
     flex-direction: column;
   }
 }
+
+/* Assign deck list dialog */
+.deck-list-modal {
+  width: min(100%, 1080px);
+}
+
+.deck-list-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.deck-list-form .import-description {
+  margin-bottom: 4px;
+}
+
+.field textarea.deck-list-input {
+  min-height: 220px;
+  font-family: var(--font-geist-mono), monospace;
+  line-height: 1.5;
+}
+
+.deck-list-summary {
+  margin: 0 0 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.deck-list-summary strong {
+  margin-right: 3px;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.deck-list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 18px 14px;
+}
+
+.deck-list-tile {
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.deck-list-art {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgb(177 218 188 / 24%);
+  border-radius: 10px;
+  background: #0b110d;
+  aspect-ratio: 488 / 680;
+}
+
+.deck-list-art .card-placeholder > span {
+  font-size: 48px;
+}
+
+.deck-list-tile.is-skip .card-art {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+.deck-list-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  left: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  color: var(--ink);
+  background: rgb(8 12 9 / 86%);
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.is-assign .deck-list-badge {
+  color: var(--green);
+}
+
+.is-move .deck-list-badge {
+  color: #e2b86f;
+}
+
+.is-in-binder .deck-list-badge {
+  color: var(--muted);
+}
+
+.is-skip .deck-list-badge {
+  color: var(--rust);
+}
+
+.deck-list-tile figcaption {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.deck-list-tile figcaption strong,
+.deck-list-tile figcaption small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.deck-list-tile figcaption strong {
+  font-size: 12px;
+}
+
+.deck-list-tile figcaption small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.deck-list-tile select {
+  width: 100%;
+  min-height: 32px;
+  margin-top: 2px;
+  padding: 5px 6px;
+  border: 1px solid #334239;
+  border-radius: 5px;
+  color: #e2ebe4;
+  background: #0b110d;
+  color-scheme: dark;
+  font-size: 11px;
+}
+
+.deck-list-tile select:focus {
+  border-color: #6ea17a;
+  outline: 0;
+}
+
+.deck-list-missing {
+  margin-top: 18px;
+  padding: 10px 12px;
+  border: 1px solid #614039;
+  border-radius: 6px;
+  color: #efb5a5;
+  background: #271a16;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.deck-list-missing > span {
+  font-weight: 700;
+}
+
+.deck-list-missing ul {
+  margin: 6px 0 0;
+  padding-left: 17px;
+  columns: 2 220px;
+}
+
+/* Keep Back/Assign reachable while scrolling through long lists. */
+.deck-list-modal .modal-actions {
+  position: sticky;
+  z-index: 1;
+  bottom: -27px;
+  margin: 19px -27px -27px;
+  padding: 14px 27px 20px;
+  border-top: 1px solid #253229;
+  background: #101713;
+}
+
+@media (max-width: 560px) {
+  .deck-list-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 10px;
+  }
+
+  .deck-list-modal .modal-actions {
+    bottom: -20px;
+    margin: 16px -16px -20px;
+    padding: 12px 16px 16px;
+  }
+}

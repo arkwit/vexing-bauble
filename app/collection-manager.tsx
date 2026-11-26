@@ -28,6 +28,7 @@ import {
 } from "./actions";
 import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { ScryfallCard } from "@/types/scryfall";
+import DeckListDialog from "./deck-list-dialog";
 import {
   COLOR_FILTERS,
   FILTER_FIELD_GROUPS,
@@ -864,6 +865,7 @@ export default function CollectionManager({
   );
   const [importError, setImportError] = useState("");
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [deckListOpen, setDeckListOpen] = useState(false);
   const [bulkCondition, setBulkCondition] = useState("");
   const [bulkFinish, setBulkFinish] = useState("");
   const [bulkLanguage, setBulkLanguage] = useState("");
@@ -2154,6 +2156,14 @@ export default function CollectionManager({
     }
   }
 
+  async function handleDeckListAssigned(copyCount: number, binder: Binder) {
+    await refreshCollection();
+    setDeckListOpen(false);
+    setNotice(
+      `Assigned ${copyCount.toLocaleString()} ${copyCount === 1 ? "copy" : "copies"} to ${binder.name}.`
+    );
+  }
+
   async function handleBulkDelete() {
     if (selectedCopyIds.length === 0) {
       return;
@@ -2291,6 +2301,13 @@ export default function CollectionManager({
             disabled={busy}
           >
             ↑ Import ManaBox CSV
+          </button>
+          <button
+            className="secondary-button deck-list-button"
+            onClick={() => setDeckListOpen(true)}
+            disabled={busy}
+          >
+            Assign deck list
           </button>
           <button
             className="primary-button add-button"
@@ -4291,6 +4308,16 @@ export default function CollectionManager({
             </form>
           </section>
         </div>
+      )}
+
+      {deckListOpen && (
+        <DeckListDialog
+          collection={collection}
+          binders={binders}
+          initialBinderId={activeBinder?.id ?? null}
+          onClose={() => setDeckListOpen(false)}
+          onAssigned={handleDeckListAssigned}
+        />
       )}
 
       {isAddOpen && (
