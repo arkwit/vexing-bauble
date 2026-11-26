@@ -1,9 +1,11 @@
 import asyncio
 from contextlib import asynccontextmanager
 
+from anyio import from_thread
 from fastapi import FastAPI, Depends, HTTPException, Query
 from sqlalchemy import text
-from sqlmodel import Session, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, select
 import httpx
 
 from database import create_db_and_tables, get_session
@@ -33,6 +35,7 @@ from services.scryfall_catalog import (
     get_catalog_status,
     initialize_catalog_status,
     mark_catalog_sync_starting,
+    oracle_identity,
     printing_filter_data,
     sync_scryfall_catalog,
 )
@@ -49,6 +52,9 @@ def start_catalog_sync() -> dict:
     return get_catalog_status()
 
 
+DUPLICATE_BINDER_NAME = "A binder with that name already exists."
+
+
 def validate_binder_id(session: Session, binder_id: int | None) -> None:
     if binder_id is not None and session.get(Binder, binder_id) is None:
         raise HTTPException(status_code=404, detail="Binder not found.")
@@ -61,15 +67,26 @@ def normalize_binder_name(
     if not normalized_name:
         raise HTTPException(status_code=422, detail="Binder name cannot be empty.")
 
-    existing_binder = session.exec(
-        select(Binder).where(func.lower(Binder.name) == normalized_name.lower())
-    ).first()
-    if existing_binder and existing_binder.id != exclude_binder_id:
-        raise HTTPException(
-            status_code=409, detail="A binder with that name already exists."
-        )
+    # Compared in Python: SQLite's lower() folds only ASCII letters, so
+    # "Übersicht" and "übersicht" would not match in SQL.
+    folded_name = normalized_name.casefold()
+    for binder in session.exec(select(Binder)).all():
+        if binder.id != exclude_binder_id and binder.name.casefold() == folded_name:
+            raise HTTPException(status_code=409, detail=DUPLICATE_BINDER_NAME)
 
     return normalized_name
+
+
+def commit_binder(session: Session, binder: Binder) -> None:
+    session.add(binder)
+    try:
+        session.commit()
+    except IntegrityError:
+        # The UNIQUE constraint on the name caught a duplicate that the check
+        # above missed, e.g. one created by a concurrent request.
+        session.rollback()
+        raise HTTPException(status_code=409, detail=DUPLICATE_BINDER_NAME)
+    session.refresh(binder)
 
 
 def get_art_crop_uri(printing: Printing) -> str | None:
@@ -162,9 +179,7 @@ def create_binder(
         color=binder_data.color,
         cover_printing_id=binder_data.cover_printing_id,
     )
-    session.add(binder)
-    session.commit()
-    session.refresh(binder)
+    commit_binder(session, binder)
     return serialize_binder(session, binder)
 
 
@@ -184,9 +199,7 @@ def update_binder(
     )
     binder.color = binder_data.color
     binder.cover_printing_id = binder_data.cover_printing_id
-    session.add(binder)
-    session.commit()
-    session.refresh(binder)
+    commit_binder(session, binder)
     return serialize_binder(session, binder)
 
 
@@ -480,8 +493,10 @@ def scryfall_catalog_status():
     return get_catalog_status()
 
 
+# async so it runs on the event loop: start_catalog_sync() calls
+# asyncio.create_task(), which fails in FastAPI's threadpool for sync endpoints.
 @app.post("/scryfall/catalog/sync", status_code=202)
-def retry_scryfall_catalog_sync():
+async def retry_scryfall_catalog_sync():
     return start_catalog_sync()
 
 
@@ -611,8 +626,11 @@ def scryfall_printings(
     }
 
 
+# The import endpoints are sync so FastAPI runs their database work in the
+# threadpool instead of on the event loop; only the Scryfall requests are
+# handed back to the loop with from_thread.run().
 @app.post("/scryfall/import/{scryfall_id}")
-async def import_scryfall_printing(
+def import_scryfall_printing(
     scryfall_id: str, session: Session = Depends(get_session)
 ):
     printing = session.exec(
@@ -632,7 +650,7 @@ async def import_scryfall_printing(
 
     # Step 1: Retrieve the printing from Scryfall
     try:
-        scryfall_card = await get_card_by_id(scryfall_id)
+        scryfall_card = from_thread.run(get_card_by_id, scryfall_id)
 
     except httpx.HTTPStatusError as error:
 
@@ -653,12 +671,13 @@ async def import_scryfall_printing(
         )
 
     # Step 2: Extract the card identity
-    oracle_id = scryfall_card.get("oracle_id")
+    identity = oracle_identity(scryfall_card)
 
-    if not oracle_id:
+    if identity is None:
         raise HTTPException(
             status_code=422, detail="This Scryfall object has no Oracle ID."
         )
+    oracle_id = identity["oracle_id"]
 
     # Step 3: Find or create the card identity
     card = session.exec(
@@ -669,18 +688,18 @@ async def import_scryfall_printing(
 
         card = Card(
             oracle_id=oracle_id,
-            name=scryfall_card["name"],
-            mana_cost=scryfall_card.get("mana_cost"),
-            type_line=scryfall_card.get("type_line"),
-            oracle_text=scryfall_card.get("oracle_text"),
-            filter_data=card_filter_data(scryfall_card),
+            name=identity["name"],
+            mana_cost=identity.get("mana_cost"),
+            type_line=identity.get("type_line"),
+            oracle_text=identity.get("oracle_text"),
+            filter_data=card_filter_data(identity),
         )
 
         session.add(card)
         session.commit()
         session.refresh(card)
     elif card.filter_data is None:
-        card.filter_data = card_filter_data(scryfall_card)
+        card.filter_data = card_filter_data(identity)
 
     # Step 4: Extract image information
     image_uris = scryfall_card.get("image_uris", {})
@@ -779,15 +798,29 @@ def get_collection(session: Session = Depends(get_session)):
 
 
 @app.post("/collection/import")
-async def import_manabox_collection(
+def import_manabox_collection(
     request: ManaBoxImportRequest, session: Session = Depends(get_session)
 ):
     scryfall_ids = list(
         dict.fromkeys(printing.scryfall_id for printing in request.printings)
     )
 
+    # Printings already in the local catalog need no Scryfall request; only the
+    # rest (e.g. non-English printings missing from the bulk data) is looked up.
+    printings_by_scryfall_id = {
+        printing.scryfall_id: printing
+        for printing in session.exec(
+            select(Printing).where(Printing.scryfall_id.in_(scryfall_ids))
+        ).all()
+    }
+    ids_to_fetch = [
+        scryfall_id
+        for scryfall_id in scryfall_ids
+        if scryfall_id not in printings_by_scryfall_id
+    ]
+
     try:
-        scryfall_cards, _ = await get_cards_by_ids(scryfall_ids)
+        scryfall_cards, _ = from_thread.run(get_cards_by_ids, ids_to_fetch)
     except httpx.HTTPStatusError as error:
         status_code = error.response.status_code
         if status_code == 429:
@@ -822,7 +855,7 @@ async def import_manabox_collection(
     }
     missing_ids = [
         scryfall_id
-        for scryfall_id in scryfall_ids
+        for scryfall_id in ids_to_fetch
         if scryfall_id not in cards_by_scryfall_id
     ]
 
@@ -834,13 +867,13 @@ async def import_manabox_collection(
 
     scryfall_by_oracle_id: dict[str, dict] = {}
     for scryfall_card in scryfall_cards:
-        oracle_id = scryfall_card.get("oracle_id")
-        if not oracle_id:
+        identity = oracle_identity(scryfall_card)
+        if identity is None:
             raise HTTPException(
                 status_code=422,
                 detail=f"{scryfall_card['name']} has no Oracle ID and cannot be imported.",
             )
-        scryfall_by_oracle_id[oracle_id] = scryfall_card
+        scryfall_by_oracle_id[identity["oracle_id"]] = identity
 
     oracle_ids = list(scryfall_by_oracle_id)
     cards_by_oracle_id = {
@@ -864,17 +897,11 @@ async def import_manabox_collection(
             session.flush()
             cards_by_oracle_id[oracle_id] = card
 
-    printings_by_scryfall_id = {
-        printing.scryfall_id: printing
-        for printing in session.exec(
-            select(Printing).where(Printing.scryfall_id.in_(scryfall_ids))
-        ).all()
-    }
     new_printings = []
 
     for scryfall_id, scryfall_card in cards_by_scryfall_id.items():
-        oracle_id = scryfall_card["oracle_id"]
-        card = cards_by_oracle_id[oracle_id]
+        identity = oracle_identity(scryfall_card)
+        card = cards_by_oracle_id[identity["oracle_id"]]
         if card.id is None:
             raise HTTPException(
                 status_code=500,
@@ -882,7 +909,7 @@ async def import_manabox_collection(
             )
 
         if card.filter_data is None:
-            card.filter_data = card_filter_data(scryfall_card)
+            card.filter_data = card_filter_data(identity)
 
         printing = printings_by_scryfall_id.get(scryfall_id)
         if printing is None:

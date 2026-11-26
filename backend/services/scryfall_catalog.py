@@ -1,12 +1,13 @@
+import asyncio
 import gzip
 import json
 import logging
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, func, select
 
 from database import engine
@@ -107,6 +108,20 @@ def card_filter_data(card_data: dict[str, Any]) -> dict[str, Any]:
 
 def printing_filter_data(card_data: dict[str, Any]) -> dict[str, Any]:
     return _pick_filter_fields(card_data, PRINTING_FILTER_FIELDS)
+
+
+def oracle_identity(card_data: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the part of a Scryfall card object that carries its Oracle ID.
+
+    Reversible cards (two front faces) have no top-level oracle_id; each face
+    carries one instead, so the first such face stands in for the card.
+    """
+    if card_data.get("oracle_id"):
+        return card_data
+    for face in card_data.get("card_faces") or []:
+        if face.get("oracle_id"):
+            return face
+    return None
 
 
 _catalog_status: dict[str, Any] = {
@@ -281,6 +296,49 @@ def _upsert_catalog_batch(card_data_batch: list[dict[str, Any]]) -> None:
         session.commit()
 
 
+def _index_catalog_archive(archive_path: Path, stop: threading.Event) -> int:
+    """Parse the downloaded bulk file and upsert it in batches.
+
+    Runs in a worker thread: parsing and writing ~120k printings takes minutes
+    and would block the event loop. Returns early once `stop` is set.
+    """
+    processed = 0
+    batch: list[dict[str, Any]] = []
+    with gzip.open(archive_path, "rt", encoding="utf-8") as source:
+        for line in source:
+            card_data = json.loads(line)
+            if not isinstance(card_data, dict):
+                continue
+            batch.append(card_data)
+            if len(batch) == 500:
+                if stop.is_set():
+                    return processed
+                _upsert_catalog_batch(batch)
+                processed += len(batch)
+                batch.clear()
+
+    if batch and not stop.is_set():
+        _upsert_catalog_batch(batch)
+        processed += len(batch)
+    return processed
+
+
+async def _index_catalog_in_thread(archive_path: Path) -> int:
+    stop = threading.Event()
+    indexing = asyncio.ensure_future(
+        asyncio.to_thread(_index_catalog_archive, archive_path, stop)
+    )
+    try:
+        return await asyncio.shield(indexing)
+    except asyncio.CancelledError:
+        # Cancelling the task does not stop the thread. Ask it to stop after
+        # the current batch and wait, so the archive is closed before the
+        # temporary directory is deleted.
+        stop.set()
+        await asyncio.wait({indexing})
+        raise
+
+
 async def sync_scryfall_catalog() -> None:
     cached_catalog = False
 
@@ -358,7 +416,7 @@ async def sync_scryfall_catalog() -> None:
                     "Downloading the Scryfall card catalog for local search.",
                 )
             with tempfile.TemporaryDirectory(
-                prefix="vexing-bauble-catalog-"
+                prefix="vexing-bauble-catalog-", ignore_cleanup_errors=True
             ) as temporary_directory:
                 archive_path = Path(temporary_directory) / "default-cards.jsonl.gz"
                 async with client.stream("GET", download_uri) as download:
@@ -372,22 +430,7 @@ async def sync_scryfall_catalog() -> None:
                         "indexing",
                         "Indexing cards and printings in the local database.",
                     )
-                processed = 0
-                batch: list[dict[str, Any]] = []
-                with gzip.open(archive_path, "rt", encoding="utf-8") as source:
-                    for line in source:
-                        card_data = json.loads(line)
-                        if not isinstance(card_data, dict):
-                            continue
-                        batch.append(card_data)
-                        if len(batch) == 500:
-                            _upsert_catalog_batch(batch)
-                            processed += len(batch)
-                            batch.clear()
-
-                if batch:
-                    _upsert_catalog_batch(batch)
-                    processed += len(batch)
+                processed = await _index_catalog_in_thread(archive_path)
 
             with Session(engine) as session:
                 state = session.get(ScryfallCatalogState, 1)
@@ -416,14 +459,11 @@ async def sync_scryfall_catalog() -> None:
                 printings_processed=processed,
                 refreshing=False,
             )
-    except (
-        httpx.HTTPError,
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        SQLAlchemyError,
-    ) as error:
+    # Any failure must end in a final status: the frontend keeps polling while
+    # the status is checking/downloading/indexing or refreshing. Truncated
+    # archives raise EOFError and bad prices decimal.InvalidOperation, for
+    # example. Cancellation (a BaseException) still propagates.
+    except Exception as error:
         logger.exception("Could not synchronize the Scryfall card catalog.")
         if cached_catalog:
             _set_catalog_status(
