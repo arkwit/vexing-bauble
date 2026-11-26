@@ -10,6 +10,7 @@ import {
   deleteBinder,
   deleteManyOwnedCopies,
   deleteOwnedCopy,
+  getBinders,
   getCardCatalogStatus,
   getCardPrintings,
   getCollection,
@@ -203,7 +204,7 @@ function getScryfallThumbnail(card: ScryfallCard) {
   );
 }
 
-function getSuggestedFinish(card: ScryfallCard) {
+function getSuggestedFinish(card: Pick<ScryfallCard, "finishes">) {
   if (card.finishes?.includes("nonfoil")) {
     return "Nonfoil";
   }
@@ -216,7 +217,10 @@ function getSuggestedFinish(card: ScryfallCard) {
   return "Nonfoil";
 }
 
-function getDefaultFinish(card: ScryfallCard, defaultFinish: string) {
+function getDefaultFinish(
+  card: Pick<ScryfallCard, "finishes">,
+  defaultFinish: string
+) {
   if (defaultFinish === "Paper/Proxy" || !card.finishes?.length) {
     return defaultFinish;
   }
@@ -809,6 +813,7 @@ export default function CollectionManager({
   const binderImageRequestRef = useRef(0);
   const filterIdRef = useRef(0);
   const catalogRefreshStartedRef = useRef(false);
+  const hasMountedRef = useRef(false);
   const [collection, setCollection] = useState(initialCollection);
   const [binders, setBinders] = useState(initialBinders);
   const selectedBinderView = initialBinderView;
@@ -969,6 +974,45 @@ export default function CollectionManager({
       }
     };
   }, [catalogPollVersion]);
+
+  useEffect(() => {
+    // With cacheComponents, Next keeps this page mounted but hidden in React
+    // <Activity> after navigating away, and re-runs effects when it is shown
+    // again. New props would not reset the state above, and another page may
+    // have changed copies or binders meanwhile, so reload both.
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+
+    let active = true;
+    Promise.all([getCollection(), getBinders()]).then(
+      ([updatedCollection, updatedBinders]) => {
+        if (!active) {
+          return;
+        }
+        setCollection(updatedCollection);
+        setBinders(updatedBinders);
+        const printingIds = new Set(
+          updatedCollection.flatMap((card) =>
+            card.printings.map((printing) => printing.id)
+          )
+        );
+        setSelectedPrintingIds((current) =>
+          current.filter((id) => printingIds.has(id))
+        );
+      },
+      (error) => {
+        if (active) {
+          setPageError(getErrorMessage(error));
+        }
+      }
+    );
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const query = searchQuery.trim();
@@ -1554,15 +1598,25 @@ export default function CollectionManager({
     setDialogError("");
     setPageError("");
 
+    // Same choice as the add flow: the default finish if this printing comes
+    // in it, otherwise one it does come in (e.g. Foil for a foil-only promo).
+    const printingFinishes = entry.printing.filter_data?.finishes;
+    const finish = getDefaultFinish(
+      {
+        finishes: Array.isArray(printingFinishes)
+          ? printingFinishes.filter(
+              (value): value is string => typeof value === "string"
+            )
+          : undefined,
+      },
+      copyDefaults.finish
+    );
+
     try {
       await createOwnedCopy(
         entry.printing.id,
         toCopyInput(
-          createCopyDraft(
-            copyDefaults,
-            copyDefaults.finish,
-            activeBinderDraftValue
-          )
+          createCopyDraft(copyDefaults, finish, activeBinderDraftValue)
         )
       );
       const updatedCollection = await refreshCollection();

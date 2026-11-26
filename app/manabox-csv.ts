@@ -108,12 +108,35 @@ function parsePrice(value: string) {
     return null;
   }
 
-  let normalized = value.replace(/[^\d,.-]/g, "");
-  if (normalized.includes(",") && normalized.includes(".")) {
-    normalized = normalized.replace(/,/g, "");
-  } else if (normalized.includes(",")) {
-    normalized = normalized.replace(",", ".");
+  const cleaned = value.replace(/[^\d,.-]/g, "");
+  // The last separator is the decimal mark ("1.234,56", "1,234.56"), unless it
+  // groups thousands: it repeats ("1,234,567") or, alone, has exactly three
+  // digits after it ("1,234"). Prices never have three decimals.
+  const lastSeparator = Math.max(
+    cleaned.lastIndexOf(","),
+    cleaned.lastIndexOf(".")
+  );
+  let integerPart = cleaned;
+  let fraction: string | undefined;
+  if (lastSeparator !== -1) {
+    const separator = cleaned[lastSeparator];
+    const beforeSeparator = cleaned.slice(0, lastSeparator);
+    const afterSeparator = cleaned.slice(lastSeparator + 1);
+    const groupsThousands =
+      beforeSeparator.includes(separator) ||
+      (/^[1-9]\d{0,2}$/.test(beforeSeparator) && /^\d{3}$/.test(afterSeparator));
+    if (!groupsThousands) {
+      integerPart = beforeSeparator;
+      fraction = afterSeparator;
+    }
   }
+
+  if (!/^(?:\d+|\d{1,3}(?:([.,])\d{3}(?:\1\d{3})*))$/.test(integerPart)) {
+    return undefined;
+  }
+  const normalized =
+    integerPart.replace(/[.,]/g, "") +
+    (fraction === undefined ? "" : `.${fraction}`);
 
   if (!/^\d+(?:\.\d+)?$/.test(normalized)) {
     return undefined;
@@ -155,23 +178,33 @@ function parseDate(value: string) {
     : undefined;
 }
 
-function parseFinish(finishValue: string, foilValue: string) {
-  const finish = finishValue.toLowerCase();
-  if (finish.includes("proxy") || finish === "paper") {
+function finishFromText(value: string) {
+  const text = value.trim().toLowerCase();
+  // Letters only, so "Non-Foil" and "non foil" both read as "nonfoil".
+  const letters = text.replace(/[^a-z]/g, "");
+  if (letters.includes("proxy") || letters === "paper") {
     return "Paper/Proxy";
   }
-  if (finish.includes("etched")) {
+  if (letters.includes("etched")) {
     return "Etched";
   }
-  if (finish.includes("foil") && !finish.includes("nonfoil")) {
-    return "Foil";
-  }
-  if (finish === "nonfoil" || finish === "non-foil" || finish === "regular") {
+  if (
+    letters.startsWith("non") ||
+    ["normal", "regular", "false", "no"].includes(letters) ||
+    text === "0"
+  ) {
     return "Nonfoil";
   }
+  if (letters.includes("foil") || ["true", "yes"].includes(letters) || text === "1") {
+    return "Foil";
+  }
+  return undefined;
+}
 
-  const foil = foilValue.trim().toLowerCase();
-  return ["true", "yes", "1", "foil"].includes(foil) ? "Foil" : "Nonfoil";
+// ManaBox exports have no Finish column and write normal/foil/etched into
+// "Foil", so both columns go through the same checks.
+function parseFinish(finishValue: string, foilValue: string) {
+  return finishFromText(finishValue) ?? finishFromText(foilValue) ?? "Nonfoil";
 }
 
 function normalizeCondition(value: string) {

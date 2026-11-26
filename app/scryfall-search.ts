@@ -1,6 +1,7 @@
 import type { Card, Printing } from "@/types/card";
 import {
   FILTER_FIELDS,
+  getCardColors,
   getFilterField,
   getFilterFieldValue,
 } from "./card-filters";
@@ -189,6 +190,10 @@ const IS_TERMS = new Set([
   ...CARD_TYPE_NAMES,
 ]);
 const HAS_TERMS = new Set(["indicator", "watermark"]);
+// A term's text up to and including its operator, e.g. "o:" or "-name=".
+const FIELD_PREFIX = /^-*[a-z][a-z0-9_-]*(?:>=|<=|!=|=|>|<|:)$/i;
+const POWER_TOUGHNESS_PAIR =
+  /^(?:\*|-?\d+(?:\.\d+)?)\/(?:\*|-?\d+(?:\.\d+)?)$/;
 
 function normalize(value: string) {
   return value.trim().toLocaleLowerCase();
@@ -244,7 +249,9 @@ function tokenize(query: string, syntaxErrors: string[]) {
       }
       if (character === '"') {
         inQuotes = true;
-      } else if (character === "/" && value.slice(0, -1).includes(":")) {
+      } else if (character === "/" && FIELD_PREFIX.test(value.slice(0, -1))) {
+        // Only a slash right after the operator opens a regex (o:/^{T}:/);
+        // values such as o:1/1 or pt:2/2 stay plain terms.
         inRegex = true;
       }
     }
@@ -332,6 +339,7 @@ function parsePredicate(
     "border",
     "banned",
     "color",
+    "color_identity",
     "collector_number",
     "edhrec_rank",
     "flavor_text",
@@ -383,6 +391,8 @@ function parsePredicate(
   const numericOperators = new Set([":", "=", "!=", ">", "<", ">=", "<="]);
   const rangeFields = new Set([
     ...numericFields,
+    "color",
+    "color_identity",
     "rarity",
     "released_at",
   ]);
@@ -409,11 +419,16 @@ function parsePredicate(
     unsupportedTerms.push(rawTerm);
     return;
   }
+  // pt accepts Scryfall's total (pt>=10) or a power/toughness pair (pt:2/2).
   if (
     field === "power_toughness" &&
-    operator !== ":" &&
-    !/^\*|-?\d+(?:\.\d+)?\/(?:\*|-?\d+(?:\.\d+)?)$/.test(value)
+    !Number.isFinite(Number(value)) &&
+    !POWER_TOUGHNESS_PAIR.test(value)
   ) {
+    unsupportedTerms.push(rawTerm);
+    return;
+  }
+  if (field === "rarity" && RARITY_ORDER[normalize(value)] === undefined) {
     unsupportedTerms.push(rawTerm);
     return;
   }
@@ -614,12 +629,11 @@ function parseColorQuery(value: string) {
 
 function matchColor(
   card: Card,
-  field: string,
+  field: "colors" | "color_identity",
   operator: string,
   query: string
 ) {
-  const values = card.filter_data?.[field];
-  const actual = normalizedColorSet(values);
+  const actual = normalizedColorSet(getCardColors(card, field));
   if (!actual) {
     return false;
   }
@@ -658,7 +672,9 @@ function matchColor(
   if (operator === "<=") {
     return atMost;
   }
-  return includesAll;
+  // As on Scryfall, c:rg means "at least red and green", while id:esper means
+  // "fits an Esper commander deck".
+  return field === "color_identity" ? atMost : includesAll;
 }
 
 function typeMatches(card: Card, query: string) {
@@ -795,19 +811,26 @@ function evaluatePredicate(
       Number.isFinite(manaValue) &&
       (normalize(value) === "even" ? manaValue % 2 === 0 : manaValue % 2 !== 0);
   } else if (field === "power_toughness") {
-    const values = value.split("/");
+    const powers = flattenStrings(
+      getFilterFieldValue(card, printing, getFilterField("power"))
+    );
+    const toughnesses = flattenStrings(
+      getFilterFieldValue(card, printing, getFilterField("toughness"))
+    );
+    const pair = value.split("/");
     matches =
-      values.length === 2 &&
-      compareNumbers(
-        getFilterFieldValue(card, printing, getFilterField("power")),
-        operator,
-        values[0]
-      ) &&
-      compareNumbers(
-        getFilterFieldValue(card, printing, getFilterField("toughness")),
-        operator,
-        values[1]
-      );
+      pair.length === 2
+        ? compareNumbers(powers, operator, pair[0]) &&
+          compareNumbers(toughnesses, operator, pair[1])
+        : powers.some(
+            (power, index) =>
+              index < toughnesses.length &&
+              compareNumber(
+                Number(power) + Number(toughnesses[index]),
+                operator,
+                value
+              )
+          );
   } else if (
     [
       "collector_number",
@@ -845,7 +868,14 @@ function evaluatePredicate(
         }
       }
     );
-  } else if (field === "rarity" && [">", "<", ">=", "<="].includes(operator)) {
+  } else if (field === "set" || field === "in") {
+    // Exact match: e:war must not match every set whose name contains "war".
+    const query = normalize(value);
+    matches = flattenStrings(getPredicateValues(field, card, printing)).some(
+      (candidate) => normalize(candidate) === query
+    );
+  } else if (field === "rarity") {
+    // Compared by rank for every operator, so r:c means common only.
     const actual = RARITY_ORDER[normalize(String(printing.rarity ?? ""))];
     const target = RARITY_ORDER[normalize(value)];
     matches =
@@ -895,10 +925,10 @@ function matchIsHas(
     );
   }
   if (term === "colorless") {
-    return normalizedColorSet(card.filter_data?.colors)?.size === 0;
+    return normalizedColorSet(getCardColors(card, "colors"))?.size === 0;
   }
   if (term === "multicolor") {
-    return (normalizedColorSet(card.filter_data?.colors)?.size ?? 0) > 1;
+    return (normalizedColorSet(getCardColors(card, "colors"))?.size ?? 0) > 1;
   }
   if (term === "legendary" || CARD_TYPE_NAMES.includes(term)) {
     return typeMatches(card, term);

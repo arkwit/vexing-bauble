@@ -634,11 +634,51 @@ export function getFilterField(key: string) {
   return FILTER_FIELDS.find((field) => field.key === key) ?? FILTER_FIELDS[0];
 }
 
+/**
+ * A card's colors or color identity. Transform and modal DFCs have no
+ * top-level `colors`: Scryfall lists them per face, so the faces are combined.
+ */
+export function getCardColors(
+  card: Card,
+  property: "colors" | "color_identity"
+): string[] | undefined {
+  const value = card.filter_data?.[property];
+  if (Array.isArray(value)) {
+    return value.filter((color): color is string => typeof color === "string");
+  }
+
+  const faces = card.filter_data?.card_faces;
+  if (property !== "colors" || !Array.isArray(faces)) {
+    return undefined;
+  }
+  const faceColors = faces.flatMap((face) => {
+    const colors =
+      face && typeof face === "object"
+        ? (face as Record<string, unknown>).colors
+        : undefined;
+    return Array.isArray(colors) ? [colors] : [];
+  });
+  if (faceColors.length === 0) {
+    return undefined;
+  }
+  return Array.from(
+    new Set(
+      faceColors
+        .flat()
+        .filter((color): color is string => typeof color === "string")
+    )
+  );
+}
+
 export function getFilterFieldValue(
   card: Card,
   printing: Printing,
   field: FilterField
 ): unknown {
+  if (field.key === "colors") {
+    return getCardColors(card, "colors");
+  }
+
   let source: unknown;
   switch (field.source) {
     case "card":
@@ -851,15 +891,16 @@ export function matchesColorSelection(
     return true;
   }
 
-  const property = useColorIdentity ? "color_identity" : "colors";
-  const rawColors = card.filter_data?.[property];
-  if (!Array.isArray(rawColors)) {
+  const rawColors = getCardColors(
+    card,
+    useColorIdentity ? "color_identity" : "colors"
+  );
+  if (!rawColors) {
     return false;
   }
 
   const actualColors = new Set(
     rawColors
-      .filter((color): color is string => typeof color === "string")
       .map((color) => color.toUpperCase())
       .filter((color) => color !== "C")
   );
