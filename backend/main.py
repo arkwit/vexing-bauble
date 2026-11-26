@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from anyio import from_thread
 from fastapi import FastAPI, Depends, HTTPException, Query
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 import httpx
@@ -24,6 +24,7 @@ from schemas import (
     BulkCopyDelete,
     BulkCopyUpdate,
     CardCollectionRead,
+    CollectionFingerprint,
     ManaBoxImportRequest,
 )
 from services.scryfall import (
@@ -797,10 +798,33 @@ def get_collection(session: Session = Depends(get_session)):
     return list(collection_by_card.values())
 
 
+def collection_fingerprint(session: Session) -> CollectionFingerprint:
+    # Over the same rows as GET /collection, which the client plans against.
+    copies, max_copy_id = session.exec(
+        select(func.count(OwnedCopy.id), func.max(OwnedCopy.id))
+        .select_from(OwnedCopy)
+        .join(Printing, Printing.id == OwnedCopy.printing_id)
+        .join(Card, Card.id == Printing.card_id)
+    ).one()
+    return CollectionFingerprint(copies=copies, max_copy_id=max_copy_id)
+
+
 @app.post("/collection/import")
 def import_manabox_collection(
     request: ManaBoxImportRequest, session: Session = Depends(get_session)
 ):
+    # The client only sends what its collection lacked. Had copies been added
+    # or deleted since (an earlier attempt that did go through, another tab),
+    # importing would duplicate them.
+    if (
+        request.expected_collection is not None
+        and collection_fingerprint(session) != request.expected_collection
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Your collection changed since this preview was made. The preview now shows the current state; check it and import again.",
+        )
+
     scryfall_ids = list(
         dict.fromkeys(printing.scryfall_id for printing in request.printings)
     )

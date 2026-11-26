@@ -123,15 +123,12 @@ export default function ManaBoxImportDialog({
 
     setBusy(true);
     setError("");
-    let changed = false;
     try {
       if (plan.printings.length > 0) {
-        await importManaBoxCollection(plan.printings);
-        changed = true;
+        await importManaBoxCollection(plan.printings, plan.expectedCollection);
       }
       if (extraIds.length > 0) {
         await deleteManyOwnedCopies(extraIds);
-        changed = true;
       }
       await refreshCollection();
       onImported(
@@ -151,10 +148,10 @@ export default function ManaBoxImportDialog({
       );
     } catch (importError) {
       setError(getErrorMessage(importError));
-      // Plan a retry against what was actually saved.
-      if (changed) {
-        await refreshCollection().catch(() => undefined);
-      }
+      // Even a failed request may have been saved (e.g. the response got
+      // lost), so plan a retry against what the backend actually has. If this
+      // reload fails too, the backend refuses the outdated plan's import.
+      await refreshCollection().catch(() => undefined);
       setBusy(false);
     }
   }

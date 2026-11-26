@@ -1,23 +1,40 @@
 // Compares a parsed ManaBox export with the collection, so that importing the
 // same export again adds nothing and a newer export adds only what is new.
 import type { Card, OwnedCopy } from "@/types/card";
-import type {
-  ManaBoxCopyImport,
-  ManaBoxParseResult,
-  ManaBoxPrintingImport,
+import type { CollectionFingerprint } from "./actions";
+import {
+  normalizeCondition,
+  normalizeFinish,
+  normalizeLanguage,
+  type ManaBoxCopyImport,
+  type ManaBoxParseResult,
+  type ManaBoxPrintingImport,
 } from "./manabox-csv";
 
-/** Proxies are made in the app; ManaBox exports never contain them. */
-const APP_ONLY_FINISH = "paper/proxy";
+/** Proxies are made in the app; they are never suggested for deletion. */
+const PROXY_FINISH = "paper/proxy";
 
-/** Copies count as the same when printing, finish, language and condition match. */
+function text(value: unknown) {
+  return typeof value === "string" ? value : value == null ? "" : String(value);
+}
+
+/**
+ * Copies count as the same when printing, finish, language and condition
+ * match. Both sides go through the CSV import's normalization, so "de" and
+ * "German" or "NM" and "Near Mint" are the same.
+ */
 export function copyKey(
   scryfallId: string,
   finish: string,
   language: string,
   condition: string
 ) {
-  return [scryfallId, finish, language, condition]
+  return [
+    text(scryfallId),
+    normalizeFinish(text(finish)),
+    normalizeLanguage(text(language)),
+    normalizeCondition(text(condition)),
+  ]
     .map((part) => part.trim().toLocaleLowerCase())
     .join("|");
 }
@@ -54,6 +71,11 @@ export interface ManaBoxImportPlan {
   /** In the collection but not (or less often) in the export. */
   extraGroups: ExtraCopyGroup[];
   extraCopies: number;
+  /**
+   * The collection this plan was made against. Sent with the import so the
+   * backend refuses it once the plan is outdated, instead of duplicating.
+   */
+  expectedCollection: CollectionFingerprint;
 }
 
 type AppCopy = { copy: OwnedCopy; card: Card; setCode: string; collectorNumber: string };
@@ -63,9 +85,6 @@ function groupAppCopies(collection: Card[]) {
   for (const card of collection) {
     for (const printing of card.printings) {
       for (const copy of printing.copies) {
-        if (copy.finish.trim().toLocaleLowerCase() === APP_ONLY_FINISH) {
-          continue;
-        }
         const key = copyKey(
           printing.scryfall_id,
           copy.finish,
@@ -86,12 +105,55 @@ function groupAppCopies(collection: Card[]) {
   return groups;
 }
 
+export function collectionFingerprint(collection: Card[]): CollectionFingerprint {
+  let copies = 0;
+  let maxCopyId: number | null = null;
+  for (const card of collection) {
+    for (const printing of card.printings) {
+      for (const copy of printing.copies) {
+        copies += 1;
+        maxCopyId = Math.max(maxCopyId ?? copy.id, copy.id);
+      }
+    }
+  }
+  return { copies, max_copy_id: maxCopyId };
+}
+
+function cents(value: number | string | null | undefined) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.round(amount * 100) : null;
+}
+
+/**
+ * Whether an export row describes this app copy. The backend fills a missing
+ * purchase price with the day's price, so a row without one matches any.
+ */
+function samePurchase(row: ManaBoxCopyImport, copy: OwnedCopy) {
+  return (
+    (row.purchase_date ?? null) === (copy.purchase_date ?? null) &&
+    (row.purchase_price === null ||
+      cents(row.purchase_price) === cents(copy.purchase_price))
+  );
+}
+
+/** Copies to keep come first: those in a binder, then the oldest. */
+function keepFirst(left: AppCopy, right: AppCopy) {
+  return (
+    Number(right.copy.binder_id != null) - Number(left.copy.binder_id != null) ||
+    left.copy.id - right.copy.id
+  );
+}
+
 /**
  * Plans an import of `parsed` into `collection`. Per group of identical
  * copies, the export's count is compared with the collection's: only the
  * difference is created, so existing copies keep their purchase data and
- * binders. Within a group, export rows fill the existing copies first, in
- * file order; the remaining rows become new copies.
+ * binders. Export rows are first paired with the app copies that have the
+ * same purchase date and price, the rest in file order; rows left over become
+ * new copies, app copies left over are suggested for deletion.
  */
 export function planManaBoxImport(
   parsed: ManaBoxParseResult,
@@ -127,74 +189,87 @@ export function planManaBoxImport(
 
   const toCreate = new Map<string, ManaBoxCopyImport[]>();
   const newGroups: NewCopyGroup[] = [];
+  const extraGroups: ExtraCopyGroup[] = [];
   let existingCopies = 0;
 
-  for (const [key, group] of exportGroups) {
-    const inApp = appGroups.get(key)?.length ?? 0;
-    existingCopies += Math.min(group.total, inApp);
-    if (group.total <= inApp) {
-      continue;
-    }
+  for (const key of new Set([...exportGroups.keys(), ...appGroups.keys()])) {
+    const exportGroup = exportGroups.get(key);
+    const appCopies = [...(appGroups.get(key) ?? [])].sort(keepFirst);
+    const inExport = exportGroup?.total ?? 0;
+    const inApp = appCopies.length;
+    existingCopies += Math.min(inExport, inApp);
 
-    // Skip as many exported copies as the app already has, in file order.
-    let toSkip = inApp;
-    const created: ManaBoxCopyImport[] = [];
-    for (const copy of group.copies) {
-      const skipped = Math.min(toSkip, copy.quantity);
-      toSkip -= skipped;
-      if (copy.quantity > skipped) {
-        created.push({ ...copy, quantity: copy.quantity - skipped });
+    const rows = (exportGroup?.copies ?? []).map((copy) => ({
+      copy,
+      remaining: copy.quantity,
+    }));
+    const unmatched: AppCopy[] = [];
+    for (const appCopy of appCopies) {
+      const row = rows.find(
+        (candidate) =>
+          candidate.remaining > 0 && samePurchase(candidate.copy, appCopy.copy)
+      );
+      if (row) {
+        row.remaining -= 1;
+      } else {
+        unmatched.push(appCopy);
       }
     }
-    toCreate.set(group.scryfallId, [
-      ...(toCreate.get(group.scryfallId) ?? []),
-      ...created,
-    ]);
+    // App copies without a matching row take the remaining rows in file order.
+    let toSkip = unmatched.length;
+    for (const row of rows) {
+      const skipped = Math.min(toSkip, row.remaining);
+      row.remaining -= skipped;
+      toSkip -= skipped;
+    }
 
-    const [first] = group.copies;
-    const info = rowInfo.get(group.scryfallId);
-    newGroups.push({
-      key,
-      name: info?.name ?? "Card",
-      setCode: info?.setCode ?? "",
-      collectorNumber: info?.collectorNumber ?? "",
-      finish: first.finish,
-      language: first.language,
-      condition: first.condition,
-      inExport: group.total,
-      inApp,
-      toCreate: group.total - inApp,
-    });
-  }
+    if (exportGroup && inExport > inApp) {
+      const created = rows
+        .filter((row) => row.remaining > 0)
+        .map((row) => ({ ...row.copy, quantity: row.remaining }));
+      toCreate.set(exportGroup.scryfallId, [
+        ...(toCreate.get(exportGroup.scryfallId) ?? []),
+        ...created,
+      ]);
 
-  const extraGroups: ExtraCopyGroup[] = [];
-  for (const [key, copies] of appGroups) {
-    const inExport = exportGroups.get(key)?.total ?? 0;
-    if (copies.length <= inExport) {
+      const [first] = exportGroup.copies;
+      const info = rowInfo.get(exportGroup.scryfallId);
+      newGroups.push({
+        key,
+        name: info?.name ?? "Card",
+        setCode: info?.setCode ?? "",
+        collectorNumber: info?.collectorNumber ?? "",
+        finish: first.finish,
+        language: first.language,
+        condition: first.condition,
+        inExport,
+        inApp,
+        toCreate: inExport - inApp,
+      });
       continue;
     }
-    // Suggest unassigned copies first, then the most recently added.
-    const candidates = [...copies].sort(
-      (left, right) =>
-        Number(left.copy.binder_id !== null) -
-          Number(right.copy.binder_id !== null) ||
-        right.copy.id - left.copy.id
-    );
-    const [{ copy, card, setCode, collectorNumber }] = copies;
-    extraGroups.push({
-      key,
-      name: card.name,
-      setCode,
-      collectorNumber,
-      finish: copy.finish,
-      language: copy.language,
-      condition: copy.condition,
-      inExport,
-      inApp: copies.length,
-      copyIds: candidates
-        .slice(0, copies.length - inExport)
-        .map((candidate) => candidate.copy.id),
-    });
+
+    const [{ copy, card, setCode, collectorNumber }] = appCopies;
+    const isProxy = normalizeFinish(text(copy.finish)).toLowerCase() === PROXY_FINISH;
+    if (inApp > inExport && !isProxy) {
+      extraGroups.push({
+        key,
+        name: card.name,
+        setCode,
+        collectorNumber,
+        finish: copy.finish,
+        language: copy.language,
+        condition: copy.condition,
+        inExport,
+        inApp,
+        // Unmatched copies, unassigned and newest first. At least
+        // inApp - inExport copies are unmatched, as each match uses up a row.
+        copyIds: unmatched
+          .reverse()
+          .slice(0, inApp - inExport)
+          .map((candidate) => candidate.copy.id),
+      });
+    }
   }
 
   const byName = (left: CopyGroup, right: CopyGroup) =>
@@ -214,5 +289,6 @@ export function planManaBoxImport(
       (total, group) => total + group.copyIds.length,
       0
     ),
+    expectedCollection: collectionFingerprint(collection),
   };
 }

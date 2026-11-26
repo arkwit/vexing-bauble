@@ -272,12 +272,25 @@ export async function deleteManyOwnedCopies(
   });
 }
 
+export interface CollectionFingerprint {
+  copies: number;
+  max_copy_id: number | null;
+}
+
+/**
+ * Creates the given copies. With `expectedCollection`, the backend refuses
+ * (HTTP 409) if copies were added or deleted since the import was planned.
+ */
 export async function importManaBoxCollection(
-  printings: ManaBoxPrintingImport[]
+  printings: ManaBoxPrintingImport[],
+  expectedCollection?: CollectionFingerprint
 ): Promise<{ message: string; printings: number; copies: number }> {
   return backendFetch("/collection/import", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ printings }),
+    body: JSON.stringify({
+      printings,
+      expected_collection: expectedCollection ?? null,
+    }),
   });
 }

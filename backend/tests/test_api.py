@@ -41,8 +41,11 @@ REVERSIBLE_CARD = {
 }
 
 
-def import_request(scryfall_id: str, quantity: int = 1) -> dict:
+def import_request(
+    scryfall_id: str, quantity: int = 1, expected_collection: dict | None = None
+) -> dict:
     return {
+        "expected_collection": expected_collection,
         "printings": [
             {
                 "scryfall_id": scryfall_id,
@@ -122,6 +125,36 @@ class ManaBoxImportTests(ApiTestCase):
         self.assertEqual(response.json()["copies"], 3)
         with self.session() as session:
             self.assertEqual(len(session.exec(select(OwnedCopy)).all()), 3)
+
+    def test_import_planned_against_the_current_collection_goes_through(self):
+        self.add_local_printing("local-id")
+        first = self.client.post(
+            "/collection/import",
+            json=import_request("local-id", 2, {"copies": 0, "max_copy_id": None}),
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+
+        second = self.client.post(
+            "/collection/import",
+            json=import_request("local-id", 1, {"copies": 2, "max_copy_id": 2}),
+        )
+
+        self.assertEqual(second.status_code, 200, second.text)
+        with self.session() as session:
+            self.assertEqual(len(session.exec(select(OwnedCopy)).all()), 3)
+
+    def test_import_planned_against_an_outdated_collection_is_refused(self):
+        # E.g. the first attempt went through but its response got lost, and
+        # the retry still carries the plan made before it.
+        self.add_local_printing("local-id")
+        stale = import_request("local-id", 2, {"copies": 0, "max_copy_id": None})
+        self.assertEqual(self.client.post("/collection/import", json=stale).status_code, 200)
+
+        retry = self.client.post("/collection/import", json=stale)
+
+        self.assertEqual(retry.status_code, 409, retry.text)
+        with self.session() as session:
+            self.assertEqual(len(session.exec(select(OwnedCopy)).all()), 2)
 
     def test_reversible_card_is_imported(self):
         self.patch(

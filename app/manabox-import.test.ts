@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 
 import type { Card } from "@/types/card";
 import { parseManaBoxCsv } from "./manabox-csv";
-import { planManaBoxImport } from "./manabox-import";
+import { collectionFingerprint, planManaBoxImport } from "./manabox-import";
 import { makeCard, makeCopy, makePrinting } from "./test-fixtures";
 
 type Row = {
@@ -14,11 +14,12 @@ type Row = {
   condition?: string;
   language?: string;
   price?: string;
+  date?: string;
 };
 
 function exportOf(rows: Row[]) {
   const header =
-    "Name,Set code,Collector number,Foil,Quantity,Scryfall ID,Purchase price,Purchase price currency,Condition,Language";
+    "Name,Set code,Collector number,Foil,Quantity,Scryfall ID,Purchase price,Purchase price currency,Purchase date,Condition,Language";
   const lines = rows.map((row) =>
     [
       row.name ?? `Card ${row.id}`,
@@ -29,6 +30,7 @@ function exportOf(rows: Row[]) {
       row.id,
       row.price ?? "",
       "EUR",
+      row.date ?? "",
       row.condition ?? "near_mint",
       row.language ?? "en",
     ].join(",")
@@ -56,6 +58,8 @@ function collectionFrom(rows: Row[], firstCopyId = 1): Card[] {
                 finish: copy.finish,
                 language: copy.language,
                 condition: copy.condition,
+                purchase_price: copy.purchase_price,
+                purchase_date: copy.purchase_date,
               })
             )
           ),
@@ -115,7 +119,7 @@ describe("planManaBoxImport", () => {
     ]);
   });
 
-  test("existing copies absorb the first export rows; later rows are created", () => {
+  test("without matching purchase data, existing copies absorb the first export rows", () => {
     const rows: Row[] = [
       { id: "a", qty: 2, price: "1.00" },
       { id: "a", qty: 1, price: "5.00" },
@@ -175,5 +179,106 @@ describe("planManaBoxImport", () => {
     const plan = planManaBoxImport(exportOf([{ id: "a" }]), [proxy]);
 
     assert.deepEqual(plan.extraGroups, []);
+  });
+
+  test("proxies in an export are recognized when imported again", () => {
+    const rows: Row[] = [{ id: "a", foil: "proxy" }];
+
+    const plan = planManaBoxImport(exportOf(rows), collectionFrom(rows));
+
+    assert.equal(plan.newCopies, 0);
+    assert.deepEqual(plan.printings, []);
+  });
+
+  test("values written differently in the app still match", () => {
+    const app = [
+      makeCard(1, "Card a", [
+        makePrinting(1, "tst", "a", [
+          makeCopy(1, null, { finish: "foil", language: "de", condition: "NM" }),
+          makeCopy(2, null, { finish: " Nonfoil", language: "german ", condition: "near mint" }),
+        ], { scryfall_id: "A" }),
+      ]),
+    ];
+    const rows: Row[] = [
+      { id: "a", foil: "foil", language: "de" },
+      { id: "a", language: "German" },
+    ];
+
+    const plan = planManaBoxImport(exportOf(rows), app);
+
+    assert.equal(plan.newCopies, 0);
+    assert.deepEqual(plan.extraGroups, []);
+  });
+
+  test("a new copy keeps its own purchase data even if listed first", () => {
+    const owned: Row[] = [{ id: "a", price: "0.36", date: "2025-09-02" }];
+    const rows: Row[] = [
+      { id: "a", price: "2.00", date: "2026-01-10" },
+      ...owned,
+    ];
+
+    const plan = planManaBoxImport(exportOf(rows), collectionFrom(owned));
+
+    assert.deepEqual(
+      plan.printings.flatMap((printing) =>
+        printing.copies.map((copy) => [copy.purchase_price, copy.purchase_date, copy.quantity])
+      ),
+      [["2.00", "2026-01-10", 1]]
+    );
+  });
+
+  test("a copy without a price in the export matches the price the app filled in", () => {
+    const app = collectionFrom([{ id: "a", date: "2025-09-02" }]);
+    app[0].printings[0].copies[0].purchase_price = "0.19";
+    const rows: Row[] = [
+      { id: "a", date: "2026-01-10" },
+      { id: "a", date: "2025-09-02" },
+    ];
+
+    const plan = planManaBoxImport(exportOf(rows), app);
+
+    assert.deepEqual(
+      plan.printings[0].copies.map((copy) => copy.purchase_date),
+      ["2026-01-10"]
+    );
+  });
+
+  test("the copy suggested for deletion is the one whose purchase data left the export", () => {
+    const owned: Row[] = [
+      { id: "a", date: "2025-01-01" },
+      { id: "a", date: "2025-02-01" },
+      { id: "a", date: "2025-03-01" },
+    ];
+    const app = collectionFrom(owned);
+
+    const plan = planManaBoxImport(exportOf([owned[0], owned[2]]), app);
+
+    assert.equal(plan.extraCopies, 1);
+    assert.deepEqual(plan.extraGroups[0].copyIds, [2]);
+  });
+
+  test("the plan names the collection it was made against", () => {
+    assert.deepEqual(planManaBoxImport(exportOf(EXPORT), []).expectedCollection, {
+      copies: 0,
+      max_copy_id: null,
+    });
+    const app = collectionFrom(EXPORT, 5);
+    assert.deepEqual(collectionFingerprint(app), { copies: 8, max_copy_id: 12 });
+    assert.deepEqual(planManaBoxImport(exportOf(EXPORT), app).expectedCollection, {
+      copies: 8,
+      max_copy_id: 12,
+    });
+  });
+
+  test("copies with missing values do not break the plan", () => {
+    const app = collectionFrom([{ id: "a" }]);
+    const copy = app[0].printings[0].copies[0] as unknown as Record<string, unknown>;
+    copy.language = null;
+    copy.condition = undefined;
+
+    const plan = planManaBoxImport(exportOf([{ id: "a" }]), app);
+
+    assert.equal(plan.newCopies, 1);
+    assert.equal(plan.extraCopies, 1);
   });
 });

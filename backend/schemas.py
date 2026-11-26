@@ -102,8 +102,16 @@ class ManaBoxPrintingImport(SQLModel):
     copies: list[ManaBoxCopyImport] = Field(min_length=1)
 
 
+class CollectionFingerprint(SQLModel):
+    copies: int
+    max_copy_id: int | None = None
+
+
 class ManaBoxImportRequest(SQLModel):
     printings: list[ManaBoxPrintingImport] = Field(min_length=1)
+    # The collection the import was planned against. If copies were added or
+    # deleted since, the plan is stale and the import is refused.
+    expected_collection: CollectionFingerprint | None = None
 
 
 class OwnedCopyRead(SQLModel):

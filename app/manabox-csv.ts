@@ -208,7 +208,12 @@ function parseFinish(finishValue: string, foilValue: string) {
   return finishFromText(finishValue) ?? finishFromText(foilValue) ?? "Nonfoil";
 }
 
-function normalizeCondition(value: string) {
+/** Spelling-independent finish, e.g. "foil" and "Foil" both read as "Foil". */
+export function normalizeFinish(value: string) {
+  return finishFromText(value) ?? value.trim();
+}
+
+export function normalizeCondition(value: string) {
   const condition = value.trim();
   switch (condition.toLowerCase().replace(/[\s-]+/g, "_")) {
     case "nm":
@@ -231,7 +236,7 @@ function normalizeCondition(value: string) {
   }
 }
 
-function normalizeLanguage(value: string) {
+export function normalizeLanguage(value: string) {
   const language = value.trim();
   const names: Record<string, string> = {
     ar: "Arabic",

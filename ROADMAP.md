@@ -152,9 +152,15 @@ price_snapshot      Preisverlauf
   Export“ (nur anzeigen, optional löschen).
 - Kaufpreis und -datum vorhandener Kopien bleiben unverändert.
 - Umgesetzt: Abgleich im Frontend (`app/manabox-import.ts`) gegen die geladene Sammlung,
-  Dialog in `app/manabox-import-dialog.tsx`. Proxies (Finish „Paper/Proxy“) erscheinen
-  nie als „nicht mehr im Export“. Zum Löschen vorgeschlagen werden zuerst Kopien ohne
-  Binder, dann die zuletzt hinzugefügten.
+  Dialog in `app/manabox-import-dialog.tsx`. Werte werden beidseitig gleich normalisiert
+  („de“ = „German“, „NM“ = „Near Mint“). Innerhalb einer Gruppe werden Export-Zeilen zuerst
+  über Kaufdatum und -preis den App-Kopien zugeordnet, der Rest in Dateireihenfolge; so
+  bekommt eine neue Kopie ihre eigenen Kaufdaten, und zum Löschen vorgeschlagen wird die
+  Kopie, deren Kaufdaten aus dem Export verschwunden sind (sonst zuerst ohne Binder, dann
+  die zuletzt hinzugefügte). Proxies werden abgeglichen, aber nie zum Löschen vorgeschlagen.
+- Schutz vor veralteter Vorschau: Der Import schickt Anzahl und höchste ID der Kopien mit,
+  gegen die geplant wurde; weicht die Sammlung ab (anderer Tab, verlorene Antwort eines
+  erfolgreichen Imports), lehnt das Backend mit 409 ab, und die Vorschau lädt neu.
 - **Fertig, wenn** derselbe Export zweimal importiert nichts ändert und ein Export mit drei
   zusätzlichen Karten genau drei Kopien anlegt.
 
