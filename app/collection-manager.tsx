@@ -13,7 +13,6 @@ import {
   getBinders,
   getCardCatalogStatus,
   getCollection,
-  importManaBoxCollection,
   importScryfallPrinting,
   searchCardCatalog,
   startCardCatalogSync,
@@ -56,10 +55,7 @@ import {
   type FilterRule,
 } from "./card-filters";
 import { parseScryfallSearch } from "./scryfall-search";
-import {
-  parseManaBoxCsv,
-  type ManaBoxParseResult,
-} from "./manabox-csv";
+import ManaBoxImportDialog from "./manabox-import-dialog";
 
 type CollectionManagerProps = {
   initialCollection: Card[];
@@ -814,7 +810,6 @@ export default function CollectionManager({
   initialBinderView,
 }: CollectionManagerProps) {
   const router = useRouter();
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const binderImageRequestRef = useRef(0);
   const filterIdRef = useRef(0);
   const catalogRefreshStartedRef = useRef(false);
@@ -863,11 +858,6 @@ export default function CollectionManager({
   const settingsError = savedCopyDefaults.error;
   const [settingsDraft, setSettingsDraft] = useState(copyDefaults);
   const [isImportOpen, setIsImportOpen] = useState(false);
-  const [importFileName, setImportFileName] = useState("");
-  const [importPreview, setImportPreview] = useState<ManaBoxParseResult | null>(
-    null
-  );
-  const [importError, setImportError] = useState("");
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [deckListOpen, setDeckListOpen] = useState(false);
   const [bulkCondition, setBulkCondition] = useState("");
@@ -1966,54 +1956,12 @@ export default function CollectionManager({
 
   function openImportDialog() {
     setNotice("");
-    setImportError("");
-    setImportPreview(null);
-    setImportFileName("");
     setIsImportOpen(true);
   }
 
-  async function handleManaBoxFile(
-    event: React.ChangeEvent<HTMLInputElement>
-  ) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) {
-      return;
-    }
-
-    setImportFileName(file.name);
-    setImportError("");
-
-    try {
-      setImportPreview(parseManaBoxCsv(await file.text()));
-    } catch (error) {
-      setImportPreview(null);
-      setImportError(getErrorMessage(error));
-    }
-  }
-
-  async function handleManaBoxImport() {
-    if (!importPreview || importPreview.errors.length > 0) {
-      return;
-    }
-
-    setBusy(true);
-    setImportError("");
-
-    try {
-      const result = await importManaBoxCollection(importPreview.printings);
-      await refreshCollection();
-      setIsImportOpen(false);
-      setImportPreview(null);
-      setImportFileName("");
-      setNotice(
-        `Imported ${result.copies.toLocaleString()} copies across ${result.printings.toLocaleString()} printings.`
-      );
-    } catch (error) {
-      setImportError(getErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
+  function handleManaBoxImported(message: string) {
+    setIsImportOpen(false);
+    setNotice(message);
   }
 
   async function handleBulkEdit(event: React.FormEvent<HTMLFormElement>) {
@@ -3891,154 +3839,12 @@ export default function CollectionManager({
       )}
 
       {isImportOpen && (
-        <Modal
-          className="import-modal"
-          titleId="import-title"
-          eyebrow="BRING YOUR BINDER OVER"
-          title="Import from ManaBox"
-          busy={busy}
+        <ManaBoxImportDialog
+          collection={collection}
+          refreshCollection={refreshCollection}
           onClose={() => setIsImportOpen(false)}
-        >
-          <p className="import-description">
-            Choose a ManaBox collection CSV export. We match each row using
-            its Scryfall ID and preserve quantity, finish, condition,
-            language, purchase price, date, and notes when present. This
-            adds to your current collection, so importing the same export
-            again will add those copies again.
-          </p>
-          <div className="file-picker">
-            <div className="file-picker-title">
-              <span className="file-picker-icon" aria-hidden="true">↑</span>
-              <span>
-                <strong>Choose your ManaBox export</strong>
-                <small>CSV file · must include Scryfall ID and Quantity</small>
-              </span>
-            </div>
-            <div className="file-picker-controls">
-              <span className="upload-file-name">
-                {importFileName || "No file selected"}
-              </span>
-              <button
-                type="button"
-                className="file-browse-button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={busy}
-              >
-                Browse files
-              </button>
-            </div>
-            <input
-              ref={fileInputRef}
-              id="manabox-csv-file"
-              className="file-input-hidden"
-              type="file"
-              accept=".csv,text/csv,application/vnd.ms-excel"
-              aria-label="Choose ManaBox CSV file"
-              onChange={handleManaBoxFile}
-              disabled={busy}
-            />
-          </div>
-          {importPreview && (
-            <div className="import-preview">
-              <div className="import-summary">
-                <strong>{importPreview.totalCopies.toLocaleString()}</strong>
-                <span>
-                  copies across {importPreview.printings.length} printings
-                </span>
-              </div>
-              {importPreview.previewRows.length > 0 && (
-                <div className="preview-table-wrap">
-                  <table className="preview-table">
-                    <thead>
-                      <tr>
-                        <th>Card</th>
-                        <th>Set</th>
-                        <th>Qty</th>
-                        <th>Condition · finish · language</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {importPreview.previewRows.slice(0, 6).map((row) => (
-                        <tr key={`${row.rowNumber}-${row.name}`}>
-                          <td>{row.name}</td>
-                          <td>{row.setCode || "—"}</td>
-                          <td>{row.quantity}</td>
-                          <td>
-                            {row.condition} · {row.finish} · {row.language}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {importPreview.previewRows.length > 6 && (
-                    <p className="preview-more">
-                      And {importPreview.previewRows.length - 6} more rows
-                    </p>
-                  )}
-                </div>
-              )}
-              {importPreview.errors.length > 0 && (
-                <div className="import-validation" role="alert">
-                  <strong>
-                    Fix these CSV issues before importing:
-                  </strong>
-                  <ul>
-                    {importPreview.errors.slice(0, 8).map((error) => (
-                      <li key={error}>{error}</li>
-                    ))}
-                  </ul>
-                  {importPreview.errors.length > 8 && (
-                    <span>
-                      And {importPreview.errors.length - 8} more issues.
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-          {busy && isImportOpen && (
-            <div className="import-progress" role="status">
-              <span className="progress-spinner" aria-hidden="true" />
-              <span>
-                <strong>Import in progress</strong>
-                <small>
-                  Resolving {importPreview?.printings.length.toLocaleString()} printings and saving {importPreview?.totalCopies.toLocaleString()} copies. Keep this window open.
-                </small>
-              </span>
-            </div>
-          )}
-          {importError && (
-            <div className="import-error" role="alert">
-              <strong>The import could not be completed</strong>
-              <p>{importError}</p>
-              <small>
-                Check that the backend is running and that the file’s
-                Scryfall IDs are valid, then try again.
-              </small>
-            </div>
-          )}
-          <div className="modal-actions">
-            <button
-              className="secondary-button"
-              onClick={() => setIsImportOpen(false)}
-              disabled={busy}
-            >
-              Cancel
-            </button>
-            <button
-              className="primary-button"
-              onClick={handleManaBoxImport}
-              disabled={
-                busy ||
-                !importPreview ||
-                importPreview.errors.length > 0 ||
-                importPreview.totalCopies === 0
-              }
-            >
-              {busy ? "Importing..." : "Import copies"}
-            </button>
-          </div>
-        </Modal>
+          onImported={handleManaBoxImported}
+        />
       )}
 
       {bulkEditOpen && (

@@ -34,7 +34,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 0.3 | Testgrundlage (Backend + Frontend-Logik) | S | 0.1 | ✓ |
 | 0.4 | Wiederverwendbare UI-Bausteine | M | 0.1 | ✓ |
 | **1** | **Sammlung sauber halten** | | | |
-| 1.1 | ManaBox-Import ohne Duplikate | M | 0.3 | |
+| 1.1 | ManaBox-Import ohne Duplikate | M | 0.3 | ✓ |
 | 1.2 | Export und Backup per Knopf | S | 0.2 | |
 | 1.3 | Verlauf und Rückgängig | M | 0.2 | |
 | **2** | **Lagerorte und Decks** | | | |
@@ -151,6 +151,10 @@ price_snapshot      Preisverlauf
 - Vorschau mit drei Gruppen: „neu“, „schon vorhanden“, „in der App, aber nicht mehr im
   Export“ (nur anzeigen, optional löschen).
 - Kaufpreis und -datum vorhandener Kopien bleiben unverändert.
+- Umgesetzt: Abgleich im Frontend (`app/manabox-import.ts`) gegen die geladene Sammlung,
+  Dialog in `app/manabox-import-dialog.tsx`. Proxies (Finish „Paper/Proxy“) erscheinen
+  nie als „nicht mehr im Export“. Zum Löschen vorgeschlagen werden zuerst Kopien ohne
+  Binder, dann die zuletzt hinzugefügten.
 - **Fertig, wenn** derselbe Export zweimal importiert nichts ändert und ein Export mit drei
   zusätzlichen Karten genau drei Kopien anlegt.
 

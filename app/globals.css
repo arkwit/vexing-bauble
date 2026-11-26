@@ -4372,3 +4372,59 @@ a:focus-visible {
     padding: 12px 16px 16px;
   }
 }
+
+/* ManaBox import plan (manabox-import-dialog.tsx) */
+.import-plan-summary {
+  margin-bottom: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  color: #aab8ae;
+  font-size: 12px;
+}
+
+.import-plan-summary strong {
+  margin-right: 3px;
+  color: var(--ink);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 19px;
+  font-weight: 400;
+}
+
+.import-section + .import-section {
+  margin-top: 18px;
+}
+
+.import-section h3 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.import-section-help {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.import-delete-option {
+  margin-top: 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #efb5a5;
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.import-delete-option input {
+  margin-top: 2px;
+  accent-color: var(--rust);
+}
+
+.import-nothing-new {
+  margin: 0 0 18px;
+}

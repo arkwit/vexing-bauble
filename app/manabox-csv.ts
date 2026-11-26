@@ -15,6 +15,7 @@ export interface ManaBoxPrintingImport {
 
 export interface ManaBoxPreviewRow {
   rowNumber: number;
+  scryfallId: string;
   name: string;
   setCode: string;
   collectorNumber: string;
@@ -385,6 +386,7 @@ export function parseManaBoxCsv(content: string): ManaBoxParseResult {
     const rowName = readField(row, columns, "Name");
     previewRows.push({
       rowNumber,
+      scryfallId,
       name: rowName || "Card",
       setCode: readField(row, columns, "Set code", "Set"),
       collectorNumber: readField(row, columns, "Collector number"),
