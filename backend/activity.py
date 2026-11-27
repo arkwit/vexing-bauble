@@ -57,7 +57,11 @@ LOCATION_FIELDS = (
     "storage_type",
     "format",
     "notes",
+    "borrower",
+    "lent_at",
 )
+
+DATE_FIELDS = ("purchase_date", "lent_at")
 
 FIELD_LABELS = {
     "location_id": "location",
@@ -81,7 +85,7 @@ def to_json(field: str, value: Any) -> Any:
         return None
     if field == "purchase_price":
         return format(Decimal(str(value)).normalize(), "f")
-    if field == "purchase_date":
+    if field in DATE_FIELDS:
         return value.isoformat() if isinstance(value, date) else str(value)
     return value
 
@@ -91,7 +95,7 @@ def from_json(field: str, value: Any) -> Any:
         return None
     if field == "purchase_price":
         return Decimal(value)
-    if field == "purchase_date":
+    if field in DATE_FIELDS:
         return date.fromisoformat(value)
     return value
 
@@ -164,6 +168,7 @@ def record(
     location: Location | None = None,
     deck: dict[str, list[Any]] | None = None,
     converted: Location | None = None,
+    created_location: Location | None = None,
 ) -> ActivityLog:
     """Adds a log entry to the session; it commits with the change itself.
 
@@ -193,7 +198,13 @@ def record(
         payload["updated"] = changes
     if location is not None:
         payload["location"] = {
-            field: getattr(location, field) for field in LOCATION_FIELDS
+            field: to_json(field, getattr(location, field))
+            for field in LOCATION_FIELDS
+        }
+    if created_location is not None:
+        payload["created_location"] = {
+            "id": created_location.id,
+            "name": created_location.name,
         }
     if converted is not None:
         payload["converted"] = {
@@ -245,6 +256,8 @@ def _locations_removed(payload: dict[str, Any]) -> set[int]:
         removed.add(payload["location"]["id"])
     if "converted" in payload:
         removed.add(payload["converted"]["id"])
+    if "created_location" in payload:
+        removed.add(payload["created_location"]["id"])
     return removed
 
 
@@ -279,7 +292,9 @@ def undo_effect(payload: dict[str, Any]) -> str:
             "without a deck list"
         )
     if "location" in payload:
-        kind = "deck" if payload["location"].get("kind") == "deck" else "location"
+        kind = {"deck": "deck", "lent": "loan"}.get(
+            payload["location"].get("kind"), "location"
+        )
         parts.append(f"recreates the {kind} {payload['location']['name']}")
         entries = len(payload.get("deck", {}).get("entries", []))
         if entries:
@@ -295,6 +310,8 @@ def undo_effect(payload: dict[str, Any]) -> str:
             if count == 1
             else f"deletes the {count:,} copies it created"
         )
+    if "created_location" in payload:
+        parts.append(f"removes {payload['created_location']['name']}")
     if not parts:
         return "Changes nothing."
     text = ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
@@ -354,6 +371,7 @@ def undo(session: Session, activity_id: int) -> ActivityLog:
     if "location" in payload:
         # Entries from before locations had kinds were all binders.
         row = {"kind": "storage", "storage_type": "binder", **payload["location"]}
+        row = {field: from_json(field, value) for field, value in row.items()}
         if session.get(Location, row["id"]) is not None:
             raise inconsistent(f"location {row['id']} exists.")
         session.add(Location(**row))
@@ -414,6 +432,19 @@ def undo(session: Session, activity_id: int) -> ActivityLog:
         copy = session.get(OwnedCopy, copy_id)
         if copy is not None:
             session.delete(copy)
+
+    if "created_location" in payload:
+        # Created for this action (a new loan), and empty again now.
+        session.flush()
+        created = session.get(Location, payload["created_location"]["id"])
+        still_used = session.exec(
+            select(OwnedCopy.id).where(
+                (OwnedCopy.location_id == created.id)
+                | (OwnedCopy.home_location_id == created.id)
+            )
+        ).first() if created is not None else None
+        if created is not None and still_used is None:
+            session.delete(created)
 
     entry.undone_at = _now()
     session.add(entry)

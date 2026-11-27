@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date
 import shutil
 import tempfile
 from contextlib import asynccontextmanager
@@ -44,6 +45,7 @@ from schemas import (
     CardCollectionRead,
     CollectionFingerprint,
     DeckConversion,
+    LoanCreate,
     ManaBoxImportRequest,
 )
 from services.scryfall import (
@@ -146,6 +148,8 @@ def serialize_location(session: Session, location: Location) -> LocationRead:
         storage_type=location.storage_type,
         format=location.format,
         notes=location.notes,
+        borrower=location.borrower,
+        lent_at=location.lent_at,
         cover_printing_id=location.cover_printing_id,
         cover_image_uri=get_art_crop_uri(cover_printing)
         if cover_printing is not None
@@ -200,14 +204,22 @@ def create_location(
 ):
     validate_cover_printing_id(session, location_data.cover_printing_id)
     is_deck = location_data.kind == locations.DECK
+    is_lent = location_data.kind == locations.LENT
+    borrower = (location_data.borrower or "").strip()
+    if is_lent and not borrower:
+        raise HTTPException(status_code=422, detail="Say to whom the cards are lent.")
     location = Location(
         name=normalize_location_name(session, location_data.name),
         color=location_data.color,
         cover_printing_id=location_data.cover_printing_id,
         kind=location_data.kind,
-        storage_type=None if is_deck else location_data.storage_type,
+        storage_type=location_data.storage_type
+        if location_data.kind == locations.STORAGE
+        else None,
         format=location_data.format if is_deck else None,
         notes=location_data.notes,
+        borrower=borrower if is_lent else None,
+        lent_at=(location_data.lent_at or date.today()) if is_lent else None,
     )
     commit_location(session, location)
     return serialize_location(session, location)
@@ -229,6 +241,7 @@ def update_location(
         )
     validate_cover_printing_id(session, location_data.cover_printing_id)
     is_deck = location.kind == locations.DECK
+    is_storage = location.kind == locations.STORAGE
     location.name = normalize_location_name(
         session, location_data.name, exclude_location_id=location_id
     )
@@ -237,8 +250,18 @@ def update_location(
     # Fields the request leaves out stay as they are: the location dialog
     # knows nothing of a deck's format or notes.
     sent = location_data.model_fields_set
-    if not is_deck and "storage_type" in sent:
+    if is_storage and "storage_type" in sent:
         location.storage_type = location_data.storage_type
+    if location.kind == locations.LENT:
+        if "borrower" in sent:
+            borrower = (location_data.borrower or "").strip()
+            if not borrower:
+                raise HTTPException(
+                    status_code=422, detail="Say to whom the cards are lent."
+                )
+            location.borrower = borrower
+        if "lent_at" in sent and location_data.lent_at is not None:
+            location.lent_at = location_data.lent_at
     if is_deck and "format" in sent:
         location.format = location_data.format
     if "notes" in sent:
@@ -312,28 +335,29 @@ def convert_to_deck(
     return serialize_location(session, location)
 
 
-@app.delete("/locations/{location_id}")
-def delete_location(location_id: int, session: Session = Depends(get_session)):
-    location = session.get(Location, location_id)
-    if location is None:
-        raise HTTPException(status_code=404, detail="Location not found.")
+def remove_location(session: Session, location: Location) -> str:
+    """Deletes a location (not committed) and logs it. Copies in it go back
+    to their home if it is a deck or a loan, otherwise nowhere; a deck's list
+    goes along. Returns the summary."""
+    location_id = location.id
 
     def count(number: int) -> str:
         return "1 copy" if number == 1 else f"{number:,} copies"
 
-    # Copies in it: out of a deck they go home, out of storage nowhere.
     inside = session.exec(
         select(OwnedCopy).where(OwnedCopy.location_id == location_id)
     ).all()
     changes = []
     went_home = 0
     for copy in inside:
-        target = copy.home_location_id if location.kind == locations.DECK else None
+        target = (
+            copy.home_location_id if location.kind != locations.STORAGE else None
+        )
         went_home += target is not None
         values = locations.placement(session, copy, target)
         changes.append((copy, activity.apply_changes(copy, values)))
         session.add(copy)
-    # Copies in decks that call it home now have none.
+    # Copies in decks or loans that call it home now have none.
     for copy in session.exec(
         select(OwnedCopy).where(OwnedCopy.home_location_id == location_id)
     ).all():
@@ -354,25 +378,27 @@ def delete_location(location_id: int, session: Session = Depends(get_session)):
         select(DeckEntryCategory).where(DeckEntryCategory.entry_id.in_(entry_ids))
     ).all()
 
-    if location.kind == locations.DECK:
-        summary = f"Deleted the deck {location.name}"
-        details = []
+    details = []
+    if location.kind == locations.STORAGE:
+        action = "location_delete"
+        summary = f"Deleted the location {location.name}"
+        if inside:
+            details.append(f"{count(len(inside))} now unassigned")
+    else:
+        if location.kind == locations.LENT:
+            action = "loan_return"
+            summary = f"{location.borrower} returned {count(len(inside))}"
+        else:
+            action = "location_delete"
+            summary = f"Deleted the deck {location.name}"
         if went_home:
             details.append(f"{count(went_home)} back in storage")
         if len(inside) > went_home:
             details.append(f"{count(len(inside) - went_home)} now unassigned")
-    else:
-        summary = f"Deleted the location {location.name}"
-        details = [f"{count(len(inside))} now unassigned"] if inside else []
     if details:
         summary += f" ({', '.join(details)})"
     activity.record(
-        session,
-        "location_delete",
-        summary,
-        updated=changes,
-        location=location,
-        deck=deck,
+        session, action, summary, updated=changes, location=location, deck=deck
     )
     session.flush()
     for rows in (deck["links"], deck["entries"], deck["categories"]):
@@ -380,8 +406,92 @@ def delete_location(location_id: int, session: Session = Depends(get_session)):
             session.delete(row)
     session.flush()
     session.delete(location)
+    return summary
+
+
+@app.delete("/locations/{location_id}")
+def delete_location(location_id: int, session: Session = Depends(get_session)):
+    location = session.get(Location, location_id)
+    if location is None:
+        raise HTTPException(status_code=404, detail="Location not found.")
+    summary = remove_location(session, location)
     session.commit()
     return {"message": summary}
+
+
+@app.post("/locations/{location_id}/return")
+def return_loan(location_id: int, session: Session = Depends(get_session)):
+    """The borrower gave the cards back: they go home, and the loan ends."""
+    location = session.get(Location, location_id)
+    if location is None:
+        raise HTTPException(status_code=404, detail="Location not found.")
+    if location.kind != locations.LENT:
+        raise HTTPException(status_code=422, detail="Only lent cards can be returned.")
+    summary = remove_location(session, location)
+    session.commit()
+    return {"message": summary}
+
+
+@app.post("/loans", response_model=LocationRead)
+def lend_copies(request: LoanCreate, session: Session = Depends(get_session)):
+    """Lends copies to someone. An open loan to the same person (whatever the
+    case) takes them in; otherwise a new one starts."""
+    borrower = request.borrower.strip()
+    if not borrower:
+        raise HTTPException(status_code=422, detail="Say to whom the cards are lent.")
+    copy_ids = list(dict.fromkeys(request.copy_ids))
+    copies = session.exec(select(OwnedCopy).where(OwnedCopy.id.in_(copy_ids))).all()
+    if len(copies) != len(copy_ids):
+        raise HTTPException(status_code=404, detail="One or more copies were not found.")
+
+    loan = next(
+        (
+            location
+            for location in session.exec(
+                select(Location).where(Location.kind == locations.LENT)
+            ).all()
+            if (location.borrower or "").casefold() == borrower.casefold()
+        ),
+        None,
+    )
+    created = None
+    if loan is None:
+        taken = {location.name.casefold() for location in session.exec(select(Location)).all()}
+        name = base = f"Lent to {borrower}"[:80]
+        number = 2
+        while name.casefold() in taken:
+            name = f"{base} ({number})"
+            number += 1
+        loan = created = Location(
+            name=name,
+            color="#d4a246",
+            kind=locations.LENT,
+            borrower=borrower,
+            lent_at=request.lent_at or date.today(),
+        )
+        session.add(loan)
+        session.flush()
+
+    changes = []
+    for copy in copies:
+        values = locations.placement(session, copy, loan.id)
+        before = activity.apply_changes(copy, values)
+        session.add(copy)
+        if before:
+            changes.append((copy, before))
+    if changes:
+        activity.record(
+            session,
+            "lend",
+            activity.summarize(
+                session, [copy.printing_id for copy, _ in changes], "Lent", f" to {borrower}"
+            ),
+            updated=changes,
+            created_location=created,
+        )
+    session.commit()
+    session.refresh(loan)
+    return serialize_location(session, loan)
 
 
 @app.get("/cards", response_model=list[CardRead])

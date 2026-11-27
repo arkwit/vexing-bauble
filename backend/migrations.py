@@ -441,6 +441,17 @@ def _decks(connection: sqlite3.Connection) -> None:
     )
 
 
+# --- Version 5: lending ------------------------------------------------------
+#
+# AP 2.4: cards lent to someone are in a location of kind "lent", which knows
+# the borrower and the date. Like a deck, it remembers each copy's home.
+
+
+def _loans(connection: sqlite3.Connection) -> None:
+    connection.execute("ALTER TABLE location ADD COLUMN borrower VARCHAR(80)")
+    connection.execute("ALTER TABLE location ADD COLUMN lent_at DATE")
+
+
 # --- Registry ---------------------------------------------------------------
 
 Migration = Callable[[sqlite3.Connection], None]
@@ -451,6 +462,7 @@ MIGRATIONS: list[Migration] = [
     _activity_log,
     _locations,
     _decks,
+    _loans,
 ]
 
 

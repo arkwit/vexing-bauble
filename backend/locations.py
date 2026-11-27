@@ -2,14 +2,14 @@
 
 A copy is in at most one location: ownedcopy.location_id is a single column,
 so it cannot be in two places at once. Storage locations (binders, boxes, …)
-are where copies live. A copy taken into a deck remembers the storage location
-it came from in home_location_id, so that taking the deck apart (or deleting
-it) can put it back:
+are where copies live. A copy taken into a deck, or lent to someone, remembers
+the storage location it came from in home_location_id, so that taking the deck
+apart (or getting the cards back) can put it back:
 
   copy is in storage or nowhere     home_location_id is NULL
-  copy is in a deck                 home_location_id is the storage location it
+  copy is in a deck or lent out     home_location_id is the storage location it
                                     came from, kept when it moves on to another
-                                    deck; NULL if it came from nowhere
+                                    deck or loan; NULL if it came from nowhere
 
 Every change of a copy's location goes through placement(), so the rule holds
 for adding, editing, bulk moves and deletions alike.
@@ -23,7 +23,8 @@ from models import Location, OwnedCopy
 
 STORAGE = "storage"
 DECK = "deck"
-KINDS = (STORAGE, DECK)
+LENT = "lent"
+KINDS = (STORAGE, DECK, LENT)
 
 
 def placement(

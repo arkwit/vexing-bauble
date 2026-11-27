@@ -13,6 +13,9 @@ const ACTION_ICONS: Record<string, string> = {
   edit: "✎",
   delete: "×",
   import: "↑",
+  lend: "→",
+  loan_return: "←",
+  location_convert: "⇄",
   location_delete: "▤",
 };
 

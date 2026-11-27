@@ -9,13 +9,16 @@ export interface Location {
   id: number;
   name: string;
   color: string;
-  /** "storage" or "deck"; lent cards follow. */
+  /** "storage", "deck" or "lent". */
   kind: string;
   /** Storage locations only. */
   storage_type: StorageType | null;
   /** Decks only, e.g. "commander". */
   format: string | null;
   notes: string | null;
+  /** Lent cards only: to whom, since when ("2026-11-20"). */
+  borrower: string | null;
+  lent_at: string | null;
   cover_printing_id: number | null;
   cover_image_uri: string | null;
   cover_card_name: string | null;
@@ -29,9 +32,12 @@ export interface LocationInput {
   storage_type: StorageType;
   cover_printing_id: number | null;
   /** Only when creating; a location keeps its kind. */
-  kind?: "storage" | "deck";
+  kind?: "storage" | "deck" | "lent";
   /** Decks only; left out, it stays as it is. */
   format?: string | null;
+  /** Lent cards only; left out, they stay as they are. */
+  borrower?: string;
+  lent_at?: string;
 }
 
 export interface BulkCopyUpdateInput {
@@ -384,4 +390,22 @@ export interface DeckView {
 
 export async function getDeck(deckId: number): Promise<DeckView> {
   return backendFetch<DeckView>(`/decks/${deckId}`);
+}
+
+/** Lends copies; an open loan to the same person takes them in. */
+export async function lendCopies(
+  copyIds: number[],
+  borrower: string,
+  lentAt: string | null
+): Promise<Location> {
+  return backendFetch("/loans", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ copy_ids: copyIds, borrower, lent_at: lentAt }),
+  });
+}
+
+/** The cards came back: they go home and the loan ends. */
+export async function returnLoan(locationId: number): Promise<{ message: string }> {
+  return backendFetch(`/locations/${locationId}/return`, { method: "POST" });
 }

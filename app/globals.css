@@ -4790,3 +4790,87 @@ a:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+/* Lending (lend-dialog.tsx, loan-banner.tsx) */
+.lend-modal {
+  width: min(100%, 560px);
+}
+
+.lend-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px;
+  gap: 12px;
+}
+
+.loan-banner {
+  margin-bottom: 22px;
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border: 1px solid #5c4a2c;
+  border-radius: 8px;
+  background: #1c1810;
+}
+
+.loan-banner > div {
+  display: grid;
+  gap: 4px;
+}
+
+.loan-banner .eyebrow {
+  margin: 0;
+  color: #e2b86f;
+}
+
+.loan-banner strong {
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.loan-banner small {
+  color: #c9b48f;
+  font-size: 12px;
+}
+
+.lent-badge {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  padding: 4px 8px;
+  overflow: hidden;
+  border: 1px solid #8a6a2f;
+  border-radius: 7px;
+  color: #1c1405;
+  background: #e2b86f;
+  font-size: 10px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copy-tags .copy-tag-location {
+  border-color: #354c3a;
+  color: #9bd2a5;
+}
+
+.copy-tags .copy-tag-location.lent {
+  border-color: #8a6a2f;
+  color: #1c1405;
+  background: #e2b86f;
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .lend-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .loan-banner {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

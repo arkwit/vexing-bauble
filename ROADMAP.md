@@ -41,7 +41,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 2.1 | Binder werden Lagerorte | S | 0.4 | ✓ |
 | 2.2 | Datenmodell für Decks | L | 0.2, 2.1 | ✓ |
 | 2.3 | Deck-Seiten und Umwandlung | M | 2.2 | ✓ |
-| 2.4 | Verleihen | S | 2.2 | |
+| 2.4 | Verleihen | S | 2.2 | ✓ |
 | **3** | **Deckbuilding (Vorbild Archidekt)** | | | |
 | 3.1 | Deck-Editor | L | 2.3, 0.4 | |
 | 3.2 | Kategorien und Ansichten | M–L | 3.1 | |
@@ -269,6 +269,16 @@ price_snapshot      Preisverlauf
   ihren Heimat-Lagerort.
 - Übersicht: was ist an wen verliehen, seit wann, mit welchem Wert.
 - **Fertig, wenn** verliehene Karten in der Sammlung als „verliehen an …“ erkennbar sind.
+- Umgesetzt: Migration 5 (`borrower`, `lent_at`). „Lend…“ in der Auswahlleiste
+  (`app/lend-dialog.tsx`, `POST /loans`) verleiht die gewählten Kopien; ein offener Verleih
+  an dieselbe Person nimmt sie auf, sonst entsteht „Lent to …“. Verliehene Kopien merken
+  sich ihren Heimat-Lagerort wie im Deck. Auf der Seite des Verleihs bringt „Mark as
+  returned“ (`app/loan-banner.tsx`, `POST /locations/{id}/return`) alle Kopien heim und
+  beendet den Verleih; beides steht in der History. Kacheln zeigen „Lent to …“, jede Kopie
+  ihren Ort bzw. „Lent to … since …“; Seitenmenü und Dashboard haben eine Gruppe
+  „Lent out“ mit Wert und Datum.
+- Nebenbei: Meldungen überleben jetzt den Seitenwechsel (z. B. „Created …“ nach dem Anlegen
+  eines Lagerorts), über `sessionStorage`.
 
 ## Phase 3 – Deckbuilding (Vorbild Archidekt)
 

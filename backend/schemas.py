@@ -10,7 +10,7 @@ from sqlmodel import SQLModel, Field
 StorageType = Literal["binder", "box", "deck_box", "other"]
 
 
-LocationKind = Literal["storage", "deck"]
+LocationKind = Literal["storage", "deck", "lent"]
 
 
 class LocationCreate(SQLModel):
@@ -23,6 +23,9 @@ class LocationCreate(SQLModel):
     # Decks only, e.g. "commander".
     format: str | None = Field(default=None, max_length=40)
     notes: str | None = Field(default=None, max_length=2000)
+    # Lent cards only.
+    borrower: str | None = Field(default=None, max_length=80)
+    lent_at: date | None = None
 
     @field_validator("color")
     @classmethod
@@ -30,6 +33,13 @@ class LocationCreate(SQLModel):
         if re.fullmatch(r"#[0-9A-Fa-f]{6}", value) is None:
             raise ValueError("Color must be a six-digit hexadecimal value.")
         return value.lower()
+
+
+class LoanCreate(SQLModel):
+    borrower: str = Field(min_length=1, max_length=80)
+    # Today if left out.
+    lent_at: date | None = None
+    copy_ids: list[int] = Field(min_length=1)
 
 
 class DeckConversion(SQLModel):
@@ -51,6 +61,8 @@ class LocationRead(SQLModel):
     storage_type: str | None = None
     format: str | None = None
     notes: str | None = None
+    borrower: str | None = None
+    lent_at: date | None = None
     cover_printing_id: int | None = None
     cover_image_uri: str | None = None
     cover_card_name: str | None = None

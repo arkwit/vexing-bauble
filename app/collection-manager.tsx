@@ -57,9 +57,12 @@ import {
 import { parseScryfallSearch } from "./scryfall-search";
 import LocationIcon, {
   STORAGE_TYPES,
-  storageTypeLabel,
+  locationTypeLabel,
   type StorageType,
 } from "./components/location-icon";
+import LendDialog from "./lend-dialog";
+import LoanBanner from "./loan-banner";
+import { describeLoan, formatLoanDate } from "./loans";
 import LocationOptions from "./components/location-options";
 import ConvertToDeck from "./convert-to-deck";
 import DeckListView from "./deck-list-view";
@@ -93,9 +96,11 @@ type SortDirection = "asc" | "desc";
 type LocationDraft = {
   name: string;
   color: string;
-  kind: "storage" | "deck";
+  kind: "storage" | "deck" | "lent";
   storage_type: StorageType;
   format: string;
+  borrower: string;
+  lent_at: string;
   cover_printing_id: number | null;
   cover_image_uri: string | null;
   cover_card_name: string | null;
@@ -146,6 +151,8 @@ const emptyLocationDraft: LocationDraft = {
   kind: "storage",
   storage_type: "binder",
   format: "",
+  borrower: "",
+  lent_at: "",
   cover_printing_id: null,
   cover_image_uri: null,
   cover_card_name: null,
@@ -186,6 +193,29 @@ const conditions = [
 ];
 const finishes = ["Nonfoil", "Foil", "Etched", "Paper/Proxy"];
 const copyDefaultsStorageKey = "vexing-bauble:copy-defaults";
+// A notice for the page a change navigates to (see navigateWithNotice).
+const pendingNoticeKey = "vexing-bauble:pending-notice";
+
+function peekPendingNotice() {
+  if (typeof window === "undefined") {
+    return "";
+  }
+  try {
+    return window.sessionStorage.getItem(pendingNoticeKey) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function takePendingNotice() {
+  const message = peekPendingNotice();
+  try {
+    window.sessionStorage.removeItem(pendingNoticeKey);
+  } catch {
+    // Storage blocked: nothing was left behind either.
+  }
+  return message;
+}
 const standardCopyDefaults: CopyDefaults = {
   condition: "Near Mint",
   finish: "Nonfoil",
@@ -930,7 +960,9 @@ export default function CollectionManager({
   const [dialogError, setDialogError] = useState("");
   const [pageError, setPageError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  // A fresh page shows what the page before it left behind.
+  const [notice, setNotice] = useState(peekPendingNotice);
+  const [lendOpen, setLendOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -999,6 +1031,8 @@ export default function CollectionManager({
     // have changed copies or locations meanwhile, so reload both.
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
+      // The notice it may have left behind was read on mount.
+      takePendingNotice();
       return;
     }
 
@@ -1010,6 +1044,10 @@ export default function CollectionManager({
         }
         setCollection(updatedCollection);
         setLocations(updatedLocations);
+        const pending = takePendingNotice();
+        if (pending) {
+          setNotice(pending);
+        }
         const printingIds = new Set(
           updatedCollection.flatMap((card) =>
             card.printings.map((printing) => printing.id)
@@ -1058,6 +1096,10 @@ export default function CollectionManager({
   const visibleCollection = useMemo(
     () => filterCollectionByLocation(collection, selectedLocationView),
     [collection, selectedLocationView]
+  );
+  const locationById = useMemo(
+    () => new Map(locations.map((location) => [location.id, location])),
+    [locations]
   );
   const visibleLocations = useMemo(() => {
     const query = locationDashboardQuery.trim().toLocaleLowerCase();
@@ -1661,6 +1703,16 @@ export default function CollectionManager({
     }
   }
 
+  /** Navigates, and the page arrived at shows `message`. */
+  function navigateWithNotice(locationView: string, message: string) {
+    try {
+      window.sessionStorage.setItem(pendingNoticeKey, message);
+    } catch {
+      setNotice(message);
+    }
+    handleLocationViewChange(locationView);
+  }
+
   function handleLocationViewChange(locationView: string) {
     if (locationView === "all") {
       router.push("/collection");
@@ -1805,8 +1857,7 @@ export default function CollectionManager({
         )
       );
       setNewLocationDraft(emptyLocationDraft);
-      handleLocationViewChange(`location:${location.id}`);
-      setNotice(`Created ${location.name}.`);
+      navigateWithNotice(`location:${location.id}`, `Created ${location.name}.`);
     } catch (error) {
       setLocationError(getErrorMessage(error));
     } finally {
@@ -1835,6 +1886,14 @@ export default function CollectionManager({
         cover_printing_id: editingLocationDraft.cover_printing_id,
         ...(editingLocationDraft.kind === "deck"
           ? { format: editingLocationDraft.format.trim() || null }
+          : {}),
+        ...(editingLocationDraft.kind === "lent"
+          ? {
+              borrower: editingLocationDraft.borrower.trim(),
+              ...(editingLocationDraft.lent_at
+                ? { lent_at: editingLocationDraft.lent_at }
+                : {}),
+            }
           : {}),
       });
       setLocations((current) =>
@@ -1882,15 +1941,37 @@ export default function CollectionManager({
     }
   }
 
+  async function handleLoanReturned(message: string) {
+    navigateWithNotice("all", message);
+    await refreshCollectionAndLocations().catch((error) =>
+      setPageError(getErrorMessage(error))
+    );
+  }
+
+  async function handleLent(loan: Location, copies: number) {
+    setLendOpen(false);
+    setSelectedPrintingIds([]);
+    setSelectionMode(false);
+    setNotice(
+      `Lent ${copies.toLocaleString()} ${copies === 1 ? "copy" : "copies"} to ${loan.borrower}.`
+    );
+    await refreshCollectionAndLocations().catch((error) =>
+      setPageError(getErrorMessage(error))
+    );
+  }
+
   async function handleDeleteLocation(location: Location) {
     const copyCount = countCopiesIn(location.id);
     const copies = `${copyCount} ${copyCount === 1 ? "copy" : "copies"}`;
     const isDeck = location.kind === "deck";
+    const isLoan = location.kind === "lent";
     if (
       !window.confirm(
-        isDeck
-          ? `Delete the deck "${location.name}" and its deck list? Its ${copies} go back to the location they came from, or become unassigned. You can undo this in History.`
-          : `Delete "${location.name}"? Its ${copies} will become unassigned. You can undo this in History.`
+        isLoan
+          ? `Mark the cards lent to ${location.borrower} as returned? Its ${copies} go back to the location they came from, or become unassigned. You can undo this in History.`
+          : isDeck
+            ? `Delete the deck "${location.name}" and its deck list? Its ${copies} go back to the location they came from, or become unassigned. You can undo this in History.`
+            : `Delete "${location.name}"? Its ${copies} will become unassigned. You can undo this in History.`
       )
     ) {
       return;
@@ -1903,8 +1984,14 @@ export default function CollectionManager({
       setLocations((current) =>
         current.filter((item) => item.id !== location.id)
       );
-      if (selectedLocationView === `location:${location.id}`) {
-        handleLocationViewChange("all");
+      const message = isLoan
+        ? `${location.borrower}'s cards are back.`
+        : isDeck
+          ? `Deleted the deck ${location.name}; its copies went back.`
+          : `Deleted ${location.name}; its copies are now unassigned.`;
+      const leaving = selectedLocationView === `location:${location.id}`;
+      if (leaving) {
+        navigateWithNotice("all", message);
       }
       setEditingLocationId(null);
       setEditingLocationDraft(emptyLocationDraft);
@@ -1915,11 +2002,9 @@ export default function CollectionManager({
           `Location deleted, but the collection could not be refreshed: ${getErrorMessage(error)}`
         );
       }
-      setNotice(
-        isDeck
-          ? `Deleted the deck ${location.name}; its copies went back.`
-          : `Deleted ${location.name}; its copies are now unassigned.`
-      );
+      if (!leaving) {
+        setNotice(message);
+      }
     } catch (error) {
       setLocationError(getErrorMessage(error));
     } finally {
@@ -2141,6 +2226,9 @@ export default function CollectionManager({
           <small>
             {segment.copies.toLocaleString()}{" "}
             {segment.copies === 1 ? "card" : "cards"}
+            {location.kind === "lent" && location.lent_at
+              ? ` · since ${formatLoanDate(location.lent_at)}`
+              : ""}
           </small>
         </span>
         <span className="location-dashboard-value">
@@ -2177,9 +2265,9 @@ export default function CollectionManager({
         key={location.id}
         aria-current={isSelected ? "page" : undefined}
         title={
-          location.kind === "deck"
-            ? "Deck"
-            : storageTypeLabel(location.storage_type)
+          location.kind === "lent"
+            ? describeLoan(location)
+            : locationTypeLabel(location)
         }
       >
         <LocationIcon
@@ -2249,7 +2337,7 @@ export default function CollectionManager({
               LOCATIONS
             </p>
             {locations
-              .filter((location) => location.kind !== "deck")
+              .filter((location) => location.kind === "storage")
               .map(renderLocationLink)}
             <p className="side-navigation-label side-navigation-decks">
               DECKS
@@ -2260,6 +2348,16 @@ export default function CollectionManager({
                 .map(renderLocationLink)
             ) : (
               <p className="side-navigation-empty">No decks yet</p>
+            )}
+            {locations.some((location) => location.kind === "lent") && (
+              <>
+                <p className="side-navigation-label side-navigation-decks">
+                  LENT OUT
+                </p>
+                {locations
+                  .filter((location) => location.kind === "lent")
+                  .map(renderLocationLink)}
+              </>
             )}
             <button
               type="button"
@@ -2294,7 +2392,9 @@ export default function CollectionManager({
                 ? "Every change to your copies and locations, and the way back."
                 : activeLocation?.kind === "deck"
                   ? "The deck list, and the copies that are in the deck."
-                  : "Every printing, every copy, all in one place."}
+                  : activeLocation?.kind === "lent"
+                    ? `${describeLoan(activeLocation)}.`
+                    : "Every printing, every copy, all in one place."}
           </p>
         </div>
         {isCollectionView && <div className="hero-actions">
@@ -2467,7 +2567,7 @@ export default function CollectionManager({
         ) : (
           <>
             {renderLocationCards(
-              visibleLocations.filter((location) => location.kind !== "deck"),
+              visibleLocations.filter((location) => location.kind === "storage"),
               locationDashboardQuery.trim()
                 ? `No locations match "${locationDashboardQuery.trim()}".`
                 : "No storage locations yet."
@@ -2484,6 +2584,20 @@ export default function CollectionManager({
                 ? `No decks match "${locationDashboardQuery.trim()}".`
                 : "No decks yet. Create one with Manage locations, or turn a location into a deck."
             )}
+            {locations.some((location) => location.kind === "lent") && (
+              <>
+                <div className="location-dashboard-heading location-dashboard-decks">
+                  <div>
+                    <p className="eyebrow">LENT OUT</p>
+                    <h3>Lent out</h3>
+                  </div>
+                </div>
+                {renderLocationCards(
+                  visibleLocations.filter((location) => location.kind === "lent"),
+                  `No loans match "${locationDashboardQuery.trim()}".`
+                )}
+              </>
+            )}
           </>
         )}
       </section>}
@@ -2494,6 +2608,18 @@ export default function CollectionManager({
 
       {isCollectionView && activeLocation?.kind === "deck" && (
         <DeckListView deckId={activeLocation.id} collection={collection} />
+      )}
+
+      {isCollectionView && activeLocation?.kind === "lent" && (
+        <LoanBanner
+          key={activeLocation.id}
+          loan={activeLocation}
+          copies={countCopiesIn(activeLocation.id)}
+          value={formatEuroAmount(
+            portfolioSegmentsByKey.get(`location:${activeLocation.id}`)?.value ?? 0
+          )}
+          onReturned={(message) => void handleLoanReturned(message)}
+        />
       )}
 
       {isCollectionView && <section className="collection-section">
@@ -3323,6 +3449,13 @@ export default function CollectionManager({
                 Edit copies
               </button>
               <button
+                className="secondary-button lend-button"
+                onClick={() => setLendOpen(true)}
+                disabled={busy || selectedCopyIds.length === 0}
+              >
+                Lend...
+              </button>
+              <button
                 className="bulk-delete-button"
                 onClick={handleBulkDelete}
                 disabled={busy || selectedCopyIds.length === 0}
@@ -3414,6 +3547,29 @@ export default function CollectionManager({
                       <span className="foil-sheen" aria-hidden="true" />
                     )}
                     <span className="quantity-badge">{quantity}</span>
+                    {(() => {
+                      const loans = [
+                        ...new Set(
+                          printing.copies
+                            .map((copy) =>
+                              copy.location_id === null
+                                ? undefined
+                                : locationById.get(copy.location_id)
+                            )
+                            .filter((location) => location?.kind === "lent")
+                        ),
+                      ] as Location[];
+                      return loans.length > 0 ? (
+                        <span
+                          className="lent-badge"
+                          title={loans.map(describeLoan).join("; ")}
+                        >
+                          {loans.length === 1 && loans[0].borrower
+                            ? `Lent to ${loans[0].borrower}`
+                            : "Lent"}
+                        </span>
+                      ) : null;
+                    })()}
                     {foreignLanguages.length > 0 && (
                       <span
                         className="language-badge"
@@ -3690,7 +3846,10 @@ export default function CollectionManager({
                             {location.name}
                           </strong>
                           <small>
-                            {storageTypeLabel(location.storage_type)} ·{" "}
+                            {location.kind === "lent"
+                              ? describeLoan(location)
+                              : locationTypeLabel(location)}{" "}
+                            ·{" "}
                             {location.cover_card_name
                               ? `${location.cover_card_name}${location.cover_set_code ? ` · ${location.cover_set_code.toUpperCase()}` : ""}`
                               : "No cover art selected"}
@@ -3707,7 +3866,11 @@ export default function CollectionManager({
                               name: location.name,
                               color: location.color,
                               kind:
-                                location.kind === "deck" ? "deck" : "storage",
+                                location.kind === "deck" || location.kind === "lent"
+                                  ? location.kind
+                                  : "storage",
+                              borrower: location.borrower ?? "",
+                              lent_at: location.lent_at ?? "",
                               storage_type: location.storage_type ?? "other",
                               format: location.format ?? "",
                               cover_printing_id: location.cover_printing_id,
@@ -3786,7 +3949,37 @@ export default function CollectionManager({
                       }
                     />
                   </label>
-                  {editingLocation.kind === "deck" ? (
+                  {editingLocation.kind === "lent" ? (
+                    <>
+                      <label className="field">
+                        <span>Lent to</span>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={editingLocationDraft.borrower}
+                          onChange={(event) =>
+                            setEditingLocationDraft((current) => ({
+                              ...current,
+                              borrower: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Since</span>
+                        <input
+                          type="date"
+                          value={editingLocationDraft.lent_at}
+                          onChange={(event) =>
+                            setEditingLocationDraft((current) => ({
+                              ...current,
+                              lent_at: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                    </>
+                  ) : editingLocation.kind === "deck" ? (
                     <label className="field">
                       <span>Format</span>
                       <input
@@ -3896,7 +4089,7 @@ export default function CollectionManager({
                   </button>
                 </div>
               </form>
-              {editingLocation.kind !== "deck" && (
+              {editingLocation.kind === "storage" && (
                 <ConvertToDeck
                   key={editingLocation.id}
                   location={editingLocation}
@@ -4084,6 +4277,15 @@ export default function CollectionManager({
           refreshCollection={refreshCollection}
           onClose={() => setIsImportOpen(false)}
           onImported={handleManaBoxImported}
+        />
+      )}
+
+      {lendOpen && (
+        <LendDialog
+          copyIds={selectedCopyIds}
+          loans={locations.filter((location) => location.kind === "lent")}
+          onClose={() => setLendOpen(false)}
+          onLent={(loan, copies) => void handleLent(loan, copies)}
         />
       )}
 
@@ -4667,6 +4869,16 @@ export default function CollectionManager({
                         <span>{copy.condition}</span>
                         <span>{copy.finish}</span>
                         <span>{copy.language}</span>
+                        {copy.location_id !== null &&
+                          locationById.get(copy.location_id) && (
+                            <span
+                              className={`copy-tag-location${locationById.get(copy.location_id)?.kind === "lent" ? " lent" : ""}`}
+                            >
+                              {locationById.get(copy.location_id)?.kind === "lent"
+                                ? describeLoan(locationById.get(copy.location_id)!)
+                                : locationById.get(copy.location_id)?.name}
+                            </span>
+                          )}
                       </div>
                       <div className="copy-controls">
                         <button

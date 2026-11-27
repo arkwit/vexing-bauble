@@ -63,13 +63,16 @@ class Location(SQLModel, table=True):
     cover_printing_id: int | None = Field(
         default=None, foreign_key="printing.id"
     )
-    # "storage" or "deck"; lent cards follow (AP 2.4). See locations.py.
+    # "storage", "deck" or "lent". See locations.py.
     kind: str = "storage"
     # For storage: binder, box, deck_box or other (schemas.StorageType).
     storage_type: str | None = None
     # For decks: the format, e.g. "commander".
     format: str | None = None
     notes: str | None = None
+    # For lent cards: to whom, since when.
+    borrower: str | None = Field(default=None, max_length=80)
+    lent_at: date | None = None
 
 
 class OwnedCopy(SQLModel, table=True):

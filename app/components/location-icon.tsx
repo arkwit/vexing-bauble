@@ -13,8 +13,22 @@ export function storageTypeLabel(type: string | null | undefined) {
   return STORAGE_TYPES.find((option) => option.value === type)?.label ?? "Other";
 }
 
+/** "Binder", "Deck", "Lent out", … */
+export function locationTypeLabel(location: {
+  kind: string;
+  storage_type?: string | null;
+}) {
+  if (location.kind === "deck") {
+    return "Deck";
+  }
+  if (location.kind === "lent") {
+    return "Lent out";
+  }
+  return storageTypeLabel(location.storage_type);
+}
+
 type LocationIconProps = {
-  /** "storage" (default) or, from AP 2.2 on, "deck". */
+  /** "storage" (default), "deck" or "lent". */
   kind?: string;
   storageType?: string | null;
   color?: string;
@@ -22,6 +36,15 @@ type LocationIconProps = {
 };
 
 function shapes(kind: string, storageType: string | null | undefined) {
+  if (kind === "lent") {
+    // A card handed on: an arrow out of an open hand.
+    return (
+      <>
+        <rect x="2" y="3" width="6.5" height="9" rx="1" />
+        <path d="M10 7.5h4.25M12.25 5.25l2 2.25-2 2.25" />
+      </>
+    );
+  }
   if (kind === "deck") {
     // Two cards, one behind the other.
     return (
