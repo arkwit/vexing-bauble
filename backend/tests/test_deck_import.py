@@ -92,7 +92,7 @@ class ImportTests(DeckTestCase):
         result = self.import_list([
             {"card_id": self.bolt, "printing_id": 1, "quantity": 4, "categories": ["Removal", "Burn"]},
             {"card_id": self.counter, "quantity": 2, "categories": ["sideboard"]},
-            {"card_id": self.bolt, "printing_id": 1, "quantity": 1},
+            {"card_id": self.bolt, "printing_id": 1, "quantity": 1, "categories": ["removal"]},
         ])
 
         self.assertEqual(result["message"], "Imported 7 cards as the deck list of Izzet")
@@ -116,13 +116,26 @@ class ImportTests(DeckTestCase):
         self.assertEqual(self.rows(), [])
         self.assertEqual(self.deck_view()["categories"], [])
 
+    def test_the_same_card_in_deck_and_sideboard_stays_apart(self):
+        self.import_list([
+            {"card_id": self.bolt, "printing_id": 1, "quantity": 4},
+            {"card_id": self.bolt, "printing_id": 1, "quantity": 2, "categories": ["Sideboard"]},
+            {"card_id": self.bolt, "printing_id": 1, "quantity": 1, "categories": ["Sideboard", "Burn"]},
+        ])
+        self.import_list([{"card_id": self.bolt, "printing_id": 1, "quantity": 1}])
+
+        self.assertEqual(self.rows(), [
+            ("Lightning Bolt", "lea", 5, []),
+            ("Lightning Bolt", "lea", 3, ["Sideboard*", "Burn"]),
+        ])
+
     def test_adding_merges_and_replacing_replaces_both_undone_in_turn(self):
         burn = self.category("Burn")
         self.add_entry(printing_id=1, quantity=2, categories=[{"category_id": burn}])
         start = self.deck_view()
 
         added = self.import_list([{"card_id": self.bolt, "printing_id": 1, "quantity": 1,
-                                   "categories": ["Removal", "burn"]}])
+                                   "categories": ["burn", "Removal"]}])
         after_adding = self.deck_view()
         replaced = self.import_list([{"card_id": self.counter, "quantity": 1}], replace=True)
 

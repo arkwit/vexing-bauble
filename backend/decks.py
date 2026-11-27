@@ -119,19 +119,57 @@ def delete_rows(session: Session, rows: dict[str, list[Any]]) -> None:
         session.flush()
 
 
+def primary_categories(session: Session, entry_ids: list[int]) -> dict[int, int]:
+    """Main category id per entry id; entries without categories are left out."""
+    return {
+        link.entry_id: link.category_id
+        for link in session.exec(
+            select(DeckEntryCategory).where(
+                col(DeckEntryCategory.entry_id).in_(entry_ids),
+                col(DeckEntryCategory.is_primary).is_(True),
+            )
+        ).all()
+    }
+
+
+ANY_CATEGORY = -1
+
+
 def find_entry(
-    session: Session, deck_id: int, card_id: int, printing_id: int | None
+    session: Session,
+    deck_id: int,
+    card_id: int,
+    printing_id: int | None,
+    primary_id: int | None = ANY_CATEGORY,
+    exclude_id: int | None = None,
 ) -> DeckEntry | None:
-    """The deck's entry of this card in this printing (None: no printing)."""
-    return session.exec(
-        select(DeckEntry).where(
-            DeckEntry.deck_id == deck_id,
-            DeckEntry.card_id == card_id,
-            DeckEntry.printing_id == printing_id
-            if printing_id is not None
-            else col(DeckEntry.printing_id).is_(None),
-        )
-    ).first()
+    """The deck's entry of this card in this printing (None: no printing) with
+    this main category (None: uncategorized). An entry is one per card,
+    printing and main category, so the same card can be in the deck and in
+    the sideboard. ANY_CATEGORY: preferably the uncategorized one, else the
+    first."""
+    candidates = [
+        entry
+        for entry in session.exec(
+            select(DeckEntry)
+            .where(
+                DeckEntry.deck_id == deck_id,
+                DeckEntry.card_id == card_id,
+                DeckEntry.printing_id == printing_id
+                if printing_id is not None
+                else col(DeckEntry.printing_id).is_(None),
+            )
+            .order_by(col(DeckEntry.id))
+        ).all()
+        if entry.id != exclude_id
+    ]
+    primaries = primary_categories(session, [entry.id for entry in candidates])
+    same = [entry for entry in candidates if primaries.get(entry.id) == (
+        None if primary_id == ANY_CATEGORY else primary_id
+    )]
+    if same:
+        return same[0]
+    return candidates[0] if candidates and primary_id == ANY_CATEGORY else None
 
 
 def resolve_card(
@@ -212,45 +250,56 @@ def set_categories(
         )
 
 
-def same_printing(entry: DeckEntry):
-    """Where-clause for the deck's other entries of `entry`'s card and printing."""
-    return (
-        DeckEntry.deck_id == entry.deck_id,
-        DeckEntry.card_id == entry.card_id,
-        DeckEntry.id != entry.id,
-        DeckEntry.printing_id == entry.printing_id
-        if entry.printing_id is not None
-        else col(DeckEntry.printing_id).is_(None),
-    )
+def link_categories(session: Session, entry: DeckEntry, category_ids: list[int]) -> None:
+    """Adds the categories the entry lacks; the first of them becomes its main
+    category if it has none."""
+    links = session.exec(
+        select(DeckEntryCategory).where(DeckEntryCategory.entry_id == entry.id)
+    ).all()
+    present = {link.category_id for link in links}
+    has_primary = any(link.is_primary for link in links)
+    for category_id in category_ids:
+        if category_id not in present:
+            session.add(
+                DeckEntryCategory(
+                    entry_id=entry.id, category_id=category_id, is_primary=not has_primary
+                )
+            )
+            present.add(category_id)
+            has_primary = True
+    session.flush()
 
 
 def merge_into(session: Session, entry: DeckEntry, other: DeckEntry) -> None:
     """Adds `other` to `entry`: its quantity, and its categories as further
-    ones (primary only if `entry` has none). `other` is deleted."""
+    ones. `other` is deleted."""
     entry.quantity += other.quantity
     if entry.quantity > 999:
         raise HTTPException(status_code=422, detail="At most 999 of a card.")
     session.add(entry)
-    session.flush()
     links = session.exec(
-        select(DeckEntryCategory).where(DeckEntryCategory.entry_id == entry.id)
-    ).all()
-    has_primary = any(link.is_primary for link in links)
-    present = {link.category_id for link in links}
-    for link in session.exec(
         select(DeckEntryCategory).where(DeckEntryCategory.entry_id == other.id)
-    ).all():
-        if link.category_id not in present:
-            session.add(
-                DeckEntryCategory(
-                    entry_id=entry.id,
-                    category_id=link.category_id,
-                    is_primary=link.is_primary and not has_primary,
-                )
-            )
+    ).all()
+    link_categories(
+        session,
+        entry,
+        [link.category_id for link in sorted(links, key=lambda link: not link.is_primary)],
+    )
+    for link in links:
         session.delete(link)
     session.flush()
     session.delete(other)
+    session.flush()
+
+
+def merge_twins(session: Session, entry: DeckEntry) -> None:
+    """Merges into `entry` the deck's other entries of its card, printing and
+    main category, so that there is one."""
+    primary = primary_categories(session, [entry.id]).get(entry.id)
+    while twin := find_entry(
+        session, entry.deck_id, entry.card_id, entry.printing_id, primary, exclude_id=entry.id
+    ):
+        merge_into(session, entry, twin)
 
 
 def check_category_name(
@@ -339,12 +388,21 @@ def read_deck(deck_id: int, session: Session = Depends(get_session)):
 def add_entry(
     deck_id: int, data: DeckEntryCreate, session: Session = Depends(get_session)
 ):
-    """Adds a card to the list. The same card in the same printing raises the
-    quantity of the existing entry instead."""
+    """Adds a card to the list. If the list has the card in the same printing
+    and main category, that entry's quantity rises instead (and it gets the
+    categories it lacks). Without categories, the card joins an entry of its
+    printing, an uncategorized one if there is one; with an empty list of
+    categories, an uncategorized one."""
     get_deck(session, deck_id)
     card, printing = resolve_card(session, data)
     printing_id = printing.id if printing else None
-    entry = find_entry(session, deck_id, card.id, printing_id)
+    if data.categories is None:
+        entry = find_entry(session, deck_id, card.id, printing_id)
+    else:
+        marked = [item for item in data.categories if item.is_primary] or data.categories
+        primary = marked[0].category_id if marked else None
+        entry = find_entry(session, deck_id, card.id, printing_id, primary)
+    created = entry is None
     if entry is None:
         entry = DeckEntry(
             deck_id=deck_id, card_id=card.id, printing_id=printing_id, quantity=0
@@ -355,7 +413,12 @@ def add_entry(
     session.add(entry)
     session.flush()
     if data.categories is not None:
-        set_categories(session, deck_id, entry, data.categories)
+        if created:
+            set_categories(session, deck_id, entry, data.categories)
+        else:
+            for item in data.categories:
+                get_category(session, deck_id, item.category_id)
+            link_categories(session, entry, [item.category_id for item in data.categories])
     session.commit()
     return read_entry(session, deck_id, entry.id)
 
@@ -367,8 +430,9 @@ def update_entry(
     data: DeckEntryUpdate,
     session: Session = Depends(get_session),
 ):
-    """Changes quantity, printing or categories. Should the deck list the new
-    printing already, that entry merges into this one."""
+    """Changes quantity, printing or categories. Should the deck list the card
+    in the new printing and main category already, that entry merges into
+    this one."""
     get_deck(session, deck_id)
     entry = get_entry(session, deck_id, entry_id)
     sent = data.model_fields_set
@@ -386,9 +450,8 @@ def update_entry(
     if "categories" in sent and data.categories is not None:
         set_categories(session, deck_id, entry, data.categories)
     session.flush()
-    if "printing_id" in sent:
-        for other in session.exec(select(DeckEntry).where(*same_printing(entry))).all():
-            merge_into(session, entry, other)
+    if sent & {"printing_id", "categories"}:
+        merge_twins(session, entry)
     session.commit()
     return read_entry(session, deck_id, entry_id)
 
@@ -474,12 +537,15 @@ def import_list(deck_id: int, data: DeckImport, session: Session = Depends(get_s
             categories[key] = created
         return categories[key]
 
-    # Lines of the same card and printing become one entry.
-    merged: dict[tuple[int, int | None], tuple[int, list[str]]] = {}
+    # Lines of the same card, printing and main category become one entry;
+    # the same card in the deck and in the sideboard stays apart.
+    merged: dict[tuple[int, int | None, str | None], tuple[int, list[str]]] = {}
     for item in data.entries:
-        quantity, names = merged.get((item.card_id, item.printing_id), (0, []))
+        main = item.categories[0].strip().casefold() if item.categories else None
+        key = (item.card_id, item.printing_id, main)
+        quantity, names = merged.get(key, (0, []))
         seen = {name.strip().casefold() for name in names}
-        merged[(item.card_id, item.printing_id)] = (
+        merged[key] = (
             quantity + item.quantity,
             names + [name for name in item.categories if name.strip().casefold() not in seen],
         )
@@ -490,32 +556,18 @@ def import_list(deck_id: int, data: DeckImport, session: Session = Depends(get_s
         if definition.name.strip().casefold() in used:
             category(definition.name)
 
-    for (card_id, printing_id), (quantity, names) in merged.items():
-        entry = find_entry(session, deck_id, card_id, printing_id) or DeckEntry(
-            deck_id=deck_id, card_id=card_id, printing_id=printing_id, quantity=0
-        )
+    for (card_id, printing_id, _), (quantity, names) in merged.items():
+        # The first category of a line is its main one.
+        category_ids = [category(name).id for name in names]
+        entry = find_entry(
+            session, deck_id, card_id, printing_id, category_ids[0] if category_ids else None
+        ) or DeckEntry(deck_id=deck_id, card_id=card_id, printing_id=printing_id, quantity=0)
         entry.quantity += quantity
         if entry.quantity > 999:
             raise HTTPException(status_code=422, detail="At most 999 of a card.")
         session.add(entry)
         session.flush()
-        links = session.exec(
-            select(DeckEntryCategory).where(DeckEntryCategory.entry_id == entry.id)
-        ).all()
-        present = {link.category_id for link in links}
-        has_primary = any(link.is_primary for link in links)
-        # The first category of a line is primary, unless the entry has one.
-        for name in names:
-            linked = category(name)
-            if linked.id not in present:
-                session.add(
-                    DeckEntryCategory(
-                        entry_id=entry.id, category_id=linked.id, is_primary=not has_primary
-                    )
-                )
-                present.add(linked.id)
-                has_primary = True
-        session.flush()
+        link_categories(session, entry, category_ids)
 
     imported = sum(item.quantity for item in data.entries)
     if data.replace and listed_before:

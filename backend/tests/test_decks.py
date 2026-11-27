@@ -96,10 +96,13 @@ class EntryTests(DeckTestCase):
         self.assertEqual(self.deck_view()["entries"], [])
 
     def test_a_printing_already_listed_merges_the_entries(self):
-        # One entry per card and printing, as when adding.
+        # One entry per card, printing and main category, as when adding.
         removal, instants = self.category("Removal"), self.category("Instants")
-        self.add_entry(scryfall_id="bolt-lea", quantity=2, categories=[{"category_id": removal}])
-        loose = self.add_entry(card_id=self.bolt, categories=[{"category_id": instants}])
+        sideboard = self.category("Sideboard", counts_in_deck=False)
+        self.add_entry(scryfall_id="bolt-lea", quantity=2,
+                       categories=[{"category_id": removal}, {"category_id": instants}])
+        self.add_entry(scryfall_id="bolt-lea", quantity=1, categories=[{"category_id": sideboard}])
+        loose = self.add_entry(card_id=self.bolt, categories=[{"category_id": removal}])
         url = f"/decks/{self.deck}/entries/{loose['id']}"
 
         response = self.client.put(url, json={"printing_id": 1})
@@ -108,15 +111,30 @@ class EntryTests(DeckTestCase):
         merged = response.json()
         self.assertEqual(
             (merged["id"], merged["set_code"], merged["quantity"], merged["categories"]),
-            (loose["id"], "lea", 3, [{"category_id": instants, "is_primary": True},
-                                     {"category_id": removal, "is_primary": False}]),
+            (loose["id"], "lea", 3, [{"category_id": removal, "is_primary": True},
+                                     {"category_id": instants, "is_primary": False}]),
         )
-        self.assertEqual([entry["id"] for entry in self.deck_view()["entries"]], [loose["id"]])
+        # The sideboard's entry of the printing stays apart.
+        self.assertEqual(
+            sorted((entry["id"] == loose["id"], entry["quantity"])
+                   for entry in self.deck_view()["entries"]),
+            [(False, 1), (True, 3)],
+        )
 
-        self.add_entry(scryfall_id="bolt-m10", quantity=997)
+        self.add_entry(scryfall_id="bolt-m10", quantity=997, categories=[{"category_id": removal}])
         too_many = self.client.put(url, json={"printing_id": 2})
         self.assertEqual(too_many.status_code, 422, too_many.text)
-        self.assertEqual(len(self.deck_view()["entries"]), 2)
+        self.assertEqual(len(self.deck_view()["entries"]), 3)
+
+    def test_adding_a_card_keeps_deck_and_sideboard_apart(self):
+        sideboard = self.category("Sideboard", counts_in_deck=False)
+        main = self.add_entry(printing_id=1, quantity=3)
+
+        side = self.add_entry(printing_id=1, categories=[{"category_id": sideboard}])
+        again = self.add_entry(printing_id=1)
+
+        self.assertNotEqual(side["id"], main["id"])
+        self.assertEqual((again["id"], again["quantity"]), (main["id"], 4))
 
     def test_only_decks_have_lists(self):
         self.assertEqual(self.client.get(f"/decks/{self.box}").status_code, 404)
