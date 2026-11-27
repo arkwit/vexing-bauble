@@ -288,6 +288,7 @@ class LocationMigrationTests(MigrationTestCase):
     """Version 3: binders become storage locations of type "binder"."""
 
     fill_version_1 = ActivityLogMigrationTests.fill_version_1
+    LOCATION = "id, name, color, cover_printing_id, kind, storage_type"
 
     def test_binders_become_locations_and_old_history_still_undoes(self):
         self.fill_version_1()
@@ -314,7 +315,7 @@ class LocationMigrationTests(MigrationTestCase):
         with connect(self.database_path) as connection:
             self.assertFalse(migrations._table_exists(connection, "binder"))
             self.assertEqual(
-                connection.execute("SELECT * FROM location").fetchall(),
+                connection.execute(f"SELECT {self.LOCATION} FROM location").fetchall(),
                 [(1, "Sauron Deck", "#123456", 1, "storage", "binder")],
             )
             self.assertEqual(
@@ -352,7 +353,7 @@ class LocationMigrationTests(MigrationTestCase):
             engine.dispose()
         with connect(self.database_path) as connection:
             self.assertEqual(
-                connection.execute("SELECT * FROM location WHERE id = 2").fetchall(),
+                connection.execute(f"SELECT {self.LOCATION} FROM location WHERE id = 2").fetchall(),
                 [(2, "Box", "#5b9465", None, "storage", "binder")],
             )
             self.assertEqual(

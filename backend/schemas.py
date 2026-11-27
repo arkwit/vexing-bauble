@@ -10,11 +10,19 @@ from sqlmodel import SQLModel, Field
 StorageType = Literal["binder", "box", "deck_box", "other"]
 
 
+LocationKind = Literal["storage", "deck"]
+
+
 class LocationCreate(SQLModel):
     name: str = Field(min_length=1, max_length=80)
     color: str = Field(default="#5b9465", min_length=7, max_length=7)
     cover_printing_id: int | None = None
+    kind: LocationKind = "storage"
+    # Storage locations only; decks have none.
     storage_type: StorageType = "binder"
+    # Decks only, e.g. "commander".
+    format: str | None = Field(default=None, max_length=40)
+    notes: str | None = Field(default=None, max_length=2000)
 
     @field_validator("color")
     @classmethod
@@ -25,7 +33,8 @@ class LocationCreate(SQLModel):
 
 
 class LocationUpdate(LocationCreate):
-    pass
+    # None keeps the kind; changing it is not supported (yet).
+    kind: LocationKind | None = None
 
 
 class LocationRead(SQLModel):
@@ -34,6 +43,8 @@ class LocationRead(SQLModel):
     color: str
     kind: str
     storage_type: str | None = None
+    format: str | None = None
+    notes: str | None = None
     cover_printing_id: int | None = None
     cover_image_uri: str | None = None
     cover_card_name: str | None = None
@@ -130,6 +141,8 @@ class OwnedCopyRead(SQLModel):
     purchase_price: Decimal | None = None
     purchase_date: date | None = None
     notes: str | None = None
+    # While in a deck: the storage location it goes back to.
+    home_location_id: int | None = None
 
 
 class OwnedCopyUpdate(SQLModel):

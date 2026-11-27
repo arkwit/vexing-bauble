@@ -63,10 +63,13 @@ class Location(SQLModel, table=True):
     cover_printing_id: int | None = Field(
         default=None, foreign_key="printing.id"
     )
-    # "storage" for now; decks and lent cards follow (AP 2.2, 2.4).
+    # "storage" or "deck"; lent cards follow (AP 2.4). See locations.py.
     kind: str = "storage"
     # For storage: binder, box, deck_box or other (schemas.StorageType).
     storage_type: str | None = None
+    # For decks: the format, e.g. "commander".
+    format: str | None = None
+    notes: str | None = None
 
 
 class OwnedCopy(SQLModel, table=True):
@@ -85,6 +88,11 @@ class OwnedCopy(SQLModel, table=True):
     purchase_date: date | None = None
     notes: str | None = None
 
+    # While in a deck: the storage location it came from (locations.py).
+    home_location_id: int | None = Field(
+        default=None, foreign_key="location.id", index=True
+    )
+
 
 class ActivityLog(SQLModel, table=True):
     """One change to copies or locations, with what undoing it needs (activity.py)."""
@@ -97,3 +105,43 @@ class ActivityLog(SQLModel, table=True):
     summary: str
     payload: dict[str, Any] = Field(sa_type=JSON)
     undone_at: datetime | None = None
+
+
+class DeckEntry(SQLModel, table=True):
+    """A card the deck list asks for, owned or not (AP 2.2)."""
+
+    __tablename__ = "deck_entry"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: int | None = Field(default=None, primary_key=True)
+    deck_id: int = Field(foreign_key="location.id", index=True)
+    card_id: int = Field(foreign_key="card.id")
+    # The preferred printing: its image, and the first choice when building.
+    printing_id: int | None = Field(default=None, foreign_key="printing.id")
+    quantity: int
+
+
+class DeckCategory(SQLModel, table=True):
+    """A category like Archidekt's; Sideboard and Maybeboard count in neither."""
+
+    __tablename__ = "deck_category"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: int | None = Field(default=None, primary_key=True)
+    deck_id: int = Field(foreign_key="location.id", index=True)
+    name: str = Field(max_length=80)
+    position: int
+    counts_in_deck: bool = True
+    counts_in_price: bool = True
+
+
+class DeckEntryCategory(SQLModel, table=True):
+    """An entry's categories; at most one of them is its primary one."""
+
+    __tablename__ = "deck_entry_category"
+
+    entry_id: int = Field(foreign_key="deck_entry.id", primary_key=True)
+    category_id: int = Field(
+        foreign_key="deck_category.id", primary_key=True, index=True
+    )
+    is_primary: bool = False

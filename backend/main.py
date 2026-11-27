@@ -14,9 +14,18 @@ from sqlmodel import Session, select
 import httpx
 
 import activity
+import locations
 from backup import create_backup_archive
 from database import create_db_and_tables, get_session
-from models import Location, Card, Printing, OwnedCopy
+from models import (
+    Card,
+    DeckCategory,
+    DeckEntry,
+    DeckEntryCategory,
+    Location,
+    OwnedCopy,
+    Printing,
+)
 from schemas import (
     LocationCreate,
     LocationRead,
@@ -133,6 +142,8 @@ def serialize_location(session: Session, location: Location) -> LocationRead:
         color=location.color,
         kind=location.kind,
         storage_type=location.storage_type,
+        format=location.format,
+        notes=location.notes,
         cover_printing_id=location.cover_printing_id,
         cover_image_uri=get_art_crop_uri(cover_printing)
         if cover_printing is not None
@@ -185,11 +196,15 @@ def create_location(
     location_data: LocationCreate, session: Session = Depends(get_session)
 ):
     validate_cover_printing_id(session, location_data.cover_printing_id)
+    is_deck = location_data.kind == locations.DECK
     location = Location(
         name=normalize_location_name(session, location_data.name),
         color=location_data.color,
         cover_printing_id=location_data.cover_printing_id,
-        storage_type=location_data.storage_type,
+        kind=location_data.kind,
+        storage_type=None if is_deck else location_data.storage_type,
+        format=location_data.format if is_deck else None,
+        notes=location_data.notes,
     )
     commit_location(session, location)
     return serialize_location(session, location)
@@ -205,13 +220,26 @@ def update_location(
     if location is None:
         raise HTTPException(status_code=404, detail="Location not found.")
 
+    if location_data.kind not in (None, location.kind):
+        raise HTTPException(
+            status_code=422, detail="A location cannot change its kind."
+        )
     validate_cover_printing_id(session, location_data.cover_printing_id)
+    is_deck = location.kind == locations.DECK
     location.name = normalize_location_name(
         session, location_data.name, exclude_location_id=location_id
     )
     location.color = location_data.color
     location.cover_printing_id = location_data.cover_printing_id
-    location.storage_type = location_data.storage_type
+    # Fields the request leaves out stay as they are: the location dialog
+    # knows nothing of a deck's format or notes.
+    sent = location_data.model_fields_set
+    if not is_deck and "storage_type" in sent:
+        location.storage_type = location_data.storage_type
+    if is_deck and "format" in sent:
+        location.format = location_data.format
+    if "notes" in sent:
+        location.notes = location_data.notes
     commit_location(session, location)
     return serialize_location(session, location)
 
@@ -222,24 +250,70 @@ def delete_location(location_id: int, session: Session = Depends(get_session)):
     if location is None:
         raise HTTPException(status_code=404, detail="Location not found.")
 
-    copies = session.exec(
+    def count(number: int) -> str:
+        return "1 copy" if number == 1 else f"{number:,} copies"
+
+    # Copies in it: out of a deck they go home, out of storage nowhere.
+    inside = session.exec(
         select(OwnedCopy).where(OwnedCopy.location_id == location_id)
     ).all()
     changes = []
-    for copy in copies:
-        changes.append((copy, activity.apply_changes(copy, {"location_id": None})))
+    went_home = 0
+    for copy in inside:
+        target = copy.home_location_id if location.kind == locations.DECK else None
+        went_home += target is not None
+        values = locations.placement(session, copy, target)
+        changes.append((copy, activity.apply_changes(copy, values)))
+        session.add(copy)
+    # Copies in decks that call it home now have none.
+    for copy in session.exec(
+        select(OwnedCopy).where(OwnedCopy.home_location_id == location_id)
+    ).all():
+        changes.append((copy, activity.apply_changes(copy, {"home_location_id": None})))
         session.add(copy)
 
-    summary = f"Deleted the location {location.name}"
-    if copies:
-        unassigned = "1 copy" if len(copies) == 1 else f"{len(copies):,} copies"
-        summary += f" ({unassigned} now unassigned)"
+    # A deck's list goes with it (and comes back on undo).
+    deck = {
+        "categories": session.exec(
+            select(DeckCategory).where(DeckCategory.deck_id == location_id)
+        ).all(),
+        "entries": session.exec(
+            select(DeckEntry).where(DeckEntry.deck_id == location_id)
+        ).all(),
+    }
+    entry_ids = [entry.id for entry in deck["entries"]]
+    deck["links"] = session.exec(
+        select(DeckEntryCategory).where(DeckEntryCategory.entry_id.in_(entry_ids))
+    ).all()
+
+    if location.kind == locations.DECK:
+        summary = f"Deleted the deck {location.name}"
+        details = []
+        if went_home:
+            details.append(f"{count(went_home)} back in storage")
+        if len(inside) > went_home:
+            details.append(f"{count(len(inside) - went_home)} now unassigned")
+    else:
+        summary = f"Deleted the location {location.name}"
+        details = [f"{count(len(inside))} now unassigned"] if inside else []
+    if details:
+        summary += f" ({', '.join(details)})"
     activity.record(
-        session, "location_delete", summary, updated=changes, location=location
+        session,
+        "location_delete",
+        summary,
+        updated=changes,
+        location=location,
+        deck=deck,
     )
+    session.flush()
+    for rows in (deck["links"], deck["entries"], deck["categories"]):
+        for row in rows:
+            session.delete(row)
+    session.flush()
     session.delete(location)
     session.commit()
-    return {"message": "Location deleted; its copies are now unassigned."}
+    return {"message": summary}
 
 
 @app.get("/cards", response_model=list[CardRead])
@@ -415,7 +489,8 @@ def update_copies(
 
     changes = []
     for copy in copies:
-        before = activity.apply_changes(copy, update_data)
+        values = locations.with_placement(session, copy, update_data)
+        before = activity.apply_changes(copy, values)
         session.add(copy)
         if before:
             changes.append((copy, before))
@@ -429,7 +504,10 @@ def update_copies(
             )
             verb, suffix = ("Moved", f" to {location.name}") if location else ("Unassigned", "")
         else:
-            fields = sorted({field for _, before in changes for field in before})
+            fields = sorted(
+                {field for _, before in changes for field in before}
+                - {"home_location_id"}
+            )
             verb, suffix = f"Changed {activity.describe_fields(fields)} of", ""
         summary = activity.summarize(
             session, [copy.printing_id for copy, _ in changes], verb, suffix
@@ -516,10 +594,12 @@ def update_copy(
     if "location_id" in update_data:
         validate_location_id(session, update_data["location_id"])
 
-    before = activity.apply_changes(existing_copy, update_data)
+    values = locations.with_placement(session, existing_copy, update_data)
+    before = activity.apply_changes(existing_copy, values)
     session.add(existing_copy)
     if before:
-        verb = f"Changed {activity.describe_fields(before)} of"
+        fields = [field for field in before if field != "home_location_id"]
+        verb = f"Changed {activity.describe_fields(fields)} of"
         activity.record(
             session,
             "edit",

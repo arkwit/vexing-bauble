@@ -3,10 +3,12 @@
 Each change is recorded in the same transaction as the change itself, with
 what undoing it needs:
 
-  created  ids of the copies it created          undo deletes them
-  deleted  full rows of the copies it deleted    undo inserts them again
-  updated  id, before and after of changed copies undo restores "before"
-  location   full row of the location it deleted      undo recreates it
+  created   ids of the copies it created           undo deletes them
+  deleted   full rows of the copies it deleted     undo inserts them again
+  updated   id, before and after of changed copies undo restores "before"
+  location  full row of the location it deleted    undo recreates it
+  deck      a deleted deck's list: entries,        undo recreates them
+            categories and their links
 
 Undo goes back one step at a time: an action can be undone only while no
 later action that is still in effect touched the same copies or locations.
@@ -21,7 +23,16 @@ from typing import Any
 from fastapi import HTTPException
 from sqlmodel import Session, col, select
 
-from models import ActivityLog, Location, Card, OwnedCopy, Printing
+from models import (
+    ActivityLog,
+    Card,
+    DeckCategory,
+    DeckEntry,
+    DeckEntryCategory,
+    Location,
+    OwnedCopy,
+    Printing,
+)
 
 COPY_FIELDS = (
     "printing_id",
@@ -32,10 +43,23 @@ COPY_FIELDS = (
     "purchase_price",
     "purchase_date",
     "notes",
+    "home_location_id",
+)
+
+LOCATION_FIELDS = (
+    "id",
+    "name",
+    "color",
+    "cover_printing_id",
+    "kind",
+    "storage_type",
+    "format",
+    "notes",
 )
 
 FIELD_LABELS = {
     "location_id": "location",
+    "home_location_id": "home location",
     "condition": "condition",
     "finish": "finish",
     "language": "language",
@@ -136,12 +160,14 @@ def record(
     deleted: Iterable[OwnedCopy] = (),
     updated: Iterable[tuple[OwnedCopy, dict[str, Any]]] = (),
     location: Location | None = None,
+    deck: dict[str, list[Any]] | None = None,
 ) -> ActivityLog:
     """Adds a log entry to the session; it commits with the change itself.
 
     Call after the change was applied and flushed (created copies need ids),
     but before the deleted copies are deleted. `updated` pairs each copy with
-    the previous values of its changed fields (see apply_changes)."""
+    the previous values of its changed fields (see apply_changes). `deck`
+    holds a deleted deck's "entries", "categories" and "links" rows."""
     payload: dict[str, Any] = {}
     created_ids = [copy.id for copy in created]
     if created_ids:
@@ -164,12 +190,11 @@ def record(
         payload["updated"] = changes
     if location is not None:
         payload["location"] = {
-            "id": location.id,
-            "name": location.name,
-            "color": location.color,
-            "cover_printing_id": location.cover_printing_id,
-            "kind": location.kind,
-            "storage_type": location.storage_type,
+            field: getattr(location, field) for field in LOCATION_FIELDS
+        }
+    if deck and any(deck.values()):
+        payload["deck"] = {
+            name: [row.model_dump() for row in rows] for name, rows in deck.items()
         }
 
     entry = ActivityLog(
@@ -192,11 +217,13 @@ def _copies(payload: dict[str, Any]) -> set[int]:
 
 
 def _locations_used(payload: dict[str, Any]) -> set[int]:
-    """Locations the entry's copies were or are in; undoing needs them to exist."""
-    used = {row["location_id"] for row in payload.get("deleted", [])}
+    """Locations the entry's copies were or are in, or call home; undoing
+    needs them to exist."""
+    fields = ("location_id", "home_location_id")
+    used = {row.get(field) for row in payload.get("deleted", []) for field in fields}
     for change in payload.get("updated", []):
-        used.add(change["before"].get("location_id"))
-        used.add(change["after"].get("location_id"))
+        for values in (change["before"], change["after"]):
+            used.update(values.get(field) for field in fields)
     used.discard(None)
     return used
 
@@ -231,7 +258,11 @@ def undo_effect(payload: dict[str, Any]) -> str:
 
     parts = []
     if "location" in payload:
-        parts.append(f"recreates the location {payload['location']['name']}")
+        kind = "deck" if payload["location"].get("kind") == "deck" else "location"
+        parts.append(f"recreates the {kind} {payload['location']['name']}")
+        entries = len(payload.get("deck", {}).get("entries", []))
+        if entries:
+            parts[-1] += " with its list"
     if payload.get("deleted"):
         parts.append(f"restores {copies(len(payload['deleted']))}")
     if payload.get("updated"):
@@ -306,15 +337,25 @@ def undo(session: Session, activity_id: int) -> ActivityLog:
             raise inconsistent(f"location {row['id']} exists.")
         session.add(Location(**row))
         session.flush()
+        deck = payload.get("deck", {})
+        for model, name in (
+            (DeckCategory, "categories"),
+            (DeckEntry, "entries"),
+            (DeckEntryCategory, "links"),
+        ):
+            session.add_all(model(**values) for values in deck.get(name, []))
+        session.flush()
 
     for row in payload.get("deleted", []):
         if session.get(OwnedCopy, row["id"]) is not None:
             raise inconsistent(f"copy {row['id']} exists.")
         if session.get(Printing, row["printing_id"]) is None:
             raise inconsistent("a printing of these copies is gone.")
-        values = {field: from_json(field, row[field]) for field in COPY_FIELDS}
-        if values["location_id"] is not None and session.get(Location, values["location_id"]) is None:
-            values["location_id"] = None
+        # Rows logged before a field existed lack it.
+        values = {field: from_json(field, row.get(field)) for field in COPY_FIELDS}
+        for field in ("location_id", "home_location_id"):
+            if values[field] is not None and session.get(Location, values[field]) is None:
+                values[field] = None
         session.add(OwnedCopy(id=row["id"], **values))
 
     for change in payload.get("updated", []):

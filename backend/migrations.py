@@ -373,6 +373,74 @@ def _locations(connection: sqlite3.Connection) -> None:
         )
 
 
+# --- Version 4: decks ---------------------------------------------------------
+#
+# AP 2.2: decks are locations of kind "deck" with a format and notes. A copy in
+# a deck remembers the storage location it came from (home_location_id). Deck
+# lists name cards, owned or not, in deck_entry, sorted into Archidekt-style
+# categories. New tables use AUTOINCREMENT like the others, so undo can restore
+# deleted rows under their id.
+
+
+def _decks(connection: sqlite3.Connection) -> None:
+    connection.execute("ALTER TABLE location ADD COLUMN format VARCHAR")
+    connection.execute("ALTER TABLE location ADD COLUMN notes VARCHAR")
+    connection.execute(
+        "ALTER TABLE ownedcopy ADD COLUMN home_location_id INTEGER "
+        "REFERENCES location (id)"
+    )
+    connection.execute(
+        "CREATE INDEX ix_ownedcopy_home_location_id ON ownedcopy (home_location_id)"
+    )
+    connection.execute(
+        """
+        CREATE TABLE deck_entry (
+            id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            deck_id INTEGER NOT NULL,
+            card_id INTEGER NOT NULL,
+            printing_id INTEGER,
+            quantity INTEGER NOT NULL,
+            FOREIGN KEY(deck_id) REFERENCES location (id),
+            FOREIGN KEY(card_id) REFERENCES card (id),
+            FOREIGN KEY(printing_id) REFERENCES printing (id)
+        )
+        """
+    )
+    connection.execute("CREATE INDEX ix_deck_entry_deck_id ON deck_entry (deck_id)")
+    connection.execute(
+        """
+        CREATE TABLE deck_category (
+            id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            deck_id INTEGER NOT NULL,
+            name VARCHAR(80) NOT NULL,
+            position INTEGER NOT NULL,
+            counts_in_deck BOOLEAN NOT NULL,
+            counts_in_price BOOLEAN NOT NULL,
+            FOREIGN KEY(deck_id) REFERENCES location (id)
+        )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX ix_deck_category_deck_id ON deck_category (deck_id)"
+    )
+    connection.execute(
+        """
+        CREATE TABLE deck_entry_category (
+            entry_id INTEGER NOT NULL,
+            category_id INTEGER NOT NULL,
+            is_primary BOOLEAN NOT NULL,
+            PRIMARY KEY (entry_id, category_id),
+            FOREIGN KEY(entry_id) REFERENCES deck_entry (id),
+            FOREIGN KEY(category_id) REFERENCES deck_category (id)
+        )
+        """
+    )
+    connection.execute(
+        "CREATE INDEX ix_deck_entry_category_category_id "
+        "ON deck_entry_category (category_id)"
+    )
+
+
 # --- Registry ---------------------------------------------------------------
 
 Migration = Callable[[sqlite3.Connection], None]
@@ -382,6 +450,7 @@ MIGRATIONS: list[Migration] = [
     _baseline,
     _activity_log,
     _locations,
+    _decks,
 ]
 
 

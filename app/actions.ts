@@ -9,9 +9,13 @@ export interface Location {
   id: number;
   name: string;
   color: string;
-  /** "storage" for now; decks and lent cards follow. */
+  /** "storage" or "deck"; lent cards follow. */
   kind: string;
+  /** Storage locations only. */
   storage_type: StorageType | null;
+  /** Decks only, e.g. "commander". */
+  format: string | null;
+  notes: string | null;
   cover_printing_id: number | null;
   cover_image_uri: string | null;
   cover_card_name: string | null;

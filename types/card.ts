@@ -9,6 +9,8 @@ export interface OwnedCopy {
   purchase_price: number | string | null;
   purchase_date: string | null;
   notes: string | null;
+  /** While in a deck: the storage location it goes back to. */
+  home_location_id?: number | null;
 }
 
 export interface Printing {
