@@ -4642,3 +4642,151 @@ a:focus-visible {
     grid-column: 1 / -1;
   }
 }
+
+/* Deck pages (deck-list-view.tsx), turning a location into a deck */
+.deck-list-section {
+  margin-bottom: 28px;
+}
+
+.deck-list-section h2 {
+  margin: 0;
+}
+
+.deck-list-totals {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  color: #aab8ae;
+  font-size: 12px;
+}
+
+.deck-list-totals strong {
+  margin-right: 3px;
+  color: var(--ink);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 19px;
+  font-weight: 400;
+}
+
+.deck-list-totals .deck-missing strong {
+  color: #e2b86f;
+}
+
+.deck-list-empty {
+  padding: 18px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.deck-list-groups {
+  columns: 3 260px;
+  column-gap: 18px;
+}
+
+.deck-list-group {
+  margin-bottom: 18px;
+}
+
+/* Long groups flow on into the next column; a heading stays with its rows. */
+.deck-list-group h3 {
+  break-after: avoid;
+}
+
+.deck-list-group li {
+  break-inside: avoid;
+}
+
+.deck-list-group.not-counted {
+  opacity: 0.7;
+}
+
+.deck-list-group h3 {
+  margin: 0 0 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.deck-list-group h3 span {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.deck-list-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deck-list-group li {
+  padding: 4px 0;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.deck-row-quantity {
+  color: var(--muted);
+  text-align: right;
+}
+
+.deck-row-name {
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.deck-row-name small {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.deck-row-status {
+  padding: 1px 7px;
+  border: 1px solid #5c4a2c;
+  border-radius: 999px;
+  color: #e2b86f;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.deck-row-status.complete {
+  border-color: #354c3a;
+  color: #9bd2a5;
+}
+
+.location-dashboard-decks {
+  margin-top: 26px;
+}
+
+.convert-deck {
+  margin-top: 18px;
+  padding-top: 16px;
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.convert-deck > .secondary-button {
+  justify-self: start;
+}
+
+.convert-deck-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 560px) {
+  .convert-deck-fields {
+    grid-template-columns: 1fr;
+  }
+}

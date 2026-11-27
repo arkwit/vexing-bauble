@@ -60,6 +60,9 @@ import LocationIcon, {
   storageTypeLabel,
   type StorageType,
 } from "./components/location-icon";
+import LocationOptions from "./components/location-options";
+import ConvertToDeck from "./convert-to-deck";
+import DeckListView from "./deck-list-view";
 import ExportDialog from "./export-dialog";
 import HistoryView from "./history-view";
 import ManaBoxImportDialog from "./manabox-import-dialog";
@@ -90,7 +93,9 @@ type SortDirection = "asc" | "desc";
 type LocationDraft = {
   name: string;
   color: string;
+  kind: "storage" | "deck";
   storage_type: StorageType;
+  format: string;
   cover_printing_id: number | null;
   cover_image_uri: string | null;
   cover_card_name: string | null;
@@ -138,7 +143,9 @@ const defaultLocationColor = "#5b9465";
 const emptyLocationDraft: LocationDraft = {
   name: "",
   color: defaultLocationColor,
+  kind: "storage",
   storage_type: "binder",
+  format: "",
   cover_printing_id: null,
   cover_image_uri: null,
   cover_card_name: null,
@@ -731,11 +738,7 @@ function CopyFields({
             onChange={(event) => update("location_id", event.target.value)}
           >
             <option value="">Unassigned</option>
-            {locations.map((location) => (
-              <option key={location.id} value={location.id}>
-                {location.name}
-              </option>
-            ))}
+            <LocationOptions locations={locations} />
           </select>
         </label>
         <label className="field">
@@ -1788,7 +1791,12 @@ export default function CollectionManager({
       const location = await createLocation({
         name,
         color: newLocationDraft.color,
+        kind: newLocationDraft.kind,
         storage_type: newLocationDraft.storage_type,
+        format:
+          newLocationDraft.kind === "deck"
+            ? newLocationDraft.format.trim() || null
+            : null,
         cover_printing_id: newLocationDraft.cover_printing_id,
       });
       setLocations((current) =>
@@ -1825,6 +1833,9 @@ export default function CollectionManager({
         color: editingLocationDraft.color,
         storage_type: editingLocationDraft.storage_type,
         cover_printing_id: editingLocationDraft.cover_printing_id,
+        ...(editingLocationDraft.kind === "deck"
+          ? { format: editingLocationDraft.format.trim() || null }
+          : {}),
       });
       setLocations((current) =>
         current
@@ -1841,22 +1852,45 @@ export default function CollectionManager({
     }
   }
 
-  async function handleDeleteLocation(location: Location) {
-    const copyCount = collection.reduce(
+  function countCopiesIn(locationId: number) {
+    return collection.reduce(
       (total, card) =>
         total +
         card.printings.reduce(
           (printingTotal, printing) =>
             printingTotal +
-            printing.copies.filter((copy) => copy.location_id === location.id)
+            printing.copies.filter((copy) => copy.location_id === locationId)
               .length,
           0
         ),
       0
     );
+  }
+
+  async function handleConvertedToDeck(deck: Location) {
+    setLocations((current) =>
+      current.map((item) => (item.id === deck.id ? deck : item))
+    );
+    setEditingLocationId(null);
+    setEditingLocationDraft(emptyLocationDraft);
+    setLocationManagerOpen(false);
+    setNotice(`${deck.name} is now a deck; its page shows the deck list.`);
+    try {
+      await refreshCollection();
+    } catch (error) {
+      setPageError(getErrorMessage(error));
+    }
+  }
+
+  async function handleDeleteLocation(location: Location) {
+    const copyCount = countCopiesIn(location.id);
+    const copies = `${copyCount} ${copyCount === 1 ? "copy" : "copies"}`;
+    const isDeck = location.kind === "deck";
     if (
       !window.confirm(
-        `Delete "${location.name}"? ${copyCount} ${copyCount === 1 ? "copy will" : "copies will"} become unassigned.`
+        isDeck
+          ? `Delete the deck "${location.name}" and its deck list? Its ${copies} go back to the location they came from, or become unassigned. You can undo this in History.`
+          : `Delete "${location.name}"? Its ${copies} will become unassigned. You can undo this in History.`
       )
     ) {
       return;
@@ -1881,7 +1915,11 @@ export default function CollectionManager({
           `Location deleted, but the collection could not be refreshed: ${getErrorMessage(error)}`
         );
       }
-      setNotice(`Deleted ${location.name}; its copies are now unassigned.`);
+      setNotice(
+        isDeck
+          ? `Deleted the deck ${location.name}; its copies went back.`
+          : `Deleted ${location.name}; its copies are now unassigned.`
+      );
     } catch (error) {
       setLocationError(getErrorMessage(error));
     } finally {
@@ -2067,6 +2105,69 @@ export default function CollectionManager({
     }
   }
 
+  function renderLocationCard(location: Location) {
+    const segment = portfolioSegmentsByKey.get(
+      `location:${location.id}`
+    );
+    if (!segment) {
+      return null;
+    }
+
+    return (
+      <Link
+        className={`location-dashboard-card${selectedLocationView === segment.key ? " selected" : ""}`}
+        key={location.id}
+        href={`/locations/${location.id}`}
+        aria-current={selectedLocationView === segment.key ? "page" : undefined}
+      >
+        <span className="location-dashboard-art" aria-hidden="true">
+          {location.cover_image_uri && (
+            <Image
+              src={location.cover_image_uri}
+              alt=""
+              width={880}
+              height={180}
+              unoptimized
+            />
+          )}
+        </span>
+        <span
+          className="location-dashboard-accent"
+          style={{ backgroundColor: location.color }}
+          aria-hidden="true"
+        />
+        <span className="location-dashboard-copy">
+          <strong>{location.name}</strong>
+          <small>
+            {segment.copies.toLocaleString()}{" "}
+            {segment.copies === 1 ? "card" : "cards"}
+          </small>
+        </span>
+        <span className="location-dashboard-value">
+          <strong>
+            {formatEuroAmount(segment.value) ?? "€0.00"}
+          </strong>
+          <small
+            className={`portfolio-change ${getPortfolioChangeClass(segment.absoluteChange)}`}
+          >
+            {formatPortfolioChange(
+              segment.absoluteChange,
+              segment.relativeChange
+            )}
+          </small>
+        </span>
+      </Link>
+    );
+  }
+
+  function renderLocationCards(list: Location[], emptyText: string) {
+    return list.length === 0 ? (
+      <p className="location-dashboard-empty">{emptyText}</p>
+    ) : (
+      <div className="location-dashboard-list">{list.map(renderLocationCard)}</div>
+    );
+  }
+
   function renderLocationLink(location: Location) {
     const isSelected = selectedLocationView === `location:${location.id}`;
     return (
@@ -2191,7 +2292,9 @@ export default function CollectionManager({
               ? "Your collection at a glance."
               : isHistory
                 ? "Every change to your copies and locations, and the way back."
-                : "Every printing, every copy, all in one place."}
+                : activeLocation?.kind === "deck"
+                  ? "The deck list, and the copies that are in the deck."
+                  : "Every printing, every copy, all in one place."}
           </p>
         </div>
         {isCollectionView && <div className="hero-actions">
@@ -2361,72 +2464,36 @@ export default function CollectionManager({
               Create a location
             </button>
           </div>
-        ) : visibleLocations.length === 0 ? (
-          <p className="location-dashboard-empty">
-            No locations match &quot;{locationDashboardQuery.trim()}&quot;.
-          </p>
         ) : (
-          <div className="location-dashboard-list">
-            {visibleLocations.map((location) => {
-              const segment = portfolioSegmentsByKey.get(
-                `location:${location.id}`
-              );
-              if (!segment) {
-                return null;
-              }
-
-              return (
-                <Link
-                  className={`location-dashboard-card${selectedLocationView === segment.key ? " selected" : ""}`}
-                  key={location.id}
-                  href={`/locations/${location.id}`}
-                  aria-current={selectedLocationView === segment.key ? "page" : undefined}
-                >
-                  <span className="location-dashboard-art" aria-hidden="true">
-                    {location.cover_image_uri && (
-                      <Image
-                        src={location.cover_image_uri}
-                        alt=""
-                        width={880}
-                        height={180}
-                        unoptimized
-                      />
-                    )}
-                  </span>
-                  <span
-                    className="location-dashboard-accent"
-                    style={{ backgroundColor: location.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="location-dashboard-copy">
-                    <strong>{location.name}</strong>
-                    <small>
-                      {segment.copies.toLocaleString()}{" "}
-                      {segment.copies === 1 ? "card" : "cards"}
-                    </small>
-                  </span>
-                  <span className="location-dashboard-value">
-                    <strong>
-                      {formatEuroAmount(segment.value) ?? "€0.00"}
-                    </strong>
-                    <small
-                      className={`portfolio-change ${getPortfolioChangeClass(segment.absoluteChange)}`}
-                    >
-                      {formatPortfolioChange(
-                        segment.absoluteChange,
-                        segment.relativeChange
-                      )}
-                    </small>
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
+          <>
+            {renderLocationCards(
+              visibleLocations.filter((location) => location.kind !== "deck"),
+              locationDashboardQuery.trim()
+                ? `No locations match "${locationDashboardQuery.trim()}".`
+                : "No storage locations yet."
+            )}
+            <div className="location-dashboard-heading location-dashboard-decks">
+              <div>
+                <p className="eyebrow">YOUR DECKS</p>
+                <h3>Decks</h3>
+              </div>
+            </div>
+            {renderLocationCards(
+              visibleLocations.filter((location) => location.kind === "deck"),
+              locationDashboardQuery.trim()
+                ? `No decks match "${locationDashboardQuery.trim()}".`
+                : "No decks yet. Create one with Manage locations, or turn a location into a deck."
+            )}
+          </>
         )}
       </section>}
 
       {isHistory && (
         <HistoryView onChanged={refreshCollectionAndLocations} />
+      )}
+
+      {isCollectionView && activeLocation?.kind === "deck" && (
+        <DeckListView deckId={activeLocation.id} collection={collection} />
       )}
 
       {isCollectionView && <section className="collection-section">
@@ -3494,19 +3561,34 @@ export default function CollectionManager({
                     <span>Type</span>
                     <select
                       aria-label="New location type"
-                      value={newLocationDraft.storage_type}
-                      onChange={(event) =>
-                        setNewLocationDraft((current) => ({
-                          ...current,
-                          storage_type: event.target.value as StorageType,
-                        }))
+                      value={
+                        newLocationDraft.kind === "deck"
+                          ? "deck"
+                          : newLocationDraft.storage_type
                       }
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setNewLocationDraft((current) =>
+                          value === "deck"
+                            ? { ...current, kind: "deck" }
+                            : {
+                                ...current,
+                                kind: "storage",
+                                storage_type: value as StorageType,
+                              }
+                        );
+                      }}
                     >
-                      {STORAGE_TYPES.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
+                      <optgroup label="Storage">
+                        {STORAGE_TYPES.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Deck">
+                        <option value="deck">Deck</option>
+                      </optgroup>
                     </select>
                   </label>
                   <label className="field location-color-field">
@@ -3524,6 +3606,23 @@ export default function CollectionManager({
                     />
                   </label>
                 </div>
+                {newLocationDraft.kind === "deck" && (
+                  <label className="field">
+                    <span>Format</span>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      placeholder="e.g. Commander"
+                      value={newLocationDraft.format}
+                      onChange={(event) =>
+                        setNewLocationDraft((current) => ({
+                          ...current,
+                          format: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                )}
                 <div className="location-cover-controls">
                   <LocationCoverPreview location={newLocationDraft} />
                   <div>
@@ -3607,7 +3706,10 @@ export default function CollectionManager({
                             setEditingLocationDraft({
                               name: location.name,
                               color: location.color,
+                              kind:
+                                location.kind === "deck" ? "deck" : "storage",
                               storage_type: location.storage_type ?? "other",
+                              format: location.format ?? "",
                               cover_printing_id: location.cover_printing_id,
                               cover_image_uri: location.cover_image_uri,
                               cover_card_name: location.cover_card_name,
@@ -3684,6 +3786,23 @@ export default function CollectionManager({
                       }
                     />
                   </label>
+                  {editingLocation.kind === "deck" ? (
+                    <label className="field">
+                      <span>Format</span>
+                      <input
+                        type="text"
+                        maxLength={40}
+                        placeholder="e.g. Commander"
+                        value={editingLocationDraft.format}
+                        onChange={(event) =>
+                          setEditingLocationDraft((current) => ({
+                            ...current,
+                            format: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                  ) : (
                   <label className="field">
                     <span>Type</span>
                     <select
@@ -3703,6 +3822,7 @@ export default function CollectionManager({
                       ))}
                     </select>
                   </label>
+                  )}
                   <label className="field location-color-field">
                     <span>Location color</span>
                     <input
@@ -3776,6 +3896,16 @@ export default function CollectionManager({
                   </button>
                 </div>
               </form>
+              {editingLocation.kind !== "deck" && (
+                <ConvertToDeck
+                  key={editingLocation.id}
+                  location={editingLocation}
+                  locations={locations}
+                  copyCount={countCopiesIn(editingLocation.id)}
+                  disabled={locationBusy}
+                  onConverted={handleConvertedToDeck}
+                />
+              )}
             </>
           ) : (
             <p className="inline-error" role="alert">
@@ -4023,11 +4153,10 @@ export default function CollectionManager({
               >
                 <option value="unchanged">Leave unchanged</option>
                 <option value="unassigned">Unassigned</option>
-                {locations.map((location) => (
-                  <option key={location.id} value={`location:${location.id}`}>
-                    {location.name}
-                  </option>
-                ))}
+                <LocationOptions
+                  locations={locations}
+                  optionValue={(location) => `location:${location.id}`}
+                />
               </select>
             </label>
             {bulkError && <p className="inline-error">{bulkError}</p>}

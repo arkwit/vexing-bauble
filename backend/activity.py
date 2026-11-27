@@ -9,6 +9,8 @@ what undoing it needs:
   location  full row of the location it deleted    undo recreates it
   deck      a deleted deck's list: entries,        undo recreates them
             categories and their links
+  converted a storage location turned into a deck:  undo turns it back and
+            its id, name and previous kind fields   drops its deck list
 
 Undo goes back one step at a time: an action can be undone only while no
 later action that is still in effect touched the same copies or locations.
@@ -161,6 +163,7 @@ def record(
     updated: Iterable[tuple[OwnedCopy, dict[str, Any]]] = (),
     location: Location | None = None,
     deck: dict[str, list[Any]] | None = None,
+    converted: Location | None = None,
 ) -> ActivityLog:
     """Adds a log entry to the session; it commits with the change itself.
 
@@ -191,6 +194,12 @@ def record(
     if location is not None:
         payload["location"] = {
             field: getattr(location, field) for field in LOCATION_FIELDS
+        }
+    if converted is not None:
+        payload["converted"] = {
+            "id": converted.id,
+            "name": converted.name,
+            "before": {"kind": "storage", "storage_type": converted.storage_type},
         }
     if deck and any(deck.values()):
         payload["deck"] = {
@@ -229,7 +238,14 @@ def _locations_used(payload: dict[str, Any]) -> set[int]:
 
 
 def _locations_removed(payload: dict[str, Any]) -> set[int]:
-    return {payload["location"]["id"]} if "location" in payload else set()
+    """Locations the entry deleted or changed the kind of; whatever used them
+    later has to be undone first."""
+    removed = set()
+    if "location" in payload:
+        removed.add(payload["location"]["id"])
+    if "converted" in payload:
+        removed.add(payload["converted"]["id"])
+    return removed
 
 
 def _conflict(entry: dict[str, Any], other: dict[str, Any]) -> str | None:
@@ -257,6 +273,11 @@ def undo_effect(payload: dict[str, Any]) -> str:
         return "1 copy" if count == 1 else f"{count:,} copies"
 
     parts = []
+    if "converted" in payload:
+        parts.append(
+            f"turns {payload['converted']['name']} back into a storage location "
+            "without a deck list"
+        )
     if "location" in payload:
         kind = "deck" if payload["location"].get("kind") == "deck" else "location"
         parts.append(f"recreates the {kind} {payload['location']['name']}")
@@ -357,6 +378,29 @@ def undo(session: Session, activity_id: int) -> ActivityLog:
             if values[field] is not None and session.get(Location, values[field]) is None:
                 values[field] = None
         session.add(OwnedCopy(id=row["id"], **values))
+
+    if "converted" in payload:
+        converted = payload["converted"]
+        location = session.get(Location, converted["id"])
+        if location is None or location.kind != "deck":
+            raise inconsistent(f"{converted['name']} is no longer a deck.")
+        for field, value in converted["before"].items():
+            setattr(location, field, value)
+        location.format = None
+        session.add(location)
+        # The list goes, including entries added after the conversion.
+        entry_ids = list(
+            session.exec(select(DeckEntry.id).where(DeckEntry.deck_id == location.id)).all()
+        )
+        for model, rows in (
+            (DeckEntryCategory, select(DeckEntryCategory).where(
+                col(DeckEntryCategory.entry_id).in_(entry_ids))),
+            (DeckEntry, select(DeckEntry).where(DeckEntry.deck_id == location.id)),
+            (DeckCategory, select(DeckCategory).where(DeckCategory.deck_id == location.id)),
+        ):
+            for row in session.exec(rows).all():
+                session.delete(row)
+            session.flush()
 
     for change in payload.get("updated", []):
         copy = session.get(OwnedCopy, change["id"])

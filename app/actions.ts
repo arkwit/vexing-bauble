@@ -28,6 +28,10 @@ export interface LocationInput {
   color: string;
   storage_type: StorageType;
   cover_printing_id: number | null;
+  /** Only when creating; a location keeps its kind. */
+  kind?: "storage" | "deck";
+  /** Decks only; left out, it stays as it is. */
+  format?: string | null;
 }
 
 export interface BulkCopyUpdateInput {
@@ -328,4 +332,56 @@ export async function importManaBoxCollection(
       expected_collection: expectedCollection ?? null,
     }),
   });
+}
+
+export async function convertLocationToDeck(
+  locationId: number,
+  input: { format: string | null; home_location_id: number | null }
+): Promise<Location> {
+  return backendFetch(`/locations/${locationId}/convert-to-deck`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export interface DeckCategoryView {
+  id: number;
+  name: string;
+  position: number;
+  counts_in_deck: boolean;
+  counts_in_price: boolean;
+}
+
+export interface DeckEntryView {
+  id: number;
+  card_id: number;
+  oracle_id: string;
+  card_name: string;
+  mana_cost: string | null;
+  type_line: string | null;
+  printing_id: number | null;
+  scryfall_id: string | null;
+  set_code: string | null;
+  collector_number: string | null;
+  image_uri: string | null;
+  quantity: number;
+  /** The primary category first. */
+  categories: { category_id: number; is_primary: boolean }[];
+}
+
+export interface DeckView {
+  id: number;
+  name: string;
+  color: string;
+  format: string | null;
+  notes: string | null;
+  categories: DeckCategoryView[];
+  entries: DeckEntryView[];
+  /** The copies physically in the deck. */
+  copy_ids: number[];
+}
+
+export async function getDeck(deckId: number): Promise<DeckView> {
+  return backendFetch<DeckView>(`/decks/${deckId}`);
 }

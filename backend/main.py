@@ -43,6 +43,7 @@ from schemas import (
     ActivityRead,
     CardCollectionRead,
     CollectionFingerprint,
+    DeckConversion,
     ManaBoxImportRequest,
 )
 from services.scryfall import (
@@ -243,6 +244,71 @@ def update_location(
     if "notes" in sent:
         location.notes = location_data.notes
     commit_location(session, location)
+    return serialize_location(session, location)
+
+
+@app.post("/locations/{location_id}/convert-to-deck", response_model=LocationRead)
+def convert_to_deck(
+    location_id: int,
+    request: DeckConversion,
+    session: Session = Depends(get_session),
+):
+    """Turns a storage location into a deck. Its copies stay where they are
+    and become the deck list: one entry per card and printing."""
+    location = session.get(Location, location_id)
+    if location is None:
+        raise HTTPException(status_code=404, detail="Location not found.")
+    if location.kind != locations.STORAGE:
+        raise HTTPException(status_code=422, detail="This is a deck already.")
+    if request.home_location_id is not None:
+        home = session.get(Location, request.home_location_id)
+        if home is None or home.kind != locations.STORAGE or home.id == location_id:
+            raise HTTPException(
+                status_code=422, detail="The home must be another storage location."
+            )
+
+    copies = session.exec(
+        select(OwnedCopy)
+        .where(OwnedCopy.location_id == location_id)
+        .order_by(OwnedCopy.id)
+    ).all()
+    counts: dict[int, int] = {}
+    for copy in copies:
+        counts[copy.printing_id] = counts.get(copy.printing_id, 0) + 1
+    printings = {
+        printing.id: printing
+        for printing in session.exec(
+            select(Printing).where(Printing.id.in_(list(counts)))
+        ).all()
+    }
+    session.add_all(
+        DeckEntry(
+            deck_id=location_id,
+            card_id=printings[printing_id].card_id,
+            printing_id=printing_id,
+            quantity=quantity,
+        )
+        for printing_id, quantity in counts.items()
+    )
+
+    # Logged first: the log keeps the storage type the location had.
+    changes = [
+        (copy, activity.apply_changes(copy, {"home_location_id": request.home_location_id}))
+        for copy in copies
+    ]
+    summary = f"Turned {location.name} into a deck"
+    if copies:
+        cards = "1 card" if len(copies) == 1 else f"{len(copies):,} cards"
+        summary += f" ({cards} in its list)"
+    activity.record(
+        session, "location_convert", summary, updated=changes, converted=location
+    )
+    location.kind = locations.DECK
+    location.storage_type = None
+    location.format = request.format
+    session.add(location)
+    session.commit()
+    session.refresh(location)
     return serialize_location(session, location)
 
 

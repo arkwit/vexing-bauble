@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { Card } from "@/types/card";
 import { updateManyOwnedCopies, type Location } from "./actions";
+import LocationOptions from "./components/location-options";
 import Modal from "./components/modal";
 import VersionPicker, { type VersionTone } from "./components/version-picker";
 import {
@@ -187,11 +188,7 @@ export default function DeckListDialog({
                 value={locationId ?? ""}
                 onChange={(event) => setLocationId(Number(event.target.value))}
               >
-                {locations.map((candidate) => (
-                  <option key={candidate.id} value={candidate.id}>
-                    {candidate.name}
-                  </option>
-                ))}
+                <LocationOptions locations={locations} />
               </select>
             </label>
           )}

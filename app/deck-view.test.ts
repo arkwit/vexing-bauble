@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import type { DeckEntryView, DeckView } from "./actions";
+import { isBasicLand, summarizeDeck } from "./deck-view";
+import { makeCard, makeCopy, makePrinting } from "./test-fixtures";
+
+function entry(id: number, cardId: number, quantity: number, extra: Partial<DeckEntryView> = {}): DeckEntryView {
+  return {
+    id,
+    card_id: cardId,
+    oracle_id: `oracle-${cardId}`,
+    card_name: `Card ${cardId}`,
+    mana_cost: null,
+    type_line: "Instant",
+    printing_id: null,
+    scryfall_id: null,
+    set_code: null,
+    collector_number: null,
+    image_uri: null,
+    quantity,
+    categories: [],
+    ...extra,
+  };
+}
+
+const primary = (categoryId: number) => [{ category_id: categoryId, is_primary: true }];
+
+// Copies 1-3 of card 1 and copy 4 of card 2 are in the deck; copy 5 is not.
+const COLLECTION = [
+  makeCard(1, "Card 1", [makePrinting(1, "tst", "1", [makeCopy(1, 9), makeCopy(2, 9), makeCopy(3, 9)])]),
+  makeCard(2, "Card 2", [makePrinting(2, "tst", "2", [makeCopy(4, 9), makeCopy(5, null)])]),
+  makeCard(3, "Swamp", [makePrinting(3, "tst", "3", [])]),
+];
+
+function deck(entries: DeckEntryView[]): DeckView {
+  return {
+    id: 9,
+    name: "Deck",
+    color: "#000000",
+    format: null,
+    notes: null,
+    categories: [
+      { id: 20, name: "Sideboard", position: 1, counts_in_deck: false, counts_in_price: false },
+      { id: 10, name: "Removal", position: 0, counts_in_deck: true, counts_in_price: true },
+    ],
+    entries,
+    copy_ids: [1, 2, 3, 4],
+  };
+}
+
+describe("summarizeDeck", () => {
+  test("groups by primary category in deck order, uncategorized last", () => {
+    const summary = summarizeDeck(
+      deck([
+        entry(1, 1, 2, { categories: primary(20) }),
+        entry(2, 2, 1),
+        entry(3, 1, 1, { categories: [{ category_id: 20, is_primary: false }, ...primary(10)] }),
+      ]),
+      COLLECTION
+    );
+
+    assert.deepEqual(
+      summary.groups.map((group) => [group.name, group.quantity, group.rows.map((row) => row.id)]),
+      [
+        ["Removal", 1, [3]],
+        ["Sideboard", 2, [1]],
+        ["Uncategorized", 1, [2]],
+      ]
+    );
+  });
+
+  test("copies in the deck go to entries in list order", () => {
+    // Three copies of card 1 for two entries asking for 2 and 2.
+    const summary = summarizeDeck(deck([entry(1, 1, 2), entry(2, 1, 2), entry(3, 2, 3)]), COLLECTION);
+    const rows = summary.groups.flatMap((group) => group.rows);
+
+    assert.deepEqual(rows.map((row) => row.inDeck), [2, 1, 1]);
+    assert.equal(summary.copiesInDeck, 4);
+    assert.equal(summary.listed, 7);
+    assert.equal(summary.missing, 3);
+  });
+
+  test("the sideboard counts neither as listed nor as missing", () => {
+    const summary = summarizeDeck(deck([entry(1, 2, 4, { categories: primary(20) })]), COLLECTION);
+
+    assert.equal(summary.listed, 0);
+    assert.equal(summary.missing, 0);
+  });
+
+  test("basic lands are never missing", () => {
+    const summary = summarizeDeck(
+      deck([entry(1, 3, 30, { card_name: "Swamp", type_line: "Basic Land — Swamp" })]),
+      COLLECTION
+    );
+
+    assert.equal(summary.listed, 30);
+    assert.equal(summary.missing, 0);
+    assert.equal(summary.groups[0].rows[0].isBasic, true);
+  });
+});
+
+test("the Basic supertype makes a basic land, snow and Wastes included", () => {
+  assert.equal(isBasicLand("Basic Snow Land — Island"), true);
+  assert.equal(isBasicLand("Basic Land"), true);
+  assert.equal(isBasicLand("Land — Island Swamp"), false);
+  assert.equal(isBasicLand(null), false);
+});

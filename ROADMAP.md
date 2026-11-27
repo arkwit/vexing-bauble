@@ -40,7 +40,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | **2** | **Lagerorte und Decks** | | | |
 | 2.1 | Binder werden Lagerorte | S | 0.4 | ✓ |
 | 2.2 | Datenmodell für Decks | L | 0.2, 2.1 | ✓ |
-| 2.3 | Deck-Seiten und Umwandlung | M | 2.2 | |
+| 2.3 | Deck-Seiten und Umwandlung | M | 2.2 | ✓ |
 | 2.4 | Verleihen | S | 2.2 | |
 | **3** | **Deckbuilding (Vorbild Archidekt)** | | | |
 | 3.1 | Deck-Editor | L | 2.3, 0.4 | |
@@ -254,6 +254,15 @@ price_snapshot      Preisverlauf
 - Dashboard: Wert je Lagerort und je Deck.
 - **Fertig, wenn** „Sauron Deck“ als Deck mit Deckliste erscheint und sein Wert im
   Dashboard unter „Decks“ steht.
+- Umgesetzt: Die Deck-Seite (`/locations/{id}` eines Decks) zeigt über den Kopien im Deck
+  die Deckliste nach Hauptkategorien (`app/deck-list-view.tsx`, Logik in
+  `app/deck-view.ts`) mit „in der Liste / im Deck / fehlt“; Standardländer fehlen nie.
+  „Turn into a deck…“ im Lagerort-Dialog (`app/convert-to-deck.tsx`,
+  `POST /locations/{id}/convert-to-deck`) macht aus dem Inhalt eine Deckliste (ein Eintrag
+  je Karte und Druck) und fragt, wohin die Karten beim Zerlegen gehen (Heimat-Lagerort oder
+  „ohne Ort“); in der History rückgängig machbar. Decks lassen sich im Lagerort-Dialog als
+  Typ „Deck“ anlegen; Bulk-Edit, Kopie-Dialog und Listen-Dialog zeigen Lagerorte und Decks
+  getrennt. Das Dashboard listet Lagerorte und Decks getrennt mit Wert und Veränderung.
 
 ### AP 2.4 Verleihen · S
 - Ort-Art „Verliehen“ mit Person und Datum. „Zurückgegeben“ bringt die Kopien zurück in

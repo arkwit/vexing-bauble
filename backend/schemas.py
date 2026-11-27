@@ -32,6 +32,12 @@ class LocationCreate(SQLModel):
         return value.lower()
 
 
+class DeckConversion(SQLModel):
+    format: str | None = Field(default=None, max_length=40)
+    # Where its copies go when the deck is taken apart; None: no location.
+    home_location_id: int | None = None
+
+
 class LocationUpdate(LocationCreate):
     # None keeps the kind; changing it is not supported (yet).
     kind: LocationKind | None = None

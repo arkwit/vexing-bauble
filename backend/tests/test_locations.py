@@ -197,6 +197,69 @@ class DeleteTests(LocationTestCase):
         self.assertEqual(self.where(copy_id), (self.deck, self.box))
 
 
+class ConversionTests(LocationTestCase):
+    def convert(self, location_id: int, status: int = 200, **body) -> dict:
+        response = self.client.post(f"/locations/{location_id}/convert-to-deck", json=body)
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def test_a_location_becomes_a_deck_listing_its_copies(self):
+        copies = [self.add(self.box) for _ in range(3)]
+        before = self.state()
+
+        deck = self.convert(self.box, format="commander", home_location_id=self.binder)
+
+        self.assertEqual(
+            {key: deck[key] for key in ("kind", "storage_type", "format")},
+            {"kind": "deck", "storage_type": None, "format": "commander"},
+        )
+        view = self.client.get(f"/decks/{self.box}").json()
+        self.assertEqual(
+            [(entry["card_name"], entry["set_code"], entry["quantity"]) for entry in view["entries"]],
+            [("Lightning Bolt", "lea", 3)],
+        )
+        # The copies stay; taking the deck apart puts them into the binder.
+        self.assertEqual(view["copy_ids"], copies)
+        self.assertEqual({self.where(copy_id) for copy_id in copies}, {(self.box, self.binder)})
+        latest = self.client.get("/activity").json()[0]
+        self.assertEqual(latest["summary"], "Turned Box into a deck (3 cards in its list)")
+        self.assertEqual(
+            latest["undo_effect"],
+            "Turns Box back into a storage location without a deck list and puts "
+            "3 copies back as they were.",
+        )
+
+        self.undo_latest()
+
+        self.assertEqual(self.state(), before)
+
+    def test_without_a_home_the_copies_have_none(self):
+        copy_id = self.add(self.box)
+
+        self.convert(self.box)
+        self.client.delete(f"/locations/{self.box}")
+
+        self.assertEqual(self.where(copy_id), (None, None))
+
+    def test_only_storage_converts_and_homes_are_other_storage(self):
+        self.convert(self.deck, 422)
+        self.convert(self.box, 422, home_location_id=self.box)
+        self.convert(self.box, 422, home_location_id=self.deck)
+
+    def test_moving_copies_out_blocks_undoing_the_conversion(self):
+        copy_id = self.add(self.box)
+        self.convert(self.box)
+        self.move([copy_id], self.binder)
+
+        conversion = self.client.get("/activity").json()[1]
+
+        self.assertEqual(
+            conversion["blocked_by"],
+            "Undo “Moved Lightning Bolt (LEA #161) to Binder” first; "
+            "it changed the same location.",
+        )
+
+
 class KindTests(LocationTestCase):
     def test_decks_have_a_format_and_no_storage_type(self):
         locations = {location["id"]: location for location in self.client.get("/locations").json()}
