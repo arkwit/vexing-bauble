@@ -38,7 +38,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 1.2 | Export und Backup per Knopf | S | 0.2 | ✓ |
 | 1.3 | Verlauf und Rückgängig | M | 0.2 | ✓ |
 | **2** | **Lagerorte und Decks** | | | |
-| 2.1 | Binder werden Lagerorte | S | 0.4 | |
+| 2.1 | Binder werden Lagerorte | S | 0.4 | ✓ |
 | 2.2 | Datenmodell für Decks | L | 0.2, 2.1 | |
 | 2.3 | Deck-Seiten und Umwandlung | M | 2.2 | |
 | 2.4 | Verleihen | S | 2.2 | |
@@ -211,13 +211,22 @@ price_snapshot      Preisverlauf
 - Das Seitenmenü bekommt zwei Gruppen: „Lagerorte“ und „Decks“.
 - **Fertig, wenn** kein „Binder“ mehr in der Oberfläche steht und bestehende Binder als
   Lagerorte vom Typ Binder erscheinen.
+- Umgesetzt (Entscheidung vom 27.11.2026: auch im Code umbenennen): Die Oberfläche ist
+  englisch, ein Lagerort heißt dort „Location“. Tabelle `binder` heißt jetzt `location`
+  (mit `kind` = `storage` und `storage_type` = binder, box, deck_box oder other),
+  `ownedcopy.binder_id` heißt `location_id`, die API `/locations`, die Seiten
+  `/locations/{id}` (alte `/binders/…`-Links leiten weiter). Migration 3 benennt in place
+  um und schreibt vorhandene Verlaufseinträge auf die neuen Namen um, damit sie
+  rückgängig machbar bleiben. Symbole je Typ in `app/components/location-icon.tsx`.
+  „Binder“ steht nur noch als Typname und in den Spalten des ManaBox-Formats.
 
 ### AP 2.2 Datenmodell für Decks · L
 - Neue Ort-Art „Deck“. Eine Kopie hat genau einen Ort (`location_id`) und merkt sich
   ihren Heimat-Lagerort (`home_location_id`).
 - Decklisten (`deck_entry`) und Kategorien (`deck_category`, `deck_entry_category`) wie im
   Zielbild.
-- Migration: bestehende Binder werden Lagerorte, `binder_id` wird `location_id`.
+- Migration: bestehende Binder werden Lagerorte, `binder_id` wird `location_id` – schon in
+  AP 2.1 erledigt; hier kommen `home_location_id` und die Ort-Art „Deck“ dazu.
 - API: Decks anlegen, ändern, löschen; Einträge und Kategorien bearbeiten; Kopien
   verschieben. Die Regel „ein Ort pro Kopie“ wird im Backend erzwungen.
 - **Fertig, wenn** die Migration mit einer Kopie der echten Datenbank getestet ist und ein
@@ -359,12 +368,17 @@ price_snapshot      Preisverlauf
 
 | Frage | Empfehlung | Spätestens vor |
 |---|---|---|
-| Auch im Code `binder` → `location` umbenennen oder nur in der Oberfläche? | Im Code mit umbenennen, sonst bleiben dauerhaft zwei Begriffe für dasselbe. | AP 2.1 |
-| Bleibt „ohne Ort“ erlaubt? | Ja, für frisch importierte Karten; optional ein Standard-Lagerort „Neuzugänge“. | AP 2.2 |
 | Zählen Snow-Covered-Länder und Wastes auch als Standardland? | Ja, alles mit dem Supertyp „Basic“. Nach dieser Regel dürfen sie auch beliebig oft ins Deck. | AP 3.1 |
 | Welche Kategorie-Vorlagen je Format? | Mit Commander und 60-Karten-Constructed starten. | AP 3.2 |
 | Sollen Proxies im Deck beim Bauen automatisch gegen echte Karten getauscht werden, sobald eine frei ist? | Als Vorschlag in der Entnahmeliste anbieten, nicht automatisch. | AP 4.1 |
 | Behalte-Grenze für die Tauschliste | Einstellbar, Standard 1 je Karte. | AP 6.3 |
+
+## Getroffene Entscheidungen
+
+| Frage | Entscheidung | Datum |
+|---|---|---|
+| Auch im Code `binder` → `location` umbenennen oder nur in der Oberfläche? | Auch im Code und in der Datenbank (umgesetzt in AP 2.1). | 27.11.2026 |
+| Bleibt „ohne Ort“ erlaubt? | Ja, z. B. für frisch importierte Karten („Unassigned“). | 27.11.2026 |
 
 ## Bewusst nicht geplant
 

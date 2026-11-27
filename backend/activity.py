@@ -1,4 +1,4 @@
-"""Activity log: every change to copies and binders, and how to undo it.
+"""Activity log: every change to copies and locations, and how to undo it.
 
 Each change is recorded in the same transaction as the change itself, with
 what undoing it needs:
@@ -6,10 +6,10 @@ what undoing it needs:
   created  ids of the copies it created          undo deletes them
   deleted  full rows of the copies it deleted    undo inserts them again
   updated  id, before and after of changed copies undo restores "before"
-  binder   full row of the binder it deleted      undo recreates it
+  location   full row of the location it deleted      undo recreates it
 
 Undo goes back one step at a time: an action can be undone only while no
-later action that is still in effect touched the same copies or binders.
+later action that is still in effect touched the same copies or locations.
 Ids are never reused (migration 2), so deleted rows come back under their id.
 """
 
@@ -21,11 +21,11 @@ from typing import Any
 from fastapi import HTTPException
 from sqlmodel import Session, col, select
 
-from models import ActivityLog, Binder, Card, OwnedCopy, Printing
+from models import ActivityLog, Location, Card, OwnedCopy, Printing
 
 COPY_FIELDS = (
     "printing_id",
-    "binder_id",
+    "location_id",
     "condition",
     "finish",
     "language",
@@ -35,7 +35,7 @@ COPY_FIELDS = (
 )
 
 FIELD_LABELS = {
-    "binder_id": "binder",
+    "location_id": "location",
     "condition": "condition",
     "finish": "finish",
     "language": "language",
@@ -117,7 +117,7 @@ def summarize(
 
 
 def describe_fields(fields: Iterable[str]) -> str:
-    """"binder, condition and finish"."""
+    """"location, condition and finish"."""
     labels = [FIELD_LABELS.get(field, field) for field in fields]
     if len(labels) < 2:
         return "".join(labels)
@@ -135,7 +135,7 @@ def record(
     created: Iterable[OwnedCopy] = (),
     deleted: Iterable[OwnedCopy] = (),
     updated: Iterable[tuple[OwnedCopy, dict[str, Any]]] = (),
-    binder: Binder | None = None,
+    location: Location | None = None,
 ) -> ActivityLog:
     """Adds a log entry to the session; it commits with the change itself.
 
@@ -162,12 +162,14 @@ def record(
     ]
     if changes:
         payload["updated"] = changes
-    if binder is not None:
-        payload["binder"] = {
-            "id": binder.id,
-            "name": binder.name,
-            "color": binder.color,
-            "cover_printing_id": binder.cover_printing_id,
+    if location is not None:
+        payload["location"] = {
+            "id": location.id,
+            "name": location.name,
+            "color": location.color,
+            "cover_printing_id": location.cover_printing_id,
+            "kind": location.kind,
+            "storage_type": location.storage_type,
         }
 
     entry = ActivityLog(
@@ -189,27 +191,27 @@ def _copies(payload: dict[str, Any]) -> set[int]:
     )
 
 
-def _binders_used(payload: dict[str, Any]) -> set[int]:
-    """Binders the entry's copies were or are in; undoing needs them to exist."""
-    used = {row["binder_id"] for row in payload.get("deleted", [])}
+def _locations_used(payload: dict[str, Any]) -> set[int]:
+    """Locations the entry's copies were or are in; undoing needs them to exist."""
+    used = {row["location_id"] for row in payload.get("deleted", [])}
     for change in payload.get("updated", []):
-        used.add(change["before"].get("binder_id"))
-        used.add(change["after"].get("binder_id"))
+        used.add(change["before"].get("location_id"))
+        used.add(change["after"].get("location_id"))
     used.discard(None)
     return used
 
 
-def _binders_removed(payload: dict[str, Any]) -> set[int]:
-    return {payload["binder"]["id"]} if "binder" in payload else set()
+def _locations_removed(payload: dict[str, Any]) -> set[int]:
+    return {payload["location"]["id"]} if "location" in payload else set()
 
 
 def _conflict(entry: dict[str, Any], other: dict[str, Any]) -> str | None:
     if _copies(entry) & _copies(other):
         return "it changed the same copies"
-    if (_binders_used(entry) & _binders_removed(other)) or (
-        _binders_removed(entry) & (_binders_used(other) | _binders_removed(other))
+    if (_locations_used(entry) & _locations_removed(other)) or (
+        _locations_removed(entry) & (_locations_used(other) | _locations_removed(other))
     ):
-        return "it changed the same binder"
+        return "it changed the same location"
     return None
 
 
@@ -228,8 +230,8 @@ def undo_effect(payload: dict[str, Any]) -> str:
         return "1 copy" if count == 1 else f"{count:,} copies"
 
     parts = []
-    if "binder" in payload:
-        parts.append(f"recreates the binder {payload['binder']['name']}")
+    if "location" in payload:
+        parts.append(f"recreates the location {payload['location']['name']}")
     if payload.get("deleted"):
         parts.append(f"restores {copies(len(payload['deleted']))}")
     if payload.get("updated"):
@@ -247,10 +249,10 @@ def undo_effect(payload: dict[str, Any]) -> str:
     return text[0].upper() + text[1:] + "."
 
 
-def _binder_name_taken(session: Session, name: str) -> bool:
+def _location_name_taken(session: Session, name: str) -> bool:
     folded = name.casefold()
     return any(
-        binder.name.casefold() == folded for binder in session.exec(select(Binder)).all()
+        location.name.casefold() == folded for location in session.exec(select(Location)).all()
     )
 
 
@@ -264,10 +266,10 @@ def blocked_by(
         reason = _conflict(entry.payload, other.payload)
         if reason:
             return f"Undo “{other.summary}” first; {reason}."
-    binder = entry.payload.get("binder")
-    if binder and _binder_name_taken(session, binder["name"]):
+    location = entry.payload.get("location")
+    if location and _location_name_taken(session, location["name"]):
         return (
-            f"A binder named {binder['name']} exists again. Rename it, then undo."
+            f"A location named {location['name']} exists again. Rename it, then undo."
         )
     return None
 
@@ -297,11 +299,12 @@ def undo(session: Session, activity_id: int) -> ActivityLog:
         return HTTPException(status_code=409, detail=f"Cannot undo: {detail}")
 
     payload = entry.payload
-    if "binder" in payload:
-        row = payload["binder"]
-        if session.get(Binder, row["id"]) is not None:
-            raise inconsistent(f"binder {row['id']} exists.")
-        session.add(Binder(**row))
+    if "location" in payload:
+        # Entries from before locations had kinds were all binders.
+        row = {"kind": "storage", "storage_type": "binder", **payload["location"]}
+        if session.get(Location, row["id"]) is not None:
+            raise inconsistent(f"location {row['id']} exists.")
+        session.add(Location(**row))
         session.flush()
 
     for row in payload.get("deleted", []):
@@ -310,8 +313,8 @@ def undo(session: Session, activity_id: int) -> ActivityLog:
         if session.get(Printing, row["printing_id"]) is None:
             raise inconsistent("a printing of these copies is gone.")
         values = {field: from_json(field, row[field]) for field in COPY_FIELDS}
-        if values["binder_id"] is not None and session.get(Binder, values["binder_id"]) is None:
-            values["binder_id"] = None
+        if values["location_id"] is not None and session.get(Location, values["location_id"]) is None:
+            values["location_id"] = None
         session.add(OwnedCopy(id=row["id"], **values))
 
     for change in payload.get("updated", []):

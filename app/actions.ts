@@ -2,12 +2,16 @@
 
 import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { ScryfallCard } from "@/types/scryfall";
+import type { StorageType } from "./components/location-icon";
 import type { ManaBoxPrintingImport } from "./manabox-csv";
 
-export interface Binder {
+export interface Location {
   id: number;
   name: string;
   color: string;
+  /** "storage" for now; decks and lent cards follow. */
+  kind: string;
+  storage_type: StorageType | null;
   cover_printing_id: number | null;
   cover_image_uri: string | null;
   cover_card_name: string | null;
@@ -15,14 +19,15 @@ export interface Binder {
   cover_collector_number: string | null;
 }
 
-export interface BinderInput {
+export interface LocationInput {
   name: string;
   color: string;
+  storage_type: StorageType;
   cover_printing_id: number | null;
 }
 
 export interface BulkCopyUpdateInput {
-  binder_id?: number | null;
+  location_id?: number | null;
   condition?: string;
   finish?: string;
   language?: string;
@@ -140,31 +145,31 @@ export async function getCollection(): Promise<Card[]> {
   return backendFetch<Card[]>("/collection");
 }
 
-export async function getBinders(): Promise<Binder[]> {
-  return backendFetch<Binder[]>("/binders");
+export async function getLocations(): Promise<Location[]> {
+  return backendFetch<Location[]>("/locations");
 }
 
-export async function createBinder(input: BinderInput): Promise<Binder> {
-  return backendFetch<Binder>("/binders", {
+export async function createLocation(input: LocationInput): Promise<Location> {
+  return backendFetch<Location>("/locations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 }
 
-export async function updateBinder(
-  binderId: number,
-  input: BinderInput
-): Promise<Binder> {
-  return backendFetch<Binder>(`/binders/${binderId}`, {
+export async function updateLocation(
+  locationId: number,
+  input: LocationInput
+): Promise<Location> {
+  return backendFetch<Location>(`/locations/${locationId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 }
 
-export async function deleteBinder(binderId: number): Promise<void> {
-  await backendFetch<{ message: string }>(`/binders/${binderId}`, {
+export async function deleteLocation(locationId: number): Promise<void> {
+  await backendFetch<{ message: string }>(`/locations/${locationId}`, {
     method: "DELETE",
   });
 }
@@ -217,7 +222,7 @@ export interface OwnedCopyInput {
   condition: string;
   finish: string;
   language: string;
-  binder_id: number | null;
+  location_id: number | null;
   purchase_price: string | null;
   purchase_date: string | null;
   notes: string | null;
@@ -278,7 +283,7 @@ export interface ActivityEntry {
   id: number;
   /** UTC, e.g. "2026-11-26T19:43:40Z". */
   created_at: string;
-  action: "add" | "edit" | "delete" | "import" | "binder_delete" | string;
+  action: "add" | "edit" | "delete" | "import" | "location_delete" | string;
   summary: string;
   copy_count: number;
   undone_at: string | null;

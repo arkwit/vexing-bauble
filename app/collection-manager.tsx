@@ -5,21 +5,21 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  createBinder,
+  createLocation,
   createOwnedCopy,
-  deleteBinder,
+  deleteLocation,
   deleteManyOwnedCopies,
   deleteOwnedCopy,
-  getBinders,
+  getLocations,
   getCardCatalogStatus,
   getCollection,
   importScryfallPrinting,
   searchCardCatalog,
   startCardCatalogSync,
-  updateBinder,
+  updateLocation,
   updateManyOwnedCopies,
   updateOwnedCopy,
-  type Binder,
+  type Location,
   type BulkCopyUpdateInput,
   type CardCatalogStatus,
   type OwnedCopyInput,
@@ -55,18 +55,23 @@ import {
   type FilterRule,
 } from "./card-filters";
 import { parseScryfallSearch } from "./scryfall-search";
+import LocationIcon, {
+  STORAGE_TYPES,
+  storageTypeLabel,
+  type StorageType,
+} from "./components/location-icon";
 import ExportDialog from "./export-dialog";
 import HistoryView from "./history-view";
 import ManaBoxImportDialog from "./manabox-import-dialog";
 
 type CollectionManagerProps = {
   initialCollection: Card[];
-  initialBinders: Binder[];
-  initialBinderView: string;
+  initialLocations: Location[];
+  initialLocationView: string;
 };
 
 type CopyDraft = {
-  binder_id: string;
+  location_id: string;
   condition: string;
   finish: string;
   language: string;
@@ -82,9 +87,10 @@ type StoredCopyDefaults = Omit<CopyDefaults, "format"> & {
   format?: string;
 };
 type SortDirection = "asc" | "desc";
-type BinderDraft = {
+type LocationDraft = {
   name: string;
   color: string;
+  storage_type: StorageType;
   cover_printing_id: number | null;
   cover_image_uri: string | null;
   cover_card_name: string | null;
@@ -128,10 +134,11 @@ type PortfolioTotals = {
   unpricedCopies: number;
 };
 
-const defaultBinderColor = "#5b9465";
-const emptyBinderDraft: BinderDraft = {
+const defaultLocationColor = "#5b9465";
+const emptyLocationDraft: LocationDraft = {
   name: "",
-  color: defaultBinderColor,
+  color: defaultLocationColor,
+  storage_type: "binder",
   cover_printing_id: null,
   cover_image_uri: null,
   cover_card_name: null,
@@ -139,23 +146,23 @@ const emptyBinderDraft: BinderDraft = {
   cover_collector_number: null,
 };
 
-function filterCollectionByBinder(collection: Card[], binderView: string) {
-  if (binderView === "all") {
+function filterCollectionByLocation(collection: Card[], locationView: string) {
+  if (locationView === "all") {
     return collection;
   }
 
-  const binderId =
-    binderView === "unassigned"
+  const locationId =
+    locationView === "unassigned"
       ? null
-      : Number(binderView.slice("binder:".length));
-  if (binderView !== "unassigned" && !Number.isInteger(binderId)) {
+      : Number(locationView.slice("location:".length));
+  if (locationView !== "unassigned" && !Number.isInteger(locationId)) {
     return [];
   }
 
   return collection.flatMap((card) => {
     const printings = card.printings.flatMap((printing) => {
       const copies = printing.copies.filter(
-        (copy) => (copy.binder_id ?? null) === binderId
+        (copy) => (copy.location_id ?? null) === locationId
       );
       return copies.length > 0 ? [{ ...printing, copies }] : [];
     });
@@ -182,7 +189,7 @@ const emptyDraft: CopyDraft = {
   condition: standardCopyDefaults.condition,
   finish: standardCopyDefaults.finish,
   language: standardCopyDefaults.language,
-  binder_id: "",
+  location_id: "",
   purchase_price: "",
   purchase_date: "",
   notes: "",
@@ -324,7 +331,7 @@ function getPrintingValuation(printing: Printing): PrintingValuation {
 
 function getPortfolioValue(
   collection: Card[],
-  binders: Binder[]
+  locations: Location[]
 ): {
   total: number;
   totalCopies: number;
@@ -341,14 +348,14 @@ function getPortfolioValue(
     comparableCopies: 0,
     unpricedCopies: 0,
   });
-  const binderTotals = new Map<number, PortfolioTotals>();
-  const binderSegments = binders.map((binder) => {
+  const locationTotals = new Map<number, PortfolioTotals>();
+  const locationSegments = locations.map((location) => {
     const totals = createTotals();
-    binderTotals.set(binder.id, totals);
+    locationTotals.set(location.id, totals);
     return {
-      key: `binder:${binder.id}`,
-      label: binder.name,
-      color: binder.color,
+      key: `location:${location.id}`,
+      label: location.name,
+      color: location.color,
       totals,
     };
   });
@@ -361,9 +368,9 @@ function getPortfolioValue(
     for (const printing of card.printings) {
       for (const copy of printing.copies) {
         const segment =
-          copy.binder_id === null
+          copy.location_id === null
             ? unassignedTotals
-            : (binderTotals.get(copy.binder_id) ?? unassignedTotals);
+            : (locationTotals.get(copy.location_id) ?? unassignedTotals);
         const value = getCurrentEuroPrice(copy.finish, {
           eur: printing.eur_price,
           eur_foil: printing.eur_foil_price,
@@ -395,7 +402,7 @@ function getPortfolioValue(
     }
   }
 
-  const totals = [...binderTotals.values(), unassignedTotals];
+  const totals = [...locationTotals.values(), unassignedTotals];
   const comparableCopies = totals.reduce(
     (count, segment) => count + segment.comparableCopies,
     0
@@ -409,7 +416,7 @@ function getPortfolioValue(
     0
   );
   const segments = [
-    ...binderSegments.map(({ key, label, color, totals: segmentTotals }) => ({
+    ...locationSegments.map(({ key, label, color, totals: segmentTotals }) => ({
       key,
       label,
       color,
@@ -460,12 +467,12 @@ function getTodayLocalDate() {
 function createCopyDraft(
   defaults: CopyDefaults,
   finish = defaults.finish,
-  binderId = ""
+  locationId = ""
 ): CopyDraft {
   return {
     condition: defaults.condition,
     language: defaults.language,
-    binder_id: binderId,
+    location_id: locationId,
     finish,
     purchase_price: "",
     purchase_date: getTodayLocalDate(),
@@ -528,7 +535,7 @@ function toCopyInput(draft: CopyDraft): OwnedCopyInput {
     condition: draft.condition,
     finish: draft.finish,
     language: draft.language,
-    binder_id: draft.binder_id ? Number(draft.binder_id) : null,
+    location_id: draft.location_id ? Number(draft.location_id) : null,
     purchase_price: draft.purchase_price.trim() || null,
     purchase_date: draft.purchase_date || null,
     notes: draft.notes.trim() || null,
@@ -540,7 +547,7 @@ function getCopyDraft(copy: OwnedCopy): CopyDraft {
     condition: copy.condition,
     finish: copy.finish,
     language: copy.language,
-    binder_id: copy.binder_id?.toString() ?? "",
+    location_id: copy.location_id?.toString() ?? "",
     purchase_price: copy.purchase_price?.toString() ?? "",
     purchase_date: copy.purchase_date ?? "",
     notes: copy.notes ?? "",
@@ -673,11 +680,11 @@ function getLanguageLabel(language: string) {
 function CopyFields({
   draft,
   onChange,
-  binders,
+  locations,
 }: {
   draft: CopyDraft;
   onChange: (draft: CopyDraft) => void;
-  binders: Binder[];
+  locations: Location[];
 }) {
   function update<K extends keyof CopyDraft>(key: K, value: CopyDraft[K]) {
     onChange({ ...draft, [key]: value });
@@ -718,15 +725,15 @@ function CopyFields({
           />
         </label>
         <label className="field">
-          <span>Binder</span>
+          <span>Location</span>
           <select
-            value={draft.binder_id}
-            onChange={(event) => update("binder_id", event.target.value)}
+            value={draft.location_id}
+            onChange={(event) => update("location_id", event.target.value)}
           >
             <option value="">Unassigned</option>
-            {binders.map((binder) => (
-              <option key={binder.id} value={binder.id}>
-                {binder.name}
+            {locations.map((location) => (
+              <option key={location.id} value={location.id}>
+                {location.name}
               </option>
             ))}
           </select>
@@ -767,11 +774,11 @@ function CopyFields({
   );
 }
 
-function BinderCoverPreview({ binder }: { binder: BinderDraft }) {
+function LocationCoverPreview({ location }: { location: LocationDraft }) {
   const printingLabel = [
-    binder.cover_set_code?.toUpperCase(),
-    binder.cover_collector_number
-      ? `#${binder.cover_collector_number}`
+    location.cover_set_code?.toUpperCase(),
+    location.cover_collector_number
+      ? `#${location.cover_collector_number}`
       : null,
   ]
     .filter(Boolean)
@@ -779,16 +786,16 @@ function BinderCoverPreview({ binder }: { binder: BinderDraft }) {
 
   return (
     <div
-      className="binder-cover-preview"
-      style={{ borderColor: binder.color }}
+      className="location-cover-preview"
+      style={{ borderColor: location.color }}
     >
       <div
-        className="binder-cover-art"
-        style={{ backgroundColor: `${binder.color}30` }}
+        className="location-cover-art"
+        style={{ backgroundColor: `${location.color}30` }}
       >
-        {binder.cover_image_uri ? (
+        {location.cover_image_uri ? (
           <Image
-            src={binder.cover_image_uri}
+            src={location.cover_image_uri}
             alt=""
             width={600}
             height={220}
@@ -798,8 +805,8 @@ function BinderCoverPreview({ binder }: { binder: BinderDraft }) {
           <span>No cover artwork selected</span>
         )}
       </div>
-      <div className="binder-cover-caption">
-        <strong>{binder.cover_card_name ?? "Binder cover"}</strong>
+      <div className="location-cover-caption">
+        <strong>{location.cover_card_name ?? "Location cover"}</strong>
         <span>{printingLabel || "Choose a printing to set the cover"}</span>
       </div>
     </div>
@@ -808,18 +815,18 @@ function BinderCoverPreview({ binder }: { binder: BinderDraft }) {
 
 export default function CollectionManager({
   initialCollection,
-  initialBinders,
-  initialBinderView,
+  initialLocations,
+  initialLocationView,
 }: CollectionManagerProps) {
   const router = useRouter();
-  const binderImageRequestRef = useRef(0);
+  const locationImageRequestRef = useRef(0);
   const filterIdRef = useRef(0);
   const catalogRefreshStartedRef = useRef(false);
   const hasMountedRef = useRef(false);
   const [collection, setCollection] = useState(initialCollection);
-  const [binders, setBinders] = useState(initialBinders);
-  const selectedBinderView = initialBinderView;
-  const [binderDashboardQuery, setBinderDashboardQuery] = useState("");
+  const [locations, setLocations] = useState(initialLocations);
+  const selectedLocationView = initialLocationView;
+  const [locationDashboardQuery, setLocationDashboardQuery] = useState("");
   const [searchFilter, setSearchFilter] = useState("");
   const [scryfallQuery, setScryfallQuery] = useState("");
   const [searchMode, setSearchMode] = useState<"visual" | "scryfall">("visual");
@@ -866,32 +873,32 @@ export default function CollectionManager({
   const [bulkCondition, setBulkCondition] = useState("");
   const [bulkFinish, setBulkFinish] = useState("");
   const [bulkLanguage, setBulkLanguage] = useState("");
-  const [bulkBinder, setBulkBinder] = useState("unchanged");
+  const [bulkLocation, setBulkLocation] = useState("unchanged");
   const [bulkError, setBulkError] = useState("");
-  const [binderManagerOpen, setBinderManagerOpen] = useState(false);
-  const [newBinderDraft, setNewBinderDraft] =
-    useState<BinderDraft>(emptyBinderDraft);
-  const [editingBinderId, setEditingBinderId] = useState<number | null>(null);
-  const [editingBinderDraft, setEditingBinderDraft] =
-    useState<BinderDraft>(emptyBinderDraft);
-  const [binderError, setBinderError] = useState("");
-  const [binderBusy, setBinderBusy] = useState(false);
-  const [binderCoverPickerOpen, setBinderCoverPickerOpen] = useState(false);
-  const [binderCoverTarget, setBinderCoverTarget] = useState<
+  const [locationManagerOpen, setLocationManagerOpen] = useState(false);
+  const [newLocationDraft, setNewLocationDraft] =
+    useState<LocationDraft>(emptyLocationDraft);
+  const [editingLocationId, setEditingLocationId] = useState<number | null>(null);
+  const [editingLocationDraft, setEditingLocationDraft] =
+    useState<LocationDraft>(emptyLocationDraft);
+  const [locationError, setLocationError] = useState("");
+  const [locationBusy, setLocationBusy] = useState(false);
+  const [locationCoverPickerOpen, setLocationCoverPickerOpen] = useState(false);
+  const [locationCoverTarget, setLocationCoverTarget] = useState<
     "new" | number | null
   >(null);
-  const [binderImageQuery, setBinderImageQuery] = useState("");
-  const [binderImageResults, setBinderImageResults] = useState<ScryfallCard[]>(
+  const [locationImageQuery, setLocationImageQuery] = useState("");
+  const [locationImageResults, setLocationImageResults] = useState<ScryfallCard[]>(
     []
   );
-  const [binderImageCard, setBinderImageCard] =
+  const [locationImageCard, setLocationImageCard] =
     useState<ScryfallCard | null>(null);
-  const coverPrintings = useCardPrintings(binderImageCard);
-  const binderImagePrintings = coverPrintings.printings;
-  const [binderImageLoading, setBinderImageLoading] = useState(false);
-  const [binderImageError, setBinderImageError] = useState("");
-  const coverPickerBusy = binderImageLoading || coverPrintings.loading;
-  const coverPickerError = binderImageError || coverPrintings.error;
+  const coverPrintings = useCardPrintings(locationImageCard);
+  const locationImagePrintings = coverPrintings.printings;
+  const [locationImageLoading, setLocationImageLoading] = useState(false);
+  const [locationImageError, setLocationImageError] = useState("");
+  const coverPickerBusy = locationImageLoading || coverPrintings.loading;
+  const coverPickerError = locationImageError || coverPrintings.error;
   const [searchQuery, setSearchQuery] = useState("");
   const [catalogStatus, setCatalogStatus] =
     useState<CardCatalogStatus | null>(null);
@@ -986,20 +993,20 @@ export default function CollectionManager({
     // With cacheComponents, Next keeps this page mounted but hidden in React
     // <Activity> after navigating away, and re-runs effects when it is shown
     // again. New props would not reset the state above, and another page may
-    // have changed copies or binders meanwhile, so reload both.
+    // have changed copies or locations meanwhile, so reload both.
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
       return;
     }
 
     let active = true;
-    Promise.all([getCollection(), getBinders()]).then(
-      ([updatedCollection, updatedBinders]) => {
+    Promise.all([getCollection(), getLocations()]).then(
+      ([updatedCollection, updatedLocations]) => {
         if (!active) {
           return;
         }
         setCollection(updatedCollection);
-        setBinders(updatedBinders);
+        setLocations(updatedLocations);
         const printingIds = new Set(
           updatedCollection.flatMap((card) =>
             card.printings.map((printing) => printing.id)
@@ -1022,8 +1029,8 @@ export default function CollectionManager({
   }, []);
 
   const portfolio = useMemo(
-    () => getPortfolioValue(collection, binders),
-    [collection, binders]
+    () => getPortfolioValue(collection, locations),
+    [collection, locations]
   );
   const portfolioSegmentsByKey = useMemo(
     () => new Map(portfolio.segments.map((segment) => [segment.key, segment])),
@@ -1046,32 +1053,32 @@ export default function CollectionManager({
       : "conic-gradient(#2d3b32 0% 100%)";
   }, [portfolio.segments]);
   const visibleCollection = useMemo(
-    () => filterCollectionByBinder(collection, selectedBinderView),
-    [collection, selectedBinderView]
+    () => filterCollectionByLocation(collection, selectedLocationView),
+    [collection, selectedLocationView]
   );
-  const visibleBinders = useMemo(() => {
-    const query = binderDashboardQuery.trim().toLocaleLowerCase();
+  const visibleLocations = useMemo(() => {
+    const query = locationDashboardQuery.trim().toLocaleLowerCase();
     return query
-      ? binders.filter((binder) =>
-          binder.name.toLocaleLowerCase().includes(query)
+      ? locations.filter((location) =>
+          location.name.toLocaleLowerCase().includes(query)
         )
-      : binders;
-  }, [binders, binderDashboardQuery]);
-  const activeBinderDraftValue = selectedBinderView.startsWith("binder:")
-    ? selectedBinderView.slice("binder:".length)
+      : locations;
+  }, [locations, locationDashboardQuery]);
+  const activeLocationDraftValue = selectedLocationView.startsWith("location:")
+    ? selectedLocationView.slice("location:".length)
     : "";
-  const activeBinder =
-    binders.find(
-      (binder) => selectedBinderView === `binder:${binder.id}`
+  const activeLocation =
+    locations.find(
+      (location) => selectedLocationView === `location:${location.id}`
     ) ?? null;
-  const editingBinder =
-    binders.find((binder) => binder.id === editingBinderId) ?? null;
-  const activeBinderName =
-    selectedBinderView === "unassigned"
+  const editingLocation =
+    locations.find((location) => location.id === editingLocationId) ?? null;
+  const activeLocationName =
+    selectedLocationView === "unassigned"
       ? "Unassigned copies"
-      : activeBinder?.name ?? "Cards on the shelf";
-  const isDashboard = selectedBinderView === "dashboard";
-  const isHistory = selectedBinderView === "history";
+      : activeLocation?.name ?? "Cards on the shelf";
+  const isDashboard = selectedLocationView === "dashboard";
+  const isHistory = selectedLocationView === "history";
   const isCollectionView = !isDashboard && !isHistory;
   const visiblePrintings = useMemo(() => {
     const terms = printingQuery
@@ -1394,12 +1401,12 @@ export default function CollectionManager({
     });
   }
 
-  async function refreshCollectionAndBinders() {
-    const [, updatedBinders] = await Promise.all([
+  async function refreshCollectionAndLocations() {
+    const [, updatedLocations] = await Promise.all([
       refreshCollection(),
-      getBinders(),
+      getLocations(),
     ]);
-    setBinders(updatedBinders);
+    setLocations(updatedLocations);
   }
 
   async function refreshCollection() {
@@ -1417,9 +1424,9 @@ export default function CollectionManager({
   }
 
   function syncActiveEntry(updatedCollection: Card[], entry: CollectionEntry) {
-    const activeCollection = filterCollectionByBinder(
+    const activeCollection = filterCollectionByLocation(
       updatedCollection,
-      selectedBinderView
+      selectedLocationView
     );
     const updatedCard = activeCollection.find(
       (card) => card.id === entry.card.id
@@ -1475,7 +1482,7 @@ export default function CollectionManager({
     const purchasePrice = getScryfallCurrentEuroPrice(printing, finish);
     setAutoPurchasePrice(true);
     setAddDraft({
-      ...createCopyDraft(copyDefaults, finish, activeBinderDraftValue),
+      ...createCopyDraft(copyDefaults, finish, activeLocationDraftValue),
       purchase_price: purchasePrice === null ? "" : String(purchasePrice),
     });
   }
@@ -1520,7 +1527,7 @@ export default function CollectionManager({
       setSelectedSearchCard(null);
       setSelectedCard(null);
       setAddDraft(
-        createCopyDraft(copyDefaults, copyDefaults.finish, activeBinderDraftValue)
+        createCopyDraft(copyDefaults, copyDefaults.finish, activeLocationDraftValue)
       );
       setAutoPurchasePrice(false);
       setNotice(`${selectedCard.name} was added to your collection.`);
@@ -1558,7 +1565,7 @@ export default function CollectionManager({
       await createOwnedCopy(
         entry.printing.id,
         toCopyInput(
-          createCopyDraft(copyDefaults, finish, activeBinderDraftValue)
+          createCopyDraft(copyDefaults, finish, activeLocationDraftValue)
         )
       );
       const updatedCollection = await refreshCollection();
@@ -1632,7 +1639,7 @@ export default function CollectionManager({
     setSelectedSearchCard(null);
     setSelectedCard(null);
     setAddDraft(
-      createCopyDraft(copyDefaults, copyDefaults.finish, activeBinderDraftValue)
+      createCopyDraft(copyDefaults, copyDefaults.finish, activeLocationDraftValue)
     );
     setAutoPurchasePrice(false);
     setIsAddOpen(true);
@@ -1651,109 +1658,109 @@ export default function CollectionManager({
     }
   }
 
-  function handleBinderViewChange(binderView: string) {
-    if (binderView === "all") {
+  function handleLocationViewChange(locationView: string) {
+    if (locationView === "all") {
       router.push("/collection");
-    } else if (binderView === "unassigned") {
+    } else if (locationView === "unassigned") {
       router.push("/unassigned");
-    } else if (binderView.startsWith("binder:")) {
-      router.push(`/binders/${binderView.slice("binder:".length)}`);
+    } else if (locationView.startsWith("location:")) {
+      router.push(`/locations/${locationView.slice("location:".length)}`);
     }
   }
 
-  function openBinderCoverPicker(target: "new" | number) {
-    binderImageRequestRef.current += 1;
-    setBinderCoverTarget(target);
-    setBinderImageQuery("");
-    setBinderImageResults([]);
-    setBinderImageCard(null);
-    setBinderImageError("");
-    setBinderCoverPickerOpen(true);
+  function openLocationCoverPicker(target: "new" | number) {
+    locationImageRequestRef.current += 1;
+    setLocationCoverTarget(target);
+    setLocationImageQuery("");
+    setLocationImageResults([]);
+    setLocationImageCard(null);
+    setLocationImageError("");
+    setLocationCoverPickerOpen(true);
   }
 
-  function closeBinderCoverPicker() {
-    binderImageRequestRef.current += 1;
-    setBinderCoverPickerOpen(false);
-    setBinderCoverTarget(null);
-    setBinderImageLoading(false);
+  function closeLocationCoverPicker() {
+    locationImageRequestRef.current += 1;
+    setLocationCoverPickerOpen(false);
+    setLocationCoverTarget(null);
+    setLocationImageLoading(false);
   }
 
-  async function handleSearchBinderImage(
+  async function handleSearchLocationImage(
     event: React.FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
-    const query = binderImageQuery.trim();
+    const query = locationImageQuery.trim();
     if (query.length < 2) {
-      setBinderImageError("Enter at least two characters to search.");
+      setLocationImageError("Enter at least two characters to search.");
       return;
     }
 
-    const requestId = ++binderImageRequestRef.current;
-    setBinderImageLoading(true);
-    setBinderImageError("");
-    setBinderImageCard(null);
+    const requestId = ++locationImageRequestRef.current;
+    setLocationImageLoading(true);
+    setLocationImageError("");
+    setLocationImageCard(null);
     try {
       const results = await searchCardCatalog(query);
-      if (requestId === binderImageRequestRef.current) {
-        setBinderImageResults(results.slice(0, 24));
+      if (requestId === locationImageRequestRef.current) {
+        setLocationImageResults(results.slice(0, 24));
       }
     } catch (error) {
-      if (requestId === binderImageRequestRef.current) {
-        setBinderImageError(getErrorMessage(error));
+      if (requestId === locationImageRequestRef.current) {
+        setLocationImageError(getErrorMessage(error));
       }
     } finally {
-      if (requestId === binderImageRequestRef.current) {
-        setBinderImageLoading(false);
+      if (requestId === locationImageRequestRef.current) {
+        setLocationImageLoading(false);
       }
     }
   }
 
-  // The printings follow from binderImageCard (useCardPrintings).
-  function handleSelectBinderImageCard(card: ScryfallCard) {
+  // The printings follow from locationImageCard (useCardPrintings).
+  function handleSelectLocationImageCard(card: ScryfallCard) {
     if (!card.oracle_id) {
-      setBinderImageError("This card does not have a printable card identity.");
+      setLocationImageError("This card does not have a printable card identity.");
       return;
     }
-    setBinderImageCard(card);
-    setBinderImageError("");
+    setLocationImageCard(card);
+    setLocationImageError("");
   }
 
-  function returnToBinderImageResults() {
-    setBinderImageCard(null);
-    setBinderImageError("");
+  function returnToLocationImageResults() {
+    setLocationImageCard(null);
+    setLocationImageError("");
   }
 
-  function handleChooseBinderCover(printing: ScryfallCard) {
-    if (binderCoverTarget === null) {
+  function handleChooseLocationCover(printing: ScryfallCard) {
+    if (locationCoverTarget === null) {
       return;
     }
     if (printing.printing_id === undefined) {
-      setBinderImageError("This printing is not available in the local catalog.");
+      setLocationImageError("This printing is not available in the local catalog.");
       return;
     }
     if (!printing.image_uris?.art_crop) {
-      setBinderImageError("This printing does not have a cropped artwork image.");
+      setLocationImageError("This printing does not have a cropped artwork image.");
       return;
     }
 
-    const cover: Partial<BinderDraft> = {
+    const cover: Partial<LocationDraft> = {
       cover_printing_id: printing.printing_id,
       cover_image_uri: printing.image_uris.art_crop,
       cover_card_name: printing.name,
       cover_set_code: printing.set,
       cover_collector_number: printing.collector_number,
     };
-    if (binderCoverTarget === "new") {
-      setNewBinderDraft((current) => ({ ...current, ...cover }));
+    if (locationCoverTarget === "new") {
+      setNewLocationDraft((current) => ({ ...current, ...cover }));
     } else {
-      setEditingBinderDraft((current) => ({ ...current, ...cover }));
+      setEditingLocationDraft((current) => ({ ...current, ...cover }));
     }
-    setBinderCoverPickerOpen(false);
-    setBinderCoverTarget(null);
+    setLocationCoverPickerOpen(false);
+    setLocationCoverTarget(null);
   }
 
-  function handleClearBinderCover(target: "new" | number) {
-    const cover: Partial<BinderDraft> = {
+  function handleClearLocationCover(target: "new" | number) {
+    const cover: Partial<LocationDraft> = {
       cover_printing_id: null,
       cover_image_uri: null,
       cover_card_name: null,
@@ -1761,85 +1768,87 @@ export default function CollectionManager({
       cover_collector_number: null,
     };
     if (target === "new") {
-      setNewBinderDraft((current) => ({ ...current, ...cover }));
+      setNewLocationDraft((current) => ({ ...current, ...cover }));
     } else {
-      setEditingBinderDraft((current) => ({ ...current, ...cover }));
+      setEditingLocationDraft((current) => ({ ...current, ...cover }));
     }
   }
 
-  async function handleCreateBinder(event: React.FormEvent<HTMLFormElement>) {
+  async function handleCreateLocation(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const name = newBinderDraft.name.trim();
+    const name = newLocationDraft.name.trim();
     if (!name) {
-      setBinderError("Enter a binder name.");
+      setLocationError("Enter a location name.");
       return;
     }
 
-    setBinderBusy(true);
-    setBinderError("");
+    setLocationBusy(true);
+    setLocationError("");
     try {
-      const binder = await createBinder({
+      const location = await createLocation({
         name,
-        color: newBinderDraft.color,
-        cover_printing_id: newBinderDraft.cover_printing_id,
+        color: newLocationDraft.color,
+        storage_type: newLocationDraft.storage_type,
+        cover_printing_id: newLocationDraft.cover_printing_id,
       });
-      setBinders((current) =>
-        [...current, binder].sort((left, right) =>
+      setLocations((current) =>
+        [...current, location].sort((left, right) =>
           left.name.localeCompare(right.name)
         )
       );
-      setNewBinderDraft(emptyBinderDraft);
-      handleBinderViewChange(`binder:${binder.id}`);
-      setNotice(`Created ${binder.name}.`);
+      setNewLocationDraft(emptyLocationDraft);
+      handleLocationViewChange(`location:${location.id}`);
+      setNotice(`Created ${location.name}.`);
     } catch (error) {
-      setBinderError(getErrorMessage(error));
+      setLocationError(getErrorMessage(error));
     } finally {
-      setBinderBusy(false);
+      setLocationBusy(false);
     }
   }
 
-  async function handleSaveBinder(
+  async function handleSaveLocation(
     event: React.FormEvent<HTMLFormElement>,
-    binderId: number
+    locationId: number
   ) {
     event.preventDefault();
-    const name = editingBinderDraft.name.trim();
+    const name = editingLocationDraft.name.trim();
     if (!name) {
-      setBinderError("Enter a binder name.");
+      setLocationError("Enter a location name.");
       return;
     }
 
-    setBinderBusy(true);
-    setBinderError("");
+    setLocationBusy(true);
+    setLocationError("");
     try {
-      const binder = await updateBinder(binderId, {
+      const location = await updateLocation(locationId, {
         name,
-        color: editingBinderDraft.color,
-        cover_printing_id: editingBinderDraft.cover_printing_id,
+        color: editingLocationDraft.color,
+        storage_type: editingLocationDraft.storage_type,
+        cover_printing_id: editingLocationDraft.cover_printing_id,
       });
-      setBinders((current) =>
+      setLocations((current) =>
         current
-          .map((item) => (item.id === binder.id ? binder : item))
+          .map((item) => (item.id === location.id ? location : item))
           .sort((left, right) => left.name.localeCompare(right.name))
       );
-      setEditingBinderId(null);
-      setEditingBinderDraft(emptyBinderDraft);
-      setNotice(`Updated ${binder.name}.`);
+      setEditingLocationId(null);
+      setEditingLocationDraft(emptyLocationDraft);
+      setNotice(`Updated ${location.name}.`);
     } catch (error) {
-      setBinderError(getErrorMessage(error));
+      setLocationError(getErrorMessage(error));
     } finally {
-      setBinderBusy(false);
+      setLocationBusy(false);
     }
   }
 
-  async function handleDeleteBinder(binder: Binder) {
+  async function handleDeleteLocation(location: Location) {
     const copyCount = collection.reduce(
       (total, card) =>
         total +
         card.printings.reduce(
           (printingTotal, printing) =>
             printingTotal +
-            printing.copies.filter((copy) => copy.binder_id === binder.id)
+            printing.copies.filter((copy) => copy.location_id === location.id)
               .length,
           0
         ),
@@ -1847,47 +1856,47 @@ export default function CollectionManager({
     );
     if (
       !window.confirm(
-        `Delete "${binder.name}"? ${copyCount} ${copyCount === 1 ? "copy will" : "copies will"} become unassigned.`
+        `Delete "${location.name}"? ${copyCount} ${copyCount === 1 ? "copy will" : "copies will"} become unassigned.`
       )
     ) {
       return;
     }
 
-    setBinderBusy(true);
-    setBinderError("");
+    setLocationBusy(true);
+    setLocationError("");
     try {
-      await deleteBinder(binder.id);
-      setBinders((current) =>
-        current.filter((item) => item.id !== binder.id)
+      await deleteLocation(location.id);
+      setLocations((current) =>
+        current.filter((item) => item.id !== location.id)
       );
-      if (selectedBinderView === `binder:${binder.id}`) {
-        handleBinderViewChange("all");
+      if (selectedLocationView === `location:${location.id}`) {
+        handleLocationViewChange("all");
       }
-      setEditingBinderId(null);
-      setEditingBinderDraft(emptyBinderDraft);
+      setEditingLocationId(null);
+      setEditingLocationDraft(emptyLocationDraft);
       try {
         await refreshCollection();
       } catch (error) {
         setPageError(
-          `Binder deleted, but the collection could not be refreshed: ${getErrorMessage(error)}`
+          `Location deleted, but the collection could not be refreshed: ${getErrorMessage(error)}`
         );
       }
-      setNotice(`Deleted ${binder.name}; its copies are now unassigned.`);
+      setNotice(`Deleted ${location.name}; its copies are now unassigned.`);
     } catch (error) {
-      setBinderError(getErrorMessage(error));
+      setLocationError(getErrorMessage(error));
     } finally {
-      setBinderBusy(false);
+      setLocationBusy(false);
     }
   }
 
-  function closeBinderManager() {
-    if (binderBusy) {
+  function closeLocationManager() {
+    if (locationBusy) {
       return;
     }
-    setBinderManagerOpen(false);
-    setEditingBinderId(null);
-    setEditingBinderDraft(emptyBinderDraft);
-    setBinderError("");
+    setLocationManagerOpen(false);
+    setEditingLocationId(null);
+    setEditingLocationDraft(emptyLocationDraft);
+    setLocationError("");
   }
 
   function openSettingsDialog() {
@@ -1989,11 +1998,11 @@ export default function CollectionManager({
     if (bulkLanguage.trim()) {
       updates.language = bulkLanguage.trim();
     }
-    if (bulkBinder !== "unchanged") {
-      updates.binder_id =
-        bulkBinder === "unassigned"
+    if (bulkLocation !== "unchanged") {
+      updates.location_id =
+        bulkLocation === "unassigned"
           ? null
-          : Number(bulkBinder.slice("binder:".length));
+          : Number(bulkLocation.slice("location:".length));
     }
 
     if (Object.keys(updates).length === 0) {
@@ -2016,7 +2025,7 @@ export default function CollectionManager({
       setBulkCondition("");
       setBulkFinish("");
       setBulkLanguage("");
-      setBulkBinder("unchanged");
+      setBulkLocation("unchanged");
     } catch (error) {
       setBulkError(getErrorMessage(error));
     } finally {
@@ -2024,11 +2033,11 @@ export default function CollectionManager({
     }
   }
 
-  async function handleDeckListAssigned(copyCount: number, binder: Binder) {
+  async function handleDeckListAssigned(copyCount: number, location: Location) {
     await refreshCollection();
     setDeckListOpen(false);
     setNotice(
-      `Assigned ${copyCount.toLocaleString()} ${copyCount === 1 ? "copy" : "copies"} to ${binder.name}.`
+      `Assigned ${copyCount.toLocaleString()} ${copyCount === 1 ? "copy" : "copies"} to ${location.name}.`
     );
   }
 
@@ -2056,6 +2065,30 @@ export default function CollectionManager({
     } finally {
       setBusy(false);
     }
+  }
+
+  function renderLocationLink(location: Location) {
+    const isSelected = selectedLocationView === `location:${location.id}`;
+    return (
+      <Link
+        className={`side-navigation-link location-navigation-link${isSelected ? " selected" : ""}`}
+        href={`/locations/${location.id}`}
+        key={location.id}
+        aria-current={isSelected ? "page" : undefined}
+        title={
+          location.kind === "deck"
+            ? "Deck"
+            : storageTypeLabel(location.storage_type)
+        }
+      >
+        <LocationIcon
+          kind={location.kind}
+          storageType={location.storage_type}
+          color={location.color}
+        />
+        <span className="side-navigation-name">{location.name}</span>
+      </Link>
+    );
   }
 
   return (
@@ -2086,18 +2119,18 @@ export default function CollectionManager({
               Overview
             </Link>
             <Link
-              className={`side-navigation-link${selectedBinderView === "all" ? " selected" : ""}`}
+              className={`side-navigation-link${selectedLocationView === "all" ? " selected" : ""}`}
               href="/collection"
-              aria-current={selectedBinderView === "all" ? "page" : undefined}
+              aria-current={selectedLocationView === "all" ? "page" : undefined}
             >
               <span aria-hidden="true">▤</span>
               All collection
             </Link>
             <Link
-              className={`side-navigation-link${selectedBinderView === "unassigned" ? " selected" : ""}`}
+              className={`side-navigation-link${selectedLocationView === "unassigned" ? " selected" : ""}`}
               href="/unassigned"
               aria-current={
-                selectedBinderView === "unassigned" ? "page" : undefined
+                selectedLocationView === "unassigned" ? "page" : undefined
               }
             >
               <span aria-hidden="true">▤</span>
@@ -2111,39 +2144,33 @@ export default function CollectionManager({
               <span aria-hidden="true">↺</span>
               History
             </Link>
-            <p className="side-navigation-label side-navigation-binders">
-              BINDERS
+            <p className="side-navigation-label side-navigation-locations">
+              LOCATIONS
             </p>
-            {binders.map((binder) => {
-              const isSelected =
-                selectedBinderView === `binder:${binder.id}`;
-              return (
-                <Link
-                  className={`side-navigation-link binder-navigation-link${isSelected ? " selected" : ""}`}
-                  href={`/binders/${binder.id}`}
-                  key={binder.id}
-                  aria-current={isSelected ? "page" : undefined}
-                >
-                  <span
-                    className="side-navigation-color"
-                    style={{ backgroundColor: binder.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="side-navigation-name">{binder.name}</span>
-                </Link>
-              );
-            })}
+            {locations
+              .filter((location) => location.kind !== "deck")
+              .map(renderLocationLink)}
+            <p className="side-navigation-label side-navigation-decks">
+              DECKS
+            </p>
+            {locations.some((location) => location.kind === "deck") ? (
+              locations
+                .filter((location) => location.kind === "deck")
+                .map(renderLocationLink)
+            ) : (
+              <p className="side-navigation-empty">No decks yet</p>
+            )}
             <button
               type="button"
               className="side-navigation-manage"
               onClick={() => {
-                setBinderError("");
-                setBinderManagerOpen(true);
+                setLocationError("");
+                setLocationManagerOpen(true);
               }}
-              disabled={binderBusy}
+              disabled={locationBusy}
             >
               <span aria-hidden="true">＋</span>
-              Manage binders
+              Manage locations
             </button>
           </nav>
         </aside>
@@ -2151,19 +2178,19 @@ export default function CollectionManager({
         <div className="workspace-content">
       <section className="hero">
         <div className="hero-copy">
-          <p className="eyebrow">THE BINDER</p>
+          <p className="eyebrow">THE COLLECTION</p>
           <h1>
             {isDashboard
               ? "Collection overview"
               : isHistory
                 ? "History"
-                : activeBinder?.name ?? activeBinderName}
+                : activeLocation?.name ?? activeLocationName}
           </h1>
           <p className="hero-description">
             {isDashboard
               ? "Your collection at a glance."
               : isHistory
-                ? "Every change to your copies and binders, and the way back."
+                ? "Every change to your copies and locations, and the way back."
                 : "Every printing, every copy, all in one place."}
           </p>
         </div>
@@ -2259,15 +2286,15 @@ export default function CollectionManager({
             type="button"
             className="secondary-button"
             onClick={() => {
-              setBinderError("");
-              setBinderManagerOpen(true);
+              setLocationError("");
+              setLocationManagerOpen(true);
             }}
-            disabled={binderBusy}
+            disabled={locationBusy}
           >
-            Manage binders
+            Manage locations
           </button>
         </div>
-        <div className="portfolio-chart" aria-label="Value share by binder">
+        <div className="portfolio-chart" aria-label="Value share by location">
           <div
             className="portfolio-donut"
             role="img"
@@ -2298,51 +2325,51 @@ export default function CollectionManager({
             current market price and are excluded from the total.
           </p>
         )}
-        <div className="binder-dashboard-heading">
+        <div className="location-dashboard-heading">
           <div>
-            <p className="eyebrow">YOUR BINDERS</p>
-            <h3>Binders</h3>
+            <p className="eyebrow">YOUR LOCATIONS</p>
+            <h3>Locations</h3>
           </div>
-          {binders.length > 0 && (
-            <label className="binder-dashboard-search">
+          {locations.length > 0 && (
+            <label className="location-dashboard-search">
               <span className="search-icon" aria-hidden="true">
                 ⌕
               </span>
               <input
                 type="search"
-                aria-label="Search binders"
-                placeholder="Search binders"
-                value={binderDashboardQuery}
+                aria-label="Search locations"
+                placeholder="Search locations"
+                value={locationDashboardQuery}
                 onChange={(event) =>
-                  setBinderDashboardQuery(event.target.value)
+                  setLocationDashboardQuery(event.target.value)
                 }
               />
             </label>
           )}
         </div>
-        {binders.length === 0 ? (
-          <div className="binder-dashboard-empty">
-            <p>Create a binder to group your cards and track its value.</p>
+        {locations.length === 0 ? (
+          <div className="location-dashboard-empty">
+            <p>Create a location to group your cards and track its value.</p>
             <button
               type="button"
               className="secondary-button"
               onClick={() => {
-                setBinderError("");
-                setBinderManagerOpen(true);
+                setLocationError("");
+                setLocationManagerOpen(true);
               }}
             >
-              Create a binder
+              Create a location
             </button>
           </div>
-        ) : visibleBinders.length === 0 ? (
-          <p className="binder-dashboard-empty">
-            No binders match &quot;{binderDashboardQuery.trim()}&quot;.
+        ) : visibleLocations.length === 0 ? (
+          <p className="location-dashboard-empty">
+            No locations match &quot;{locationDashboardQuery.trim()}&quot;.
           </p>
         ) : (
-          <div className="binder-dashboard-list">
-            {visibleBinders.map((binder) => {
+          <div className="location-dashboard-list">
+            {visibleLocations.map((location) => {
               const segment = portfolioSegmentsByKey.get(
-                `binder:${binder.id}`
+                `location:${location.id}`
               );
               if (!segment) {
                 return null;
@@ -2350,15 +2377,15 @@ export default function CollectionManager({
 
               return (
                 <Link
-                  className={`binder-dashboard-card${selectedBinderView === segment.key ? " selected" : ""}`}
-                  key={binder.id}
-                  href={`/binders/${binder.id}`}
-                  aria-current={selectedBinderView === segment.key ? "page" : undefined}
+                  className={`location-dashboard-card${selectedLocationView === segment.key ? " selected" : ""}`}
+                  key={location.id}
+                  href={`/locations/${location.id}`}
+                  aria-current={selectedLocationView === segment.key ? "page" : undefined}
                 >
-                  <span className="binder-dashboard-art" aria-hidden="true">
-                    {binder.cover_image_uri && (
+                  <span className="location-dashboard-art" aria-hidden="true">
+                    {location.cover_image_uri && (
                       <Image
-                        src={binder.cover_image_uri}
+                        src={location.cover_image_uri}
                         alt=""
                         width={880}
                         height={180}
@@ -2367,18 +2394,18 @@ export default function CollectionManager({
                     )}
                   </span>
                   <span
-                    className="binder-dashboard-accent"
-                    style={{ backgroundColor: binder.color }}
+                    className="location-dashboard-accent"
+                    style={{ backgroundColor: location.color }}
                     aria-hidden="true"
                   />
-                  <span className="binder-dashboard-copy">
-                    <strong>{binder.name}</strong>
+                  <span className="location-dashboard-copy">
+                    <strong>{location.name}</strong>
                     <small>
                       {segment.copies.toLocaleString()}{" "}
                       {segment.copies === 1 ? "card" : "cards"}
                     </small>
                   </span>
-                  <span className="binder-dashboard-value">
+                  <span className="location-dashboard-value">
                     <strong>
                       {formatEuroAmount(segment.value) ?? "€0.00"}
                     </strong>
@@ -2399,24 +2426,24 @@ export default function CollectionManager({
       </section>}
 
       {isHistory && (
-        <HistoryView onChanged={refreshCollectionAndBinders} />
+        <HistoryView onChanged={refreshCollectionAndLocations} />
       )}
 
       {isCollectionView && <section className="collection-section">
         <div className="section-heading">
           <div className="inventory-heading">
-            {activeBinder && (
+            {activeLocation && (
               <div
-                className="selected-binder-cover"
+                className="selected-location-cover"
                 style={{
-                  backgroundColor: activeBinder.color,
-                  borderColor: activeBinder.color,
+                  backgroundColor: activeLocation.color,
+                  borderColor: activeLocation.color,
                 }}
               >
-                {activeBinder.cover_image_uri && (
+                {activeLocation.cover_image_uri && (
                   <Image
-                    src={activeBinder.cover_image_uri}
-                    alt={`${activeBinder.name} cover artwork`}
+                    src={activeLocation.cover_image_uri}
+                    alt={`${activeLocation.name} cover artwork`}
                     width={420}
                     height={170}
                     unoptimized
@@ -2427,11 +2454,11 @@ export default function CollectionManager({
             <div>
               <p className="eyebrow">YOUR INVENTORY</p>
               <h2>
-                {selectedBinderView === "all"
+                {selectedLocationView === "all"
                   ? "Cards on the shelf"
-                  : selectedBinderView === "unassigned"
+                  : selectedLocationView === "unassigned"
                     ? "Unassigned copies"
-                    : `Cards in ${activeBinderName}`}
+                    : `Cards in ${activeLocationName}`}
               </h2>
             </div>
           </div>
@@ -3221,7 +3248,7 @@ export default function CollectionManager({
                   setBulkCondition("");
                   setBulkFinish("");
                   setBulkLanguage("");
-                  setBulkBinder("unchanged");
+                  setBulkLocation("unchanged");
                   setBulkEditOpen(true);
                 }}
                 disabled={busy || selectedCopyIds.length === 0}
@@ -3390,14 +3417,14 @@ export default function CollectionManager({
             <span className="empty-mark" aria-hidden="true">✳</span>
             <h3>
               {collection.length === 0
-                ? "A binder full of possibility"
+                ? "A collection full of possibility"
                 : hasActiveSearch
                   ? "No cards match that search"
-                  : selectedBinderView === "unassigned"
+                  : selectedLocationView === "unassigned"
                     ? "No unassigned copies"
-                    : selectedBinderView === "all"
+                    : selectedLocationView === "all"
                       ? "No cards match that search"
-                      : `No cards in ${activeBinderName}`}
+                      : `No cards in ${activeLocationName}`}
             </h3>
             <p>
               {collection.length
@@ -3405,11 +3432,11 @@ export default function CollectionManager({
                   ? searchMode === "scryfall"
                     ? "Try another Scryfall query."
                     : "Try a different card name or adjust your filters."
-                  : selectedBinderView === "unassigned"
-                    ? "All of your copies are already assigned to a binder."
-                    : selectedBinderView === "all"
+                  : selectedLocationView === "unassigned"
+                    ? "All of your copies are already assigned to a location."
+                    : selectedLocationView === "all"
                       ? "Try a different card name or adjust your filters."
-                      : "Assign copies to this binder from the collection or bulk-edit tools."
+                      : "Assign copies to this location from the collection or bulk-edit tools."
                 : "Start your collection by adding your first card."}
             </p>
             {collection.length === 0 && (
@@ -3427,50 +3454,69 @@ export default function CollectionManager({
         <span>A LITTLE ORDER FOR YOUR MAGIC</span>
       </footer>
 
-      {binderManagerOpen && (
+      {locationManagerOpen && (
         <Modal
-          className="binder-manager-modal"
-          titleId="binder-manager-title"
+          className="location-manager-modal"
+          titleId="location-manager-title"
           eyebrow="ORGANIZE YOUR COPIES"
-          title={editingBinderId === null ? "Manage binders" : "Edit binder"}
-          busy={binderBusy}
-          onClose={closeBinderManager}
+          title={editingLocationId === null ? "Manage locations" : "Edit location"}
+          busy={locationBusy}
+          onClose={closeLocationManager}
         >
-          {editingBinderId === null ? (
+          {editingLocationId === null ? (
             <>
               <p className="import-description">
-                Each copy can belong to one binder. Deleting a binder keeps
+                Each copy can belong to one location. Deleting a location keeps
                 its cards and moves those copies to Unassigned.
               </p>
               <form
-                className="binder-create-form"
-                onSubmit={handleCreateBinder}
+                className="location-create-form"
+                onSubmit={handleCreateLocation}
               >
-                <div className="binder-draft-controls">
+                <div className="location-draft-controls">
                   <label className="field">
-                    <span>New binder name</span>
+                    <span>New location name</span>
                     <input
                       type="text"
                       maxLength={80}
                       autoComplete="off"
-                      placeholder="e.g. Modern deck"
-                      value={newBinderDraft.name}
+                      placeholder="e.g. Trade binder"
+                      value={newLocationDraft.name}
                       onChange={(event) =>
-                        setNewBinderDraft((current) => ({
+                        setNewLocationDraft((current) => ({
                           ...current,
                           name: event.target.value,
                         }))
                       }
                     />
                   </label>
-                  <label className="field binder-color-field">
+                  <label className="field">
+                    <span>Type</span>
+                    <select
+                      aria-label="New location type"
+                      value={newLocationDraft.storage_type}
+                      onChange={(event) =>
+                        setNewLocationDraft((current) => ({
+                          ...current,
+                          storage_type: event.target.value as StorageType,
+                        }))
+                      }
+                    >
+                      {STORAGE_TYPES.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field location-color-field">
                     <span>Color</span>
                     <input
                       type="color"
-                      aria-label="New binder color"
-                      value={newBinderDraft.color}
+                      aria-label="New location color"
+                      value={newLocationDraft.color}
                       onChange={(event) =>
-                        setNewBinderDraft((current) => ({
+                        setNewLocationDraft((current) => ({
                           ...current,
                           color: event.target.value,
                         }))
@@ -3478,23 +3524,23 @@ export default function CollectionManager({
                     />
                   </label>
                 </div>
-                <div className="binder-cover-controls">
-                  <BinderCoverPreview binder={newBinderDraft} />
+                <div className="location-cover-controls">
+                  <LocationCoverPreview location={newLocationDraft} />
                   <div>
                     <button
                       type="button"
                       className="secondary-button"
-                      onClick={() => openBinderCoverPicker("new")}
-                      disabled={binderBusy}
+                      onClick={() => openLocationCoverPicker("new")}
+                      disabled={locationBusy}
                     >
                       Choose cover art
                     </button>
-                    {newBinderDraft.cover_printing_id !== null && (
+                    {newLocationDraft.cover_printing_id !== null && (
                       <button
                         type="button"
                         className="text-button"
-                        onClick={() => handleClearBinderCover("new")}
-                        disabled={binderBusy}
+                        onClick={() => handleClearLocationCover("new")}
+                        disabled={locationBusy}
                       >
                         Clear
                       </button>
@@ -3503,31 +3549,31 @@ export default function CollectionManager({
                 </div>
                 <button
                   className="primary-button"
-                  disabled={binderBusy || !newBinderDraft.name.trim()}
+                  disabled={locationBusy || !newLocationDraft.name.trim()}
                 >
-                  {binderBusy ? "Saving..." : "Create binder"}
+                  {locationBusy ? "Saving..." : "Create location"}
                 </button>
               </form>
-              <div className="binder-manager-list">
-                {binders.length === 0 ? (
-                  <p className="binder-manager-empty">
-                    No binders yet. Create one to start organizing copies.
+              <div className="location-manager-list">
+                {locations.length === 0 ? (
+                  <p className="location-manager-empty">
+                    No locations yet. Create one to start organizing copies.
                   </p>
                 ) : (
-                  binders.map((binder) => (
-                    <div className="binder-manager-row" key={binder.id}>
-                      <div className="binder-row-summary">
+                  locations.map((location) => (
+                    <div className="location-manager-row" key={location.id}>
+                      <div className="location-row-summary">
                         <span
-                          className="binder-row-color"
-                          style={{ backgroundColor: binder.color }}
+                          className="location-row-color"
+                          style={{ backgroundColor: location.color }}
                         />
                         <span
-                          className="binder-row-cover"
-                          style={{ backgroundColor: `${binder.color}30` }}
+                          className="location-row-cover"
+                          style={{ backgroundColor: `${location.color}30` }}
                         >
-                          {binder.cover_image_uri && (
+                          {location.cover_image_uri && (
                             <Image
-                              src={binder.cover_image_uri}
+                              src={location.cover_image_uri}
                               alt=""
                               width={160}
                               height={72}
@@ -3535,42 +3581,51 @@ export default function CollectionManager({
                             />
                           )}
                         </span>
-                        <span className="binder-row-copy">
-                          <strong>{binder.name}</strong>
+                        <span className="location-row-copy">
+                          <strong>
+                            <LocationIcon
+                              kind={location.kind}
+                              storageType={location.storage_type}
+                              color={location.color}
+                            />
+                            {location.name}
+                          </strong>
                           <small>
-                            {binder.cover_card_name
-                              ? `${binder.cover_card_name}${binder.cover_set_code ? ` · ${binder.cover_set_code.toUpperCase()}` : ""}`
+                            {storageTypeLabel(location.storage_type)} ·{" "}
+                            {location.cover_card_name
+                              ? `${location.cover_card_name}${location.cover_set_code ? ` · ${location.cover_set_code.toUpperCase()}` : ""}`
                               : "No cover art selected"}
                           </small>
                         </span>
                       </div>
-                      <div className="binder-row-actions">
+                      <div className="location-row-actions">
                         <button
                           type="button"
                           className="text-button"
                           onClick={() => {
-                            setEditingBinderId(binder.id);
-                            setEditingBinderDraft({
-                              name: binder.name,
-                              color: binder.color,
-                              cover_printing_id: binder.cover_printing_id,
-                              cover_image_uri: binder.cover_image_uri,
-                              cover_card_name: binder.cover_card_name,
-                              cover_set_code: binder.cover_set_code,
+                            setEditingLocationId(location.id);
+                            setEditingLocationDraft({
+                              name: location.name,
+                              color: location.color,
+                              storage_type: location.storage_type ?? "other",
+                              cover_printing_id: location.cover_printing_id,
+                              cover_image_uri: location.cover_image_uri,
+                              cover_card_name: location.cover_card_name,
+                              cover_set_code: location.cover_set_code,
                               cover_collector_number:
-                                binder.cover_collector_number,
+                                location.cover_collector_number,
                             });
-                            setBinderError("");
+                            setLocationError("");
                           }}
-                          disabled={binderBusy}
+                          disabled={locationBusy}
                         >
-                          Edit binder
+                          Edit location
                         </button>
                         <button
                           type="button"
                           className="text-button danger-text-button"
-                          onClick={() => void handleDeleteBinder(binder)}
-                          disabled={binderBusy}
+                          onClick={() => void handleDeleteLocation(location)}
+                          disabled={locationBusy}
                         >
                           Delete
                         </button>
@@ -3580,63 +3635,82 @@ export default function CollectionManager({
                 )}
               </div>
             </>
-          ) : editingBinder ? (
+          ) : editingLocation ? (
             <>
               <button
                 type="button"
-                className="secondary-button binder-editor-back"
+                className="secondary-button location-editor-back"
                 onClick={() => {
-                  setEditingBinderId(null);
-                  setEditingBinderDraft(emptyBinderDraft);
-                  setBinderError("");
+                  setEditingLocationId(null);
+                  setEditingLocationDraft(emptyLocationDraft);
+                  setLocationError("");
                 }}
-                disabled={binderBusy}
+                disabled={locationBusy}
               >
-                Back to binders
+                Back to locations
               </button>
               <form
-                className="binder-edit-form"
+                className="location-edit-form"
                 onSubmit={(event) =>
-                  handleSaveBinder(event, editingBinder.id)
+                  handleSaveLocation(event, editingLocation.id)
                 }
               >
-                <div className="binder-editor-heading">
+                <div className="location-editor-heading">
                   <div>
-                    <span className="eyebrow">EDITING BINDER</span>
-                    <strong>{editingBinder.name}</strong>
+                    <span className="eyebrow">EDITING LOCATION</span>
+                    <strong>{editingLocation.name}</strong>
                   </div>
                   <span
-                    className="binder-editor-color-chip"
+                    className="location-editor-color-chip"
                     style={{
-                      backgroundColor: editingBinderDraft.color,
+                      backgroundColor: editingLocationDraft.color,
                     }}
                     aria-hidden="true"
                   />
                 </div>
-                <div className="binder-editor-fields">
+                <div className="location-editor-fields">
                   <label className="field">
-                    <span>Binder name</span>
+                    <span>Location name</span>
                     <input
                       type="text"
-                      aria-label={`Rename ${editingBinder.name}`}
+                      aria-label={`Rename ${editingLocation.name}`}
                       maxLength={80}
-                      value={editingBinderDraft.name}
+                      value={editingLocationDraft.name}
                       onChange={(event) =>
-                        setEditingBinderDraft((current) => ({
+                        setEditingLocationDraft((current) => ({
                           ...current,
                           name: event.target.value,
                         }))
                       }
                     />
                   </label>
-                  <label className="field binder-color-field">
-                    <span>Binder color</span>
+                  <label className="field">
+                    <span>Type</span>
+                    <select
+                      aria-label={`${editingLocation.name} type`}
+                      value={editingLocationDraft.storage_type}
+                      onChange={(event) =>
+                        setEditingLocationDraft((current) => ({
+                          ...current,
+                          storage_type: event.target.value as StorageType,
+                        }))
+                      }
+                    >
+                      {STORAGE_TYPES.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field location-color-field">
+                    <span>Location color</span>
                     <input
                       type="color"
-                      aria-label={`${editingBinder.name} color`}
-                      value={editingBinderDraft.color}
+                      aria-label={`${editingLocation.name} color`}
+                      value={editingLocationDraft.color}
                       onChange={(event) =>
-                        setEditingBinderDraft((current) => ({
+                        setEditingLocationDraft((current) => ({
                           ...current,
                           color: event.target.value,
                         }))
@@ -3644,34 +3718,34 @@ export default function CollectionManager({
                     />
                   </label>
                 </div>
-                <div className="binder-editor-cover">
-                  <div className="binder-editor-section-heading">
+                <div className="location-editor-cover">
+                  <div className="location-editor-section-heading">
                     <strong>Cover artwork</strong>
                     <span>
-                      Used to identify this binder in your collection.
+                      Used to identify this location in your collection.
                     </span>
                   </div>
-                  <div className="binder-cover-controls">
-                    <BinderCoverPreview binder={editingBinderDraft} />
+                  <div className="location-cover-controls">
+                    <LocationCoverPreview location={editingLocationDraft} />
                     <div>
                       <button
                         type="button"
                         className="secondary-button"
                         onClick={() =>
-                          openBinderCoverPicker(editingBinder.id)
+                          openLocationCoverPicker(editingLocation.id)
                         }
-                        disabled={binderBusy}
+                        disabled={locationBusy}
                       >
                         Choose artwork
                       </button>
-                      {editingBinderDraft.cover_printing_id !== null && (
+                      {editingLocationDraft.cover_printing_id !== null && (
                         <button
                           type="button"
                           className="text-button"
                           onClick={() =>
-                            handleClearBinderCover(editingBinder.id)
+                            handleClearLocationCover(editingLocation.id)
                           }
-                          disabled={binderBusy}
+                          disabled={locationBusy}
                         >
                           Remove cover
                         </button>
@@ -3679,24 +3753,24 @@ export default function CollectionManager({
                     </div>
                   </div>
                 </div>
-                <div className="binder-edit-actions">
+                <div className="location-edit-actions">
                   <button
                     className="primary-button"
                     disabled={
-                      binderBusy || !editingBinderDraft.name.trim()
+                      locationBusy || !editingLocationDraft.name.trim()
                     }
                   >
-                    {binderBusy ? "Saving..." : "Save changes"}
+                    {locationBusy ? "Saving..." : "Save changes"}
                   </button>
                   <button
                     type="button"
                     className="secondary-button"
                     onClick={() => {
-                      setEditingBinderId(null);
-                      setEditingBinderDraft(emptyBinderDraft);
-                      setBinderError("");
+                      setEditingLocationId(null);
+                      setEditingLocationDraft(emptyLocationDraft);
+                      setLocationError("");
                     }}
-                    disabled={binderBusy}
+                    disabled={locationBusy}
                   >
                     Cancel
                   </button>
@@ -3705,21 +3779,21 @@ export default function CollectionManager({
             </>
           ) : (
             <p className="inline-error" role="alert">
-              This binder is no longer available.
+              This location is no longer available.
             </p>
           )}
-          {binderError && (
+          {locationError && (
             <p className="inline-error" role="alert">
-              {binderError}
+              {locationError}
             </p>
           )}
-          {editingBinderId === null && (
+          {editingLocationId === null && (
             <div className="modal-actions">
               <button
                 type="button"
                 className="secondary-button"
-                onClick={closeBinderManager}
-                disabled={binderBusy}
+                onClick={closeLocationManager}
+                disabled={locationBusy}
               >
                 Done
               </button>
@@ -3728,53 +3802,53 @@ export default function CollectionManager({
         </Modal>
       )}
 
-      {binderCoverPickerOpen && (
+      {locationCoverPickerOpen && (
         <Modal
-          className="binder-image-modal"
-          backdropClassName="binder-cover-backdrop"
-          titleId="binder-cover-title"
+          className="location-image-modal"
+          backdropClassName="location-cover-backdrop"
+          titleId="location-cover-title"
           eyebrow="SELECT A PRINTING"
           title="Choose cover artwork"
           busy={coverPickerBusy}
-          onClose={closeBinderCoverPicker}
+          onClose={closeLocationCoverPicker}
         >
           <p className="import-description">
-            Search for a card, then choose its printing. The binder uses
+            Search for a card, then choose its printing. The location uses
             Scryfall&apos;s artwork-only crop rather than the full card frame.
           </p>
-          {!binderImageCard && (
+          {!locationImageCard && (
             <>
               <form
-                className="binder-image-search"
-                onSubmit={handleSearchBinderImage}
+                className="location-image-search"
+                onSubmit={handleSearchLocationImage}
               >
                 <label className="search-field">
                   <span aria-hidden="true" className="search-icon">⌕</span>
                   <input
                     autoFocus
-                    aria-label="Search cards for binder cover"
+                    aria-label="Search cards for location cover"
                     placeholder="Search card names..."
-                    value={binderImageQuery}
+                    value={locationImageQuery}
                     onChange={(event) =>
-                      setBinderImageQuery(event.target.value)
+                      setLocationImageQuery(event.target.value)
                     }
                   />
                 </label>
                 <button
                   className="primary-button"
-                  disabled={binderImageLoading}
+                  disabled={locationImageLoading}
                 >
-                  {binderImageLoading ? "Searching..." : "Search"}
+                  {locationImageLoading ? "Searching..." : "Search"}
                 </button>
               </form>
-              {binderImageResults.length > 0 && (
-                <div className="binder-image-results">
-                  {binderImageResults.map((card) => (
+              {locationImageResults.length > 0 && (
+                <div className="location-image-results">
+                  {locationImageResults.map((card) => (
                     <button
                       type="button"
-                      className="binder-image-result"
+                      className="location-image-result"
                       key={`${card.oracle_id ?? card.id}-${card.id}`}
-                      onClick={() => handleSelectBinderImageCard(card)}
+                      onClick={() => handleSelectLocationImageCard(card)}
                       disabled={coverPickerBusy}
                     >
                       <strong>{card.name}</strong>
@@ -3787,47 +3861,47 @@ export default function CollectionManager({
               )}
             </>
           )}
-          {binderImageCard && (
-            <div className="binder-image-printings-view">
+          {locationImageCard && (
+            <div className="location-image-printings-view">
               <button
                 type="button"
                 className="text-button"
-                onClick={returnToBinderImageResults}
+                onClick={returnToLocationImageResults}
                 disabled={coverPickerBusy}
               >
                 ← Back to search results
               </button>
-              <div className="binder-image-printings-heading">
-                <h3>{binderImageCard.name}</h3>
+              <div className="location-image-printings-heading">
+                <h3>{locationImageCard.name}</h3>
                 <span>
                   {coverPrintings.loading
                     ? "Loading printings..."
-                    : `${binderImagePrintings.length} printings`}
+                    : `${locationImagePrintings.length} printings`}
                 </span>
               </div>
               {!coverPrintings.loading &&
-                binderImagePrintings.length === 0 &&
+                locationImagePrintings.length === 0 &&
                 !coverPickerError && (
                   <p className="search-status">
                     No printings were found in the local catalog.
                   </p>
                 )}
-              <div className="binder-printing-grid">
-                {binderImagePrintings.map((printing) => {
+              <div className="location-printing-grid">
+                {locationImagePrintings.map((printing) => {
                   const artCrop = printing.image_uris?.art_crop;
                   return (
                     <button
                       type="button"
-                      className="binder-printing-choice"
+                      className="location-printing-choice"
                       key={printing.printing_id ?? printing.id}
-                      onClick={() => handleChooseBinderCover(printing)}
+                      onClick={() => handleChooseLocationCover(printing)}
                       disabled={
                         coverPickerBusy ||
                         printing.printing_id === undefined ||
                         !artCrop
                       }
                     >
-                      <span className="binder-printing-art">
+                      <span className="location-printing-art">
                         {artCrop ? (
                           <Image
                             src={artCrop}
@@ -3840,7 +3914,7 @@ export default function CollectionManager({
                           <span>No artwork crop</span>
                         )}
                       </span>
-                      <span className="binder-printing-meta">
+                      <span className="location-printing-meta">
                         <strong>{printing.set_name}</strong>
                         <small>
                           {printing.set.toUpperCase()} · #
@@ -3865,7 +3939,7 @@ export default function CollectionManager({
             <button
               type="button"
               className="secondary-button"
-              onClick={closeBinderCoverPicker}
+              onClick={closeLocationCoverPicker}
               disabled={coverPickerBusy}
             >
               Cancel
@@ -3886,7 +3960,7 @@ export default function CollectionManager({
       {isExportOpen && (
         <ExportDialog
           collection={collection}
-          binders={binders}
+          locations={locations}
           onClose={() => setIsExportOpen(false)}
         />
       )}
@@ -3942,16 +4016,16 @@ export default function CollectionManager({
               </label>
             </div>
             <label className="field">
-              <span>Binder</span>
+              <span>Location</span>
               <select
-                value={bulkBinder}
-                onChange={(event) => setBulkBinder(event.target.value)}
+                value={bulkLocation}
+                onChange={(event) => setBulkLocation(event.target.value)}
               >
                 <option value="unchanged">Leave unchanged</option>
                 <option value="unassigned">Unassigned</option>
-                {binders.map((binder) => (
-                  <option key={binder.id} value={`binder:${binder.id}`}>
-                    {binder.name}
+                {locations.map((location) => (
+                  <option key={location.id} value={`location:${location.id}`}>
+                    {location.name}
                   </option>
                 ))}
               </select>
@@ -3980,8 +4054,8 @@ export default function CollectionManager({
       {deckListOpen && (
         <DeckListDialog
           collection={collection}
-          binders={binders}
-          initialBinderId={activeBinder?.id ?? null}
+          locations={locations}
+          initialLocationId={activeLocation?.id ?? null}
           onClose={() => setDeckListOpen(false)}
           onAssigned={handleDeckListAssigned}
         />
@@ -3991,7 +4065,7 @@ export default function CollectionManager({
         <Modal
           className="add-modal"
           titleId="add-title"
-          eyebrow="GROW YOUR BINDER"
+          eyebrow="GROW YOUR COLLECTION"
           title="Add a card"
           busy={busy}
           onClose={() => setIsAddOpen(false)}
@@ -4238,7 +4312,7 @@ export default function CollectionManager({
               <CopyFields
                 draft={addDraft}
                 onChange={handleAddDraftChange}
-                binders={binders}
+                locations={locations}
               />
               {dialogError && <p className="inline-error">{dialogError}</p>}
               <div className="modal-actions">
@@ -4450,7 +4524,7 @@ export default function CollectionManager({
                     <CopyFields
                       draft={editDraft}
                       onChange={setEditDraft}
-                      binders={binders}
+                      locations={locations}
                     />
                     <button className="primary-button" disabled={busy}>
                       {busy ? "Saving..." : "Save changes"}

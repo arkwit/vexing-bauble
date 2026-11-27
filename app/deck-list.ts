@@ -14,7 +14,7 @@ export interface CardVersion {
   printing: Printing;
   finish: string;
   language: string;
-  binderId: number | null;
+  locationId: number | null;
   copyIds: number[];
 }
 
@@ -162,7 +162,7 @@ function collectVersions(cards: Card[]) {
           printing.id,
           copy.finish,
           copy.language,
-          copy.binder_id ?? "none",
+          copy.location_id ?? "none",
         ].join("|");
         let version = versions.get(key);
         if (!version) {
@@ -172,7 +172,7 @@ function collectVersions(cards: Card[]) {
             printing,
             finish: copy.finish,
             language: copy.language,
-            binderId: copy.binder_id,
+            locationId: copy.location_id,
             copyIds: [],
           };
           versions.set(key, version);
@@ -186,14 +186,14 @@ function collectVersions(cards: Card[]) {
 
 /**
  * Matches list lines to owned copies. Each requested copy becomes a slot whose
- * default is, in order: a copy already in the target binder, an unassigned copy
- * of the listed printing, any unassigned copy. Copies in other binders are
+ * default is, in order: a copy already in the target location, an unassigned copy
+ * of the listed printing, any unassigned copy. Copies in other locations are
  * offered but never chosen by default, so nothing is moved unasked.
  */
 export function matchDeckList(
   lines: DeckListLine[],
   collection: Card[],
-  targetBinderId: number
+  targetLocationId: number
 ): DeckListMatch[] {
   const findCards = buildNameIndex(collection);
   const slotsPerCardSet = new Map<string, number>();
@@ -213,9 +213,9 @@ export function matchDeckList(
         version.printing.collector_number.toLocaleLowerCase() ===
           line.collectorNumber);
     const locationRank = (version: CardVersion) =>
-      version.binderId === targetBinderId
+      version.locationId === targetLocationId
         ? 0
-        : version.binderId === null
+        : version.locationId === null
           ? 1
           : 2;
     const versions = collectVersions(cards).sort(
@@ -260,11 +260,11 @@ export function matchDeckList(
   });
 }
 
-/** Copy IDs that must move into the target binder for the chosen versions. */
+/** Copy IDs that must move into the target location for the chosen versions. */
 export function copyIdsToAssign(
   matches: DeckListMatch[],
   selections: Record<string, string>,
-  targetBinderId: number
+  targetLocationId: number
 ) {
   const picks = new Map<string, { version: CardVersion; count: number }>();
   for (const match of matches) {
@@ -272,7 +272,7 @@ export function copyIdsToAssign(
       const version = slot.versions.find(
         (candidate) => candidate.key === selections[slot.id]
       );
-      if (!version || version.binderId === targetBinderId) {
+      if (!version || version.locationId === targetLocationId) {
         continue;
       }
       const pick = picks.get(version.key) ?? { version, count: 0 };

@@ -2,7 +2,7 @@ import unittest
 
 from sqlmodel import select
 
-from models import ActivityLog, Binder, Card, OwnedCopy, Printing
+from models import ActivityLog, Location, Card, OwnedCopy, Printing
 from support import ApiTestCase
 
 
@@ -27,8 +27,8 @@ class ActivityTestCase(ApiTestCase):
                 )
             session.commit()
 
-    def binder(self, name: str) -> int:
-        response = self.client.post("/binders", json={"name": name})
+    def location(self, name: str) -> int:
+        response = self.client.post("/locations", json={"name": name})
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()["id"]
 
@@ -45,17 +45,17 @@ class ActivityTestCase(ApiTestCase):
         return response.json()["id"]
 
     def state(self):
-        """Every copy and binder with all their values."""
+        """Every copy and location with all their values."""
         with self.session() as session:
             copies = [
                 copy.model_dump()
                 for copy in session.exec(select(OwnedCopy).order_by(OwnedCopy.id)).all()
             ]
-            binders = [
-                binder.model_dump()
-                for binder in session.exec(select(Binder).order_by(Binder.id)).all()
+            locations = [
+                location.model_dump()
+                for location in session.exec(select(Location).order_by(Location.id)).all()
             ]
-        return copies, binders
+        return copies, locations
 
     def activity(self):
         response = self.client.get("/activity")
@@ -74,9 +74,9 @@ class ActivityTestCase(ApiTestCase):
 class UndoTests(ActivityTestCase):
     def setUp(self):
         super().setUp()
-        self.box = self.binder("Box")
+        self.box = self.location("Box")
         self.copies = [
-            self.add(1, binder_id=self.box, purchase_price="0.36", purchase_date="2025-09-02"),
+            self.add(1, location_id=self.box, purchase_price="0.36", purchase_date="2025-09-02"),
             self.add(1, finish="Foil", language="German", notes="signed"),
             self.add(2, condition="excellent", purchase_price="12.50"),
         ]
@@ -85,13 +85,13 @@ class UndoTests(ActivityTestCase):
         before = self.state()
         response = self.client.put(
             "/copies/bulk",
-            json={"copy_ids": self.copies, "condition": "Lightly Played", "binder_id": None},
+            json={"copy_ids": self.copies, "condition": "Lightly Played", "location_id": None},
         )
         self.assertEqual(response.status_code, 200, response.text)
         entry = self.latest()
         self.assertEqual(
             entry["summary"],
-            "Changed binder and condition of 3 copies: Counterspell · Lightning Bolt",
+            "Changed condition and location of 3 copies: Counterspell · Lightning Bolt",
         )
         self.assertEqual(entry["undo_effect"], "Puts 3 copies back as they were.")
 
@@ -118,9 +118,9 @@ class UndoTests(ActivityTestCase):
 
         self.undo(entry)
 
-        copies, binders = self.state()
+        copies, locations = self.state()
         self.assertEqual(copies[:3], before[0])
-        self.assertEqual(binders, before[1])
+        self.assertEqual(locations, before[1])
 
     def test_import_is_undone_completely(self):
         before = self.state()
@@ -153,14 +153,14 @@ class UndoTests(ActivityTestCase):
 
         self.assertEqual(self.state(), before)
 
-    def test_deleted_binder_comes_back_with_its_copies(self):
+    def test_deleted_location_comes_back_with_its_copies(self):
         before = self.state()
-        self.assertEqual(self.client.delete(f"/binders/{self.box}").status_code, 200)
+        self.assertEqual(self.client.delete(f"/locations/{self.box}").status_code, 200)
         entry = self.latest()
-        self.assertEqual(entry["summary"], "Deleted the binder Box (1 copy now unassigned)")
+        self.assertEqual(entry["summary"], "Deleted the location Box (1 copy now unassigned)")
         self.assertEqual(
             entry["undo_effect"],
-            "Recreates the binder Box and puts 1 copy back as they were.",
+            "Recreates the location Box and puts 1 copy back as they were.",
         )
 
         self.undo(entry)
@@ -199,55 +199,55 @@ class UndoTests(ActivityTestCase):
 
 class ConflictTests(ActivityTestCase):
     def test_changes_to_other_copies_do_not_block(self):
-        box = self.binder("Box")
+        box = self.location("Box")
         first, second = self.add(1), self.add(2)
         for copy_id in (first, second):
-            self.client.put("/copies/bulk", json={"copy_ids": [copy_id], "binder_id": box})
+            self.client.put("/copies/bulk", json={"copy_ids": [copy_id], "location_id": box})
         later, earlier = self.activity()[:2]
         self.assertEqual(earlier["summary"], "Moved Lightning Bolt (LEA #1) to Box")
-        # Both moved into the same binder; that alone is no conflict.
+        # Both moved into the same location; that alone is no conflict.
         self.assertIsNone(earlier["blocked_by"])
 
         self.undo(earlier)
 
         with self.session() as session:
-            self.assertIsNone(session.get(OwnedCopy, first).binder_id)
-            self.assertEqual(session.get(OwnedCopy, second).binder_id, box)
+            self.assertIsNone(session.get(OwnedCopy, first).location_id)
+            self.assertEqual(session.get(OwnedCopy, second).location_id, box)
 
-    def test_copies_of_a_deleted_binder_wait_for_the_binder(self):
-        box = self.binder("Box")
-        copy_id = self.add(1, binder_id=box)
+    def test_copies_of_a_deleted_location_wait_for_the_location(self):
+        box = self.location("Box")
+        copy_id = self.add(1, location_id=box)
         self.client.post("/copies/bulk-delete", json={"copy_ids": [copy_id]})
-        self.client.delete(f"/binders/{box}")
-        binder_deleted, copy_deleted = self.activity()[:2]
+        self.client.delete(f"/locations/{box}")
+        location_deleted, copy_deleted = self.activity()[:2]
 
         self.assertEqual(
             copy_deleted["blocked_by"],
-            "Undo “Deleted the binder Box” first; it changed the same binder.",
+            "Undo “Deleted the location Box” first; it changed the same location.",
         )
-        self.undo(binder_deleted)
+        self.undo(location_deleted)
         self.undo(copy_deleted)
 
         with self.session() as session:
-            self.assertEqual(session.get(OwnedCopy, copy_id).binder_id, box)
+            self.assertEqual(session.get(OwnedCopy, copy_id).location_id, box)
 
-    def test_binder_name_taken_again_blocks_its_restore(self):
-        box = self.binder("Box")
-        self.client.delete(f"/binders/{box}")
+    def test_location_name_taken_again_blocks_its_restore(self):
+        box = self.location("Box")
+        self.client.delete(f"/locations/{box}")
         entry = self.latest()
-        self.binder("box")
+        self.location("box")
 
         self.assertEqual(
             self.activity()[0]["blocked_by"],
-            "A binder named Box exists again. Rename it, then undo.",
+            "A location named Box exists again. Rename it, then undo.",
         )
         self.undo(entry, 409)
 
-    def test_binder_names_with_braces_are_fine(self):
-        box = self.binder("{copies} box")
+    def test_location_names_with_braces_are_fine(self):
+        box = self.location("{copies} box")
         copy_id = self.add(1)
 
-        self.client.put("/copies/bulk", json={"copy_ids": [copy_id], "binder_id": box})
+        self.client.put("/copies/bulk", json={"copy_ids": [copy_id], "location_id": box})
 
         self.assertEqual(
             self.latest()["summary"], "Moved Lightning Bolt (LEA #1) to {copies} box"

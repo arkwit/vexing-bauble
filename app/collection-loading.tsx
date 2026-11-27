@@ -11,7 +11,7 @@ export default function CollectionLoading() {
       </header>
       <section className="hero">
         <div>
-          <p className="eyebrow">THE BINDER</p>
+          <p className="eyebrow">THE COLLECTION</p>
           <h1>Loading collection</h1>
           <p className="hero-description">Gathering your cards...</p>
         </div>

@@ -5,7 +5,7 @@ import CollectionWorkspace from "../collection-workspace";
 export default function CollectionPage() {
   return (
     <Suspense fallback={<CollectionLoading />}>
-      <CollectionWorkspace initialBinderView="all" />
+      <CollectionWorkspace initialLocationView="all" />
     </Suspense>
   );
 }

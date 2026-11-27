@@ -159,7 +159,7 @@ describe("planManaBoxImport", () => {
   test("copies missing from the export are listed, unassigned and newest first", () => {
     const app = collectionFrom([{ id: "a", qty: 3 }]);
     const copies = app[0].printings[0].copies;
-    copies[2].binder_id = 7; // the newest copy sits in a binder
+    copies[2].location_id = 7; // the newest copy sits in a location
 
     const plan = planManaBoxImport(exportOf([{ id: "a" }]), app);
 

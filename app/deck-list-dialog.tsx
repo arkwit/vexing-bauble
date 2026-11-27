@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Card } from "@/types/card";
-import { updateManyOwnedCopies, type Binder } from "./actions";
+import { updateManyOwnedCopies, type Location } from "./actions";
 import Modal from "./components/modal";
 import VersionPicker, { type VersionTone } from "./components/version-picker";
 import {
@@ -16,18 +16,18 @@ import {
 
 type DeckListDialogProps = {
   collection: Card[];
-  binders: Binder[];
-  initialBinderId: number | null;
+  locations: Location[];
+  initialLocationId: number | null;
   onClose: () => void;
-  onAssigned: (copyCount: number, binder: Binder) => Promise<void>;
+  onAssigned: (copyCount: number, location: Location) => Promise<void>;
 };
 
-type SlotStatus = "assign" | "move" | "in-binder" | "skip";
+type SlotStatus = "assign" | "move" | "in-location" | "skip";
 
 const STATUS_TONES: Record<SlotStatus, VersionTone> = {
   assign: "positive",
   move: "warning",
-  "in-binder": "neutral",
+  "in-location": "neutral",
   skip: "inactive",
 };
 
@@ -41,24 +41,24 @@ function getErrorMessage(error: unknown) {
 
 export default function DeckListDialog({
   collection,
-  binders,
-  initialBinderId,
+  locations,
+  initialLocationId,
   onClose,
   onAssigned,
 }: DeckListDialogProps) {
   const [listText, setListText] = useState("");
-  const [binderId, setBinderId] = useState<number | null>(
-    initialBinderId ?? binders[0]?.id ?? null
+  const [locationId, setLocationId] = useState<number | null>(
+    initialLocationId ?? locations[0]?.id ?? null
   );
   const [matches, setMatches] = useState<DeckListMatch[] | null>(null);
   const [selections, setSelections] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const binder = binders.find((candidate) => candidate.id === binderId) ?? null;
-  const binderNames = useMemo(
-    () => new Map(binders.map((candidate) => [candidate.id, candidate.name])),
-    [binders]
+  const location = locations.find((candidate) => candidate.id === locationId) ?? null;
+  const locationNames = useMemo(
+    () => new Map(locations.map((candidate) => [candidate.id, candidate.name])),
+    [locations]
   );
   const selectionCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -72,7 +72,7 @@ export default function DeckListDialog({
 
   function handleFindCards(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (binderId === null) {
+    if (locationId === null) {
       return;
     }
     const lines = parseDeckList(listText);
@@ -80,7 +80,7 @@ export default function DeckListDialog({
       setError("Paste at least one card, for example “4 Lightning Bolt”.");
       return;
     }
-    const result = matchDeckList(lines, collection, binderId);
+    const result = matchDeckList(lines, collection, locationId);
     setMatches(result);
     setSelections(
       Object.fromEntries(
@@ -93,10 +93,10 @@ export default function DeckListDialog({
   }
 
   async function handleAssign() {
-    if (!matches || !binder) {
+    if (!matches || !location) {
       return;
     }
-    const copyIds = copyIdsToAssign(matches, selections, binder.id);
+    const copyIds = copyIdsToAssign(matches, selections, location.id);
     if (copyIds.length === 0) {
       return;
     }
@@ -104,8 +104,8 @@ export default function DeckListDialog({
     setBusy(true);
     setError("");
     try {
-      await updateManyOwnedCopies(copyIds, { binder_id: binder.id });
-      await onAssigned(copyIds.length, binder);
+      await updateManyOwnedCopies(copyIds, { location_id: location.id });
+      await onAssigned(copyIds.length, location);
     } catch (assignError) {
       setError(getErrorMessage(assignError));
       setBusy(false);
@@ -119,21 +119,21 @@ export default function DeckListDialog({
     if (!version) {
       return "skip";
     }
-    if (version.binderId === binderId) {
-      return "in-binder";
+    if (version.locationId === locationId) {
+      return "in-location";
     }
-    return version.binderId === null ? "assign" : "move";
+    return version.locationId === null ? "assign" : "move";
   }
 
   // Short enough to stay readable in the closed menu: defaults (nonfoil,
   // English, unassigned) are left out.
   function describeVersion(version: CardVersion, available: number) {
     const location =
-      version.binderId === null
+      version.locationId === null
         ? null
-        : version.binderId === binderId
-          ? "in this binder"
-          : `in ${binderNames.get(version.binderId) ?? "another binder"}`;
+        : version.locationId === locationId
+          ? "in this location"
+          : `in ${locationNames.get(version.locationId) ?? "another location"}`;
     const details = [
       `${version.printing.set_code.toUpperCase()} #${version.printing.collector_number}`,
       version.finish !== "Nonfoil" ? version.finish : null,
@@ -151,7 +151,7 @@ export default function DeckListDialog({
       counts[getStatus(slot)] += 1;
       return counts;
     },
-    { assign: 0, move: 0, "in-binder": 0, skip: 0 }
+    { assign: 0, move: 0, "in-location": 0, skip: 0 }
   );
   const assignCount = statusCounts.assign + statusCounts.move;
   const missingMatches = matches?.filter((match) => match.missing > 0) ?? [];
@@ -164,30 +164,30 @@ export default function DeckListDialog({
     <Modal
       className="deck-list-modal"
       titleId="deck-list-title"
-      eyebrow="FILL A BINDER FROM A LIST"
+      eyebrow="FILL A LOCATION FROM A LIST"
       title="Assign deck list"
       busy={busy}
       onClose={onClose}
     >
-      {matches === null || binder === null ? (
+      {matches === null || location === null ? (
         <form className="deck-list-form" onSubmit={handleFindCards}>
           <p className="import-description">
             Paste a deck or card list. Matching copies from your collection
             are shown next, where you can pick which version goes into the
-            binder before anything is changed.
+            location before anything is changed.
           </p>
-          {binders.length === 0 ? (
+          {locations.length === 0 ? (
             <p className="inline-error">
-              You have no binders yet. Create one with Manage binders first.
+              You have no locations yet. Create one with Manage locations first.
             </p>
           ) : (
             <label className="field">
-              <span>Binder</span>
+              <span>Location</span>
               <select
-                value={binderId ?? ""}
-                onChange={(event) => setBinderId(Number(event.target.value))}
+                value={locationId ?? ""}
+                onChange={(event) => setLocationId(Number(event.target.value))}
               >
-                {binders.map((candidate) => (
+                {locations.map((candidate) => (
                   <option key={candidate.id} value={candidate.id}>
                     {candidate.name}
                   </option>
@@ -220,7 +220,7 @@ export default function DeckListDialog({
             </button>
             <button
               className="primary-button"
-              disabled={!listText.trim() || binderId === null}
+              disabled={!listText.trim() || locationId === null}
             >
               Find cards
             </button>
@@ -230,7 +230,7 @@ export default function DeckListDialog({
         <>
           <p className="import-description">
             Choose the version for each card going into{" "}
-            <strong>{binder.name}</strong>. Copies in other binders are only
+            <strong>{location.name}</strong>. Copies in other locations are only
             moved if you pick them.
           </p>
           <div className="deck-list-summary">
@@ -239,11 +239,11 @@ export default function DeckListDialog({
             </span>
             {statusCounts.move > 0 && (
               <span>
-                <strong>{statusCounts.move}</strong> moved from other binders
+                <strong>{statusCounts.move}</strong> moved from other locations
               </span>
             )}
             <span>
-              <strong>{statusCounts["in-binder"]}</strong> already in binder
+              <strong>{statusCounts["in-location"]}</strong> already in location
             </span>
             {statusCounts.skip > 0 && (
               <span>
@@ -300,9 +300,9 @@ export default function DeckListDialog({
                         status === "assign"
                           ? "Will be assigned"
                           : status === "move"
-                            ? `Moves from ${binderNames.get(selected?.binderId ?? -1) ?? "binder"}`
-                            : status === "in-binder"
-                              ? "Already in binder"
+                            ? `Moves from ${locationNames.get(selected?.locationId ?? -1) ?? "location"}`
+                            : status === "in-location"
+                              ? "Already in location"
                               : "Not assigned"
                       }
                       options={[...options, { value: "", label: "Don’t assign" }]}

@@ -12,7 +12,7 @@ from pathlib import Path
 
 RESTORE_NOTE = """Vexing Bauble backup, created {created}.
 
-collection.db is a complete copy of the database: every copy, binder and
+collection.db is a complete copy of the database: every copy, location and
 purchase, plus the card catalog.
 
 To restore it:

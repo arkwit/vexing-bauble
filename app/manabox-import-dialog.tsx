@@ -160,7 +160,7 @@ export default function ManaBoxImportDialog({
     <Modal
       className="import-modal"
       titleId="import-title"
-      eyebrow="BRING YOUR BINDER OVER"
+      eyebrow="BRING YOUR COLLECTION OVER"
       title="Import from ManaBox"
       busy={busy}
       onClose={onClose}
@@ -169,7 +169,7 @@ export default function ManaBoxImportDialog({
         Choose a ManaBox collection CSV export. Copies already in your
         collection are recognized by printing, finish, language and condition,
         so only what is new gets added; existing copies keep their purchase
-        data and binders.
+        data and locations.
       </p>
       <div className="file-picker">
         <div className="file-picker-title">

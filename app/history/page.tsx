@@ -5,7 +5,7 @@ import CollectionWorkspace from "../collection-workspace";
 export default function HistoryPage() {
   return (
     <Suspense fallback={<CollectionLoading />}>
-      <CollectionWorkspace initialBinderView="history" />
+      <CollectionWorkspace initialLocationView="history" />
     </Suspense>
   );
 }

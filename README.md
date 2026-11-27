@@ -30,18 +30,20 @@ finish price is used when available. Purchase prices are treated as EUR;
 ManaBox rows with a non-EUR purchase-price currency are rejected during CSV
 validation.
 
-## Binders
+## Locations
 
-Each physical copy can be assigned to at most one binder. The dashboard shows
-the portfolio chart and binder overview; use the side menu to open All
-collection, Unassigned, or an individual binder. Collection pages contain the
-card list, ManaBox import, and card-addition features. Copies can be assigned
-while adding or editing them, or reassigned in bulk. Deleting a binder
-preserves its copies and moves them to Unassigned.
-Binders can have a custom color and a cover chosen by searching for a card and
-selecting one of its printings; the cover uses the printing's artwork crop.
+Each physical copy is in at most one location: a binder, box, deck box or other
+place to store cards. The dashboard shows the portfolio chart and location
+overview; use the side menu to open All collection, Unassigned, the History or
+an individual location. Collection pages contain the card list, ManaBox import
+and export, and card-addition features. Copies can be assigned while adding or
+editing them, or reassigned in bulk. Deleting a location preserves its copies
+and moves them to Unassigned; the History page can undo it.
+Locations have a type, a custom color and a cover chosen by searching for a
+card and selecting one of its printings; the cover uses the printing's artwork
+crop.
 The dashboard shows total current EUR value, collection change and copy count
-in a color-coded donut chart. Binder cards show each binder's copy count,
+in a color-coded donut chart. Location cards show each location's copy count,
 current value and change; copies without a recorded purchase price are omitted
 from the dashboard's change calculation.
 

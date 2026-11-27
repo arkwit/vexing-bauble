@@ -139,10 +139,10 @@ function samePurchase(row: ManaBoxCopyImport, copy: OwnedCopy) {
   );
 }
 
-/** Copies to keep come first: those in a binder, then the oldest. */
+/** Copies to keep come first: those in a location, then the oldest. */
 function keepFirst(left: AppCopy, right: AppCopy) {
   return (
-    Number(right.copy.binder_id != null) - Number(left.copy.binder_id != null) ||
+    Number(right.copy.location_id != null) - Number(left.copy.location_id != null) ||
     left.copy.id - right.copy.id
   );
 }
@@ -151,7 +151,7 @@ function keepFirst(left: AppCopy, right: AppCopy) {
  * Plans an import of `parsed` into `collection`. Per group of identical
  * copies, the export's count is compared with the collection's: only the
  * difference is created, so existing copies keep their purchase data and
- * binders. Export rows are first paired with the app copies that have the
+ * locations. Export rows are first paired with the app copies that have the
  * same purchase date and price, the rest in file order; rows left over become
  * new copies, app copies left over are suggested for deletion.
  */

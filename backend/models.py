@@ -52,7 +52,7 @@ class ScryfallCatalogState(SQLModel, table=True):
     filter_data_version: int = 0
 
 
-class Binder(SQLModel, table=True):
+class Location(SQLModel, table=True):
     # Ids are never reused, so the activity log can restore deleted rows
     # under their old id.
     __table_args__ = {"sqlite_autoincrement": True}
@@ -63,6 +63,10 @@ class Binder(SQLModel, table=True):
     cover_printing_id: int | None = Field(
         default=None, foreign_key="printing.id"
     )
+    # "storage" for now; decks and lent cards follow (AP 2.2, 2.4).
+    kind: str = "storage"
+    # For storage: binder, box, deck_box or other (schemas.StorageType).
+    storage_type: str | None = None
 
 
 class OwnedCopy(SQLModel, table=True):
@@ -71,7 +75,7 @@ class OwnedCopy(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     printing_id: int = Field(foreign_key="printing.id")
-    binder_id: int | None = Field(default=None, foreign_key="binder.id", index=True)
+    location_id: int | None = Field(default=None, foreign_key="location.id", index=True)
 
     condition: str
     finish: str
@@ -83,7 +87,7 @@ class OwnedCopy(SQLModel, table=True):
 
 
 class ActivityLog(SQLModel, table=True):
-    """One change to copies or binders, with what undoing it needs (activity.py)."""
+    """One change to copies or locations, with what undoing it needs (activity.py)."""
 
     __table_args__ = {"sqlite_autoincrement": True}
 

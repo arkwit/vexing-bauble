@@ -1,35 +1,35 @@
 import { notFound } from "next/navigation";
-import { getBinders, getCollection } from "./actions";
+import { getLocations, getCollection } from "./actions";
 import CollectionManager from "./collection-manager";
 
 type CollectionWorkspaceProps = {
-  initialBinderView: string;
-  binderId?: string;
+  initialLocationView: string;
+  locationId?: string;
 };
 
 export default async function CollectionWorkspace({
-  initialBinderView,
-  binderId,
+  initialLocationView,
+  locationId,
 }: CollectionWorkspaceProps) {
-  const [collection, binders] = await Promise.all([
+  const [collection, locations] = await Promise.all([
     getCollection(),
-    getBinders(),
+    getLocations(),
   ]);
 
   if (
-    binderId !== undefined &&
-    (!/^\d+$/.test(binderId) ||
-      !binders.some((binder) => binder.id === Number(binderId)))
+    locationId !== undefined &&
+    (!/^\d+$/.test(locationId) ||
+      !locations.some((location) => location.id === Number(locationId)))
   ) {
     notFound();
   }
 
   return (
     <CollectionManager
-      key={initialBinderView}
+      key={initialLocationView}
       initialCollection={collection}
-      initialBinders={binders}
-      initialBinderView={initialBinderView}
+      initialLocations={locations}
+      initialLocationView={initialLocationView}
     />
   );
 }

@@ -8,7 +8,7 @@ import {
   normalizeLanguage,
 } from "./manabox-csv";
 
-export type BinderName = { id: number; name: string };
+export type LocationName = { id: number; name: string; kind?: string };
 
 type Entry = { card: Card; printing: Printing; copy: OwnedCopy };
 
@@ -137,16 +137,21 @@ function manaBoxFoil(finish: string) {
   }
 }
 
-export function toManaBoxCsv(collection: Card[], binders: BinderName[]) {
-  const binderNames = new Map(binders.map((binder) => [binder.id, binder.name]));
+// ManaBox calls every place a "binder"; its Binder Type is binder, deck or list.
+export function toManaBoxCsv(collection: Card[], locations: LocationName[]) {
+  const byId = new Map(locations.map((location) => [location.id, location]));
 
   return exportCsv(collection, MANABOX_COLUMNS, "Quantity", ({ card, printing, copy }) => {
     const finish = normalizeFinish(text(copy.finish));
-    const binder =
-      copy.binder_id == null ? "" : (binderNames.get(copy.binder_id) ?? "");
+    const location =
+      copy.location_id == null ? undefined : byId.get(copy.location_id);
     return {
-      "Binder Name": binder,
-      "Binder Type": binder ? "binder" : "",
+      "Binder Name": location?.name ?? "",
+      "Binder Type": location
+        ? location.kind === "deck"
+          ? "deck"
+          : "binder"
+        : "",
       Name: card.name,
       "Set code": printing.set_code.toUpperCase(),
       "Set name": printing.set_name ?? "",

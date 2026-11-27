@@ -2,7 +2,7 @@
 export interface OwnedCopy {
   id: number;
   printing_id: number;
-  binder_id: number | null;
+  location_id: number | null;
   condition: string;
   finish: string;
   language: string;

@@ -6,13 +6,13 @@ import {
   exportFileName,
   toManaBoxCsv,
   toMoxfieldCsv,
-  type BinderName,
+  type LocationName,
 } from "./collection-export";
 import Modal from "./components/modal";
 
 type ExportDialogProps = {
   collection: Card[];
-  binders: BinderName[];
+  locations: LocationName[];
   onClose: () => void;
 };
 
@@ -76,7 +76,7 @@ function ExportOption({
 
 export default function ExportDialog({
   collection,
-  binders,
+  locations,
   onClose,
 }: ExportDialogProps) {
   const [backupBusy, setBackupBusy] = useState(false);
@@ -134,10 +134,10 @@ export default function ExportDialog({
         <ExportOption
           icon="↓"
           title="ManaBox CSV"
-          detail="Imports again here without duplicates, and into ManaBox. With binder, purchase price and date."
+          detail="Imports again here without duplicates, and into ManaBox. With location, purchase price and date."
           action="Download CSV"
           disabled={backupBusy || copies === 0}
-          onClick={() => saveCsv("manabox", toManaBoxCsv(collection, binders))}
+          onClick={() => saveCsv("manabox", toManaBoxCsv(collection, locations))}
         />
         <ExportOption
           icon="↓"

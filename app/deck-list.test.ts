@@ -49,7 +49,7 @@ describe("matchDeckList", () => {
     makePrinting(11, "2xm", "117", [makeCopy(102, null), makeCopy(103, OTHER)]),
   ]);
 
-  test("prefers the target binder, then free copies of the listed printing", () => {
+  test("prefers the target location, then free copies of the listed printing", () => {
     const [match] = matchDeckList(
       parseDeckList("3 Lightning Bolt (2XM) 117"),
       [bolt],
@@ -70,7 +70,7 @@ describe("matchDeckList", () => {
     assert.deepEqual(copyIdsToAssign([match], selections, TARGET), [102, 101]);
   });
 
-  test("never moves copies out of other binders by default", () => {
+  test("never moves copies out of other locations by default", () => {
     const onlyElsewhere = makeCard(2, "Counterspell", [
       makePrinting(20, "mh2", "267", [makeCopy(200, OTHER)]),
     ]);

@@ -12,6 +12,7 @@ To change the schema, append a function to MIGRATIONS (never edit one that has
 shipped) and update models.py to match.
 """
 
+import json
 import logging
 import sqlite3
 from collections.abc import Callable
@@ -316,6 +317,62 @@ def _activity_log(connection: sqlite3.Connection) -> None:
     )
 
 
+# --- Version 3: binders become locations -----------------------------------
+#
+# AP 2.1: a binder is now a storage location of type "binder"; decks and lent
+# cards will be locations of other kinds. Renamed in place (SQLite updates the
+# foreign key in ownedcopy); activity log entries are rewritten to the new
+# names so that they can still be undone.
+
+
+def _rename_location_keys(values: dict) -> dict:
+    return {
+        ("location_id" if key == "binder_id" else key): value
+        for key, value in values.items()
+    }
+
+
+def _locations(connection: sqlite3.Connection) -> None:
+    connection.execute("ALTER TABLE binder RENAME TO location")
+    connection.execute("ALTER TABLE ownedcopy RENAME COLUMN binder_id TO location_id")
+    connection.execute("DROP INDEX ix_binder_name")
+    connection.execute("CREATE UNIQUE INDEX ix_location_name ON location (name)")
+    connection.execute("DROP INDEX ix_ownedcopy_binder_id")
+    connection.execute(
+        "CREATE INDEX ix_ownedcopy_location_id ON ownedcopy (location_id)"
+    )
+    connection.execute(
+        "ALTER TABLE location ADD COLUMN kind VARCHAR NOT NULL DEFAULT 'storage'"
+    )
+    connection.execute("ALTER TABLE location ADD COLUMN storage_type VARCHAR")
+    connection.execute("UPDATE location SET storage_type = 'binder'")
+
+    entries = connection.execute(
+        "SELECT id, action, summary, payload FROM activitylog"
+    ).fetchall()
+    for entry_id, action, summary, payload in entries:
+        data = json.loads(payload)
+        data["deleted"] = [_rename_location_keys(row) for row in data.get("deleted", [])]
+        data["updated"] = [
+            {
+                **change,
+                "before": _rename_location_keys(change["before"]),
+                "after": _rename_location_keys(change["after"]),
+            }
+            for change in data.get("updated", [])
+        ]
+        data = {key: value for key, value in data.items() if value != []}
+        if "binder" in data:
+            data["location"] = data.pop("binder")
+        if action == "binder_delete":
+            action = "location_delete"
+            summary = summary.replace("Deleted the binder ", "Deleted the location ", 1)
+        connection.execute(
+            "UPDATE activitylog SET action = ?, summary = ?, payload = ? WHERE id = ?",
+            (action, summary, json.dumps(data), entry_id),
+        )
+
+
 # --- Registry ---------------------------------------------------------------
 
 Migration = Callable[[sqlite3.Connection], None]
@@ -324,6 +381,7 @@ Migration = Callable[[sqlite3.Connection], None]
 MIGRATIONS: list[Migration] = [
     _baseline,
     _activity_log,
+    _locations,
 ]
 
 

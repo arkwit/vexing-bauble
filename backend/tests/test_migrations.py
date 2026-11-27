@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -5,8 +6,9 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from sqlmodel import SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine
 
+import activity
 import migrations
 import models  # noqa: F401  (registers the tables in SQLModel.metadata)
 
@@ -222,10 +224,10 @@ class ActivityLogMigrationTests(MigrationTestCase):
                 connection.execute(self.BINDERS).fetchall(),
             )
 
-        backup_path = self.migrate()
+        backup_path = self.migrate_to(2)
 
         self.assertTrue(backup_path.name.endswith("-v1.db"))
-        self.assertEqual(user_version(self.database_path), len(migrations.MIGRATIONS))
+        self.assertEqual(user_version(self.database_path), 2)
         with connect(self.database_path) as connection:
             self.assertEqual(connection.execute(self.COPIES).fetchall(), copies)
             self.assertEqual(connection.execute(self.BINDERS).fetchall(), binders)
@@ -269,7 +271,7 @@ class ActivityLogMigrationTests(MigrationTestCase):
                 """
             )
 
-        self.migrate()
+        self.migrate_to(2)
 
         with connect(self.database_path) as connection:
             self.assertEqual(
@@ -279,6 +281,83 @@ class ActivityLogMigrationTests(MigrationTestCase):
             self.assertEqual(
                 connection.execute(self.COPIES).fetchall(),
                 [(7, 1, None, "Near Mint", "Foil", "English", 2, None, None)],
+            )
+
+
+class LocationMigrationTests(MigrationTestCase):
+    """Version 3: binders become storage locations of type "binder"."""
+
+    fill_version_1 = ActivityLogMigrationTests.fill_version_1
+
+    def test_binders_become_locations_and_old_history_still_undoes(self):
+        self.fill_version_1()
+        self.migrate_to(2)
+        # Binder 2 was deleted in version 2, which unassigned copy 3.
+        deleted_binder = {
+            "binder": {"id": 2, "name": "Box", "color": "#5b9465", "cover_printing_id": None},
+            "updated": [
+                {"id": 3, "before": {"binder_id": 2}, "after": {"binder_id": None}}
+            ],
+        }
+        with connect(self.database_path) as connection:
+            connection.execute("UPDATE ownedcopy SET binder_id = NULL WHERE id = 3")
+            connection.execute("DELETE FROM binder WHERE id = 2")
+            connection.execute(
+                "INSERT INTO activitylog (created_at, action, summary, payload) "
+                "VALUES ('2026-11-26 10:00:00', 'binder_delete', ?, ?)",
+                ("Deleted the binder Box (1 copy now unassigned)", json.dumps(deleted_binder)),
+            )
+            connection.commit()
+
+        self.migrate()
+
+        with connect(self.database_path) as connection:
+            self.assertFalse(migrations._table_exists(connection, "binder"))
+            self.assertEqual(
+                connection.execute("SELECT * FROM location").fetchall(),
+                [(1, "Sauron Deck", "#123456", 1, "storage", "binder")],
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT id, location_id FROM ownedcopy ORDER BY id"
+                ).fetchall(),
+                [(1, 1), (2, None), (3, None)],
+            )
+            action, summary, payload = connection.execute(
+                "SELECT action, summary, payload FROM activitylog"
+            ).fetchone()
+            self.assertEqual(action, "location_delete")
+            self.assertEqual(summary, "Deleted the location Box (1 copy now unassigned)")
+            self.assertEqual(
+                json.loads(payload),
+                {
+                    "location": deleted_binder["binder"],
+                    "updated": [
+                        {"id": 3, "before": {"location_id": 2}, "after": {"location_id": None}}
+                    ],
+                },
+            )
+            # Deleted ids stay used after the rename.
+            connection.execute("INSERT INTO location (name, color) VALUES ('New', '#000000')")
+            connection.commit()
+            self.assertEqual(
+                connection.execute("SELECT max(id) FROM location").fetchone(), (3,)
+            )
+
+        engine = create_engine(f"sqlite:///{self.database_path}")
+        try:
+            with Session(engine) as session:
+                activity.undo(session, 1)
+        finally:
+            engine.dispose()
+        with connect(self.database_path) as connection:
+            self.assertEqual(
+                connection.execute("SELECT * FROM location WHERE id = 2").fetchall(),
+                [(2, "Box", "#5b9465", None, "storage", "binder")],
+            )
+            self.assertEqual(
+                connection.execute("SELECT location_id FROM ownedcopy WHERE id = 3").fetchone(),
+                (2,),
             )
 
 

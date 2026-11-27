@@ -1,16 +1,20 @@
 from datetime import date
 from decimal import Decimal
 import re
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import field_validator
 from sqlmodel import SQLModel, Field
 
 
-class BinderCreate(SQLModel):
+StorageType = Literal["binder", "box", "deck_box", "other"]
+
+
+class LocationCreate(SQLModel):
     name: str = Field(min_length=1, max_length=80)
     color: str = Field(default="#5b9465", min_length=7, max_length=7)
     cover_printing_id: int | None = None
+    storage_type: StorageType = "binder"
 
     @field_validator("color")
     @classmethod
@@ -20,14 +24,16 @@ class BinderCreate(SQLModel):
         return value.lower()
 
 
-class BinderUpdate(BinderCreate):
+class LocationUpdate(LocationCreate):
     pass
 
 
-class BinderRead(SQLModel):
+class LocationRead(SQLModel):
     id: int
     name: str
     color: str
+    kind: str
+    storage_type: str | None = None
     cover_printing_id: int | None = None
     cover_image_uri: str | None = None
     cover_card_name: str | None = None
@@ -83,7 +89,7 @@ class OwnedCopyDetails(SQLModel):
     condition: str
     finish: str
     language: str = "English"
-    binder_id: int | None = None
+    location_id: int | None = None
     purchase_price: Decimal | None = None
     purchase_date: date | None = None
     notes: str | None = None
@@ -117,7 +123,7 @@ class ManaBoxImportRequest(SQLModel):
 class OwnedCopyRead(SQLModel):
     id: int
     printing_id: int
-    binder_id: int | None = None
+    location_id: int | None = None
     condition: str
     finish: str
     language: str
@@ -130,7 +136,7 @@ class OwnedCopyUpdate(SQLModel):
     condition: str
     finish: str
     language: str
-    binder_id: int | None = None
+    location_id: int | None = None
     purchase_price: Decimal | None = None
     purchase_date: date | None = None
     notes: str | None = None
@@ -138,7 +144,7 @@ class OwnedCopyUpdate(SQLModel):
 
 class BulkCopyUpdate(SQLModel):
     copy_ids: list[int] = Field(min_length=1)
-    binder_id: int | None = None
+    location_id: int | None = None
     condition: str | None = None
     finish: str | None = None
     language: str | None = None

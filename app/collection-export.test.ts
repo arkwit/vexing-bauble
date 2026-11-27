@@ -13,7 +13,7 @@ import { parseManaBoxCsv } from "./manabox-csv";
 import { planManaBoxImport } from "./manabox-import";
 import { makeCard, makeCopy, makePrinting } from "./test-fixtures";
 
-const BINDERS = [{ id: 1, name: "Sammlung " }];
+const LOCATIONS = [{ id: 1, name: "Sammlung " }];
 
 const ABDEL = makeCard(1, "Abdel Adrian, Gorion's Ward", [
   makePrinting(
@@ -79,7 +79,7 @@ function lines(csv: string) {
 
 describe("toManaBoxCsv", () => {
   test("imports again without creating or missing a single copy", () => {
-    const parsed = parseManaBoxCsv(toManaBoxCsv(COLLECTION, BINDERS));
+    const parsed = parseManaBoxCsv(toManaBoxCsv(COLLECTION, LOCATIONS));
     assert.deepEqual(parsed.errors, []);
 
     const plan = planManaBoxImport(parsed, COLLECTION);
@@ -90,7 +90,7 @@ describe("toManaBoxCsv", () => {
   });
 
   test("writes rows the way ManaBox does", () => {
-    const [header, ...rows] = lines(toManaBoxCsv([ABDEL], BINDERS));
+    const [header, ...rows] = lines(toManaBoxCsv([ABDEL], LOCATIONS));
 
     assert.equal(header, MANABOX_COLUMNS.join(","));
     assert.deepEqual(rows, [
@@ -101,7 +101,7 @@ describe("toManaBoxCsv", () => {
   });
 
   test("quotes names with quotes and writes app grades and prices readably", () => {
-    const csv = toManaBoxCsv(OTHERS, BINDERS);
+    const csv = toManaBoxCsv(OTHERS, LOCATIONS);
 
     assert.match(csv, /"Kongming, ""Sleeping Dragon""",PTK,,13,foil,common,1,,kongming,,false,false,false,lightly_played,de,false,EUR,/);
     assert.match(csv, /,MID,,47,etched,common,1,,delver,1\.23,false,false,false,excellent,fr,false,EUR,/);

@@ -5,7 +5,7 @@ import CollectionWorkspace from "../collection-workspace";
 export default function UnassignedPage() {
   return (
     <Suspense fallback={<CollectionLoading />}>
-      <CollectionWorkspace initialBinderView="unassigned" />
+      <CollectionWorkspace initialLocationView="unassigned" />
     </Suspense>
   );
 }

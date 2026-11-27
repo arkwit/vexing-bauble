@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { getActivity, undoActivity, type ActivityEntry } from "./actions";
 
 type HistoryViewProps = {
-  /** Reloads copies and binders after an undo changed them. */
+  /** Reloads copies and locations after an undo changed them. */
   onChanged: () => Promise<unknown>;
 };
 
@@ -13,7 +13,7 @@ const ACTION_ICONS: Record<string, string> = {
   edit: "✎",
   delete: "×",
   import: "↑",
-  binder_delete: "▤",
+  location_delete: "▤",
 };
 
 function getErrorMessage(error: unknown) {

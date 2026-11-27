@@ -12,6 +12,16 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
   },
+  // Binders became locations (AP 2.1); old bookmarks keep working.
+  async redirects() {
+    return [
+      {
+        source: "/binders/:locationId",
+        destination: "/locations/:locationId",
+        permanent: true,
+      },
+    ];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

@@ -11,20 +11,20 @@ from pydantic import ValidationError
 
 import database
 from main import (
-    create_binder,
+    create_location,
     create_copy,
-    delete_binder,
+    delete_location,
     get_art_crop_uri,
     scryfall_search,
-    update_binder,
+    update_location,
     update_copy,
     update_copies,
 )
-from models import Binder, Card, Printing
+from models import Location, Card, Printing
 from services.scryfall_catalog import card_filter_data, printing_filter_data
 from schemas import (
-    BinderCreate,
-    BinderUpdate,
+    LocationCreate,
+    LocationUpdate,
     BulkCopyUpdate,
     OwnedCopyCreate,
     OwnedCopyUpdate,
@@ -73,8 +73,8 @@ class CopyPriceDefaultTests(unittest.TestCase):
                 engine.dispose()
 
 
-class BinderTests(unittest.TestCase):
-    def test_copy_binder_assignment_and_delete_preserve_copies(self):
+class LocationTests(unittest.TestCase):
+    def test_copy_location_assignment_and_delete_preserve_copies(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             engine = create_engine(
                 f"sqlite:///{Path(temporary_directory) / 'collection.db'}"
@@ -111,38 +111,38 @@ class BinderTests(unittest.TestCase):
                     session.flush()
                     assert printing.id is not None
 
-                    binder = create_binder(
-                        BinderCreate(
-                            name=" Trade Binder ",
+                    location = create_location(
+                        LocationCreate(
+                            name=" Trade Location ",
                             color="#204060",
                             cover_printing_id=printing.id,
                         ),
                         session,
                     )
-                    self.assertEqual(binder.name, "Trade Binder")
-                    self.assertEqual(binder.color, "#204060")
+                    self.assertEqual(location.name, "Trade Location")
+                    self.assertEqual(location.color, "#204060")
                     self.assertEqual(
-                        binder.cover_image_uri,
+                        location.cover_image_uri,
                         "https://cards.scryfall.io/art_crop/test.jpg",
                     )
                     with self.assertRaises(HTTPException) as duplicate_error:
-                        create_binder(BinderCreate(name="trade binder"), session)
+                        create_location(LocationCreate(name="trade location"), session)
                     self.assertEqual(duplicate_error.exception.status_code, 409)
                     with self.assertRaises(ValidationError):
-                        BinderCreate(name="Invalid color", color="#123")
+                        LocationCreate(name="Invalid color", color="#123")
 
-                    with self.assertRaises(HTTPException) as missing_binder_error:
+                    with self.assertRaises(HTTPException) as missing_location_error:
                         create_copy(
                             printing.id,
                             OwnedCopyCreate(
                                 printing_id=printing.id,
                                 condition="Near Mint",
                                 finish="Nonfoil",
-                                binder_id=999,
+                                location_id=999,
                             ),
                             session,
                         )
-                    self.assertEqual(missing_binder_error.exception.status_code, 404)
+                    self.assertEqual(missing_location_error.exception.status_code, 404)
 
                     copy = create_copy(
                         printing.id,
@@ -150,34 +150,34 @@ class BinderTests(unittest.TestCase):
                             printing_id=printing.id,
                             condition="Near Mint",
                             finish="Nonfoil",
-                            binder_id=binder.id,
+                            location_id=location.id,
                         ),
                         session,
                     )
-                    self.assertEqual(copy.binder_id, binder.id)
+                    self.assertEqual(copy.location_id, location.id)
 
-                    binder = update_binder(
-                        binder.id,
-                        BinderUpdate(
+                    location = update_location(
+                        location.id,
+                        LocationUpdate(
                             name="Collection",
                             color="#406020",
                             cover_printing_id=printing.id,
                         ),
                         session,
                     )
-                    self.assertEqual(binder.name, "Collection")
-                    self.assertEqual(binder.color, "#406020")
-                    self.assertEqual(binder.cover_printing_id, printing.id)
+                    self.assertEqual(location.name, "Collection")
+                    self.assertEqual(location.color, "#406020")
+                    self.assertEqual(location.cover_printing_id, printing.id)
 
                     update_copies(
                         BulkCopyUpdate(
                             copy_ids=[copy.id],
-                            binder_id=None,
+                            location_id=None,
                         ),
                         session,
                     )
                     session.refresh(copy)
-                    self.assertIsNone(copy.binder_id)
+                    self.assertIsNone(copy.location_id)
 
                     update_copy(
                         copy.id,
@@ -185,15 +185,15 @@ class BinderTests(unittest.TestCase):
                             condition="Near Mint",
                             finish="Nonfoil",
                             language="English",
-                            binder_id=binder.id,
+                            location_id=location.id,
                         ),
                         session,
                     )
-                    delete_binder(binder.id, session)
+                    delete_location(location.id, session)
                     session.refresh(copy)
 
-                    self.assertIsNone(copy.binder_id)
-                    self.assertIsNone(session.get(Binder, binder.id))
+                    self.assertIsNone(copy.location_id)
+                    self.assertIsNone(session.get(Location, location.id))
             finally:
                 engine.dispose()
 
@@ -264,10 +264,10 @@ class DatabaseMigrationTests(unittest.TestCase):
                             "PRAGMA table_info(scryfallcatalogstate)"
                         )
                     }
-                    binder_columns = {
+                    location_columns = {
                         row[1]
                         for row in connection.exec_driver_sql(
-                            "PRAGMA table_info(binder)"
+                            "PRAGMA table_info(location)"
                         )
                     }
                     ownedcopy_columns = {
@@ -276,8 +276,8 @@ class DatabaseMigrationTests(unittest.TestCase):
                             "PRAGMA table_info(ownedcopy)"
                         )
                     }
-                    binder_foreign_keys = connection.exec_driver_sql(
-                        "PRAGMA foreign_key_list(binder)"
+                    location_foreign_keys = connection.exec_driver_sql(
+                        "PRAGMA foreign_key_list(location)"
                     ).fetchall()
                     ownedcopy_foreign_keys = connection.exec_driver_sql(
                         "PRAGMA foreign_key_list(ownedcopy)"
@@ -288,11 +288,11 @@ class DatabaseMigrationTests(unittest.TestCase):
                             "PRAGMA index_list(ownedcopy)"
                         )
                     }
-                    migrated_binder_id = connection.exec_driver_sql(
-                        "SELECT binder_id FROM ownedcopy WHERE id = 1"
+                    migrated_location_id = connection.exec_driver_sql(
+                        "SELECT location_id FROM ownedcopy WHERE id = 1"
                     ).scalar_one()
-                    migrated_binder_color = connection.exec_driver_sql(
-                        "SELECT color FROM binder WHERE id = 1"
+                    migrated_location_color = connection.exec_driver_sql(
+                        "SELECT color FROM location WHERE id = 1"
                     ).scalar_one()
                     migrated_search_rows = connection.exec_driver_sql(
                         "SELECT rowid FROM card_name_search "
@@ -313,23 +313,23 @@ class DatabaseMigrationTests(unittest.TestCase):
         self.assertIn("filter_data", card_columns)
         self.assertIn("filter_data", printing_columns)
         self.assertIn("art_crop_uri", printing_columns)
-        self.assertTrue({"color", "cover_printing_id"}.issubset(binder_columns))
-        self.assertEqual(migrated_binder_color, "#5b9465")
+        self.assertTrue({"color", "cover_printing_id"}.issubset(location_columns))
+        self.assertEqual(migrated_location_color, "#5b9465")
         self.assertTrue(
             any(
                 row[2] == "printing" and row[3] == "cover_printing_id"
-                for row in binder_foreign_keys
+                for row in location_foreign_keys
             )
         )
-        self.assertIn("binder_id", ownedcopy_columns)
-        self.assertIsNone(migrated_binder_id)
+        self.assertIn("location_id", ownedcopy_columns)
+        self.assertIsNone(migrated_location_id)
         self.assertEqual([row[0] for row in migrated_search_rows], [1])
         self.assertIn(
-            "ix_ownedcopy_binder_id",
+            "ix_ownedcopy_location_id",
             ownedcopy_indexes,
         )
         self.assertTrue(
-            any(row[2] == "binder" and row[3] == "binder_id" for row in ownedcopy_foreign_keys)
+            any(row[2] == "location" and row[3] == "location_id" for row in ownedcopy_foreign_keys)
         )
 
 

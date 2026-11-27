@@ -2,29 +2,29 @@ import { Suspense } from "react";
 import CollectionLoading from "../../collection-loading";
 import CollectionWorkspace from "../../collection-workspace";
 
-export default function BinderPage({
+export default function LocationPage({
   params,
 }: {
-  params: Promise<{ binderId: string }>;
+  params: Promise<{ locationId: string }>;
 }) {
   return (
     <Suspense fallback={<CollectionLoading />}>
-      <BinderWorkspace params={params} />
+      <LocationWorkspace params={params} />
     </Suspense>
   );
 }
 
-async function BinderWorkspace({
+async function LocationWorkspace({
   params,
 }: {
-  params: Promise<{ binderId: string }>;
+  params: Promise<{ locationId: string }>;
 }) {
-  const { binderId } = await params;
+  const { locationId } = await params;
 
   return (
     <CollectionWorkspace
-      initialBinderView={`binder:${binderId}`}
-      binderId={binderId}
+      initialLocationView={`location:${locationId}`}
+      locationId={locationId}
     />
   );
 }

@@ -3,13 +3,13 @@ import type { Card, OwnedCopy, Printing } from "@/types/card";
 
 export function makeCopy(
   id: number,
-  binderId: number | null,
+  locationId: number | null,
   overrides: Partial<OwnedCopy> = {}
 ): OwnedCopy {
   return {
     id,
     printing_id: 0,
-    binder_id: binderId,
+    location_id: locationId,
     condition: "Near Mint",
     finish: "Nonfoil",
     language: "English",

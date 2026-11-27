@@ -87,10 +87,10 @@ class CatalogSyncEndpointTests(ApiTestCase):
         sync.assert_called_once()
 
 
-class BinderApiTests(ApiTestCase):
+class LocationApiTests(ApiTestCase):
     def test_duplicate_names_are_rejected_beyond_ascii(self):
-        created = self.client.post("/binders", json={"name": "Übersicht"})
-        duplicate = self.client.post("/binders", json={"name": "übersicht"})
+        created = self.client.post("/locations", json={"name": "Übersicht"})
+        duplicate = self.client.post("/locations", json={"name": "übersicht"})
 
         self.assertEqual(created.status_code, 201)
         self.assertEqual(duplicate.status_code, 409)

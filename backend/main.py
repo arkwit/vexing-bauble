@@ -16,11 +16,11 @@ import httpx
 import activity
 from backup import create_backup_archive
 from database import create_db_and_tables, get_session
-from models import Binder, Card, Printing, OwnedCopy
+from models import Location, Card, Printing, OwnedCopy
 from schemas import (
-    BinderCreate,
-    BinderRead,
-    BinderUpdate,
+    LocationCreate,
+    LocationRead,
+    LocationUpdate,
     CardCreate,
     CardRead,
     PrintingCreate,
@@ -61,41 +61,41 @@ def start_catalog_sync() -> dict:
     return get_catalog_status()
 
 
-DUPLICATE_BINDER_NAME = "A binder with that name already exists."
+DUPLICATE_LOCATION_NAME = "A location with that name already exists."
 
 
-def validate_binder_id(session: Session, binder_id: int | None) -> None:
-    if binder_id is not None and session.get(Binder, binder_id) is None:
-        raise HTTPException(status_code=404, detail="Binder not found.")
+def validate_location_id(session: Session, location_id: int | None) -> None:
+    if location_id is not None and session.get(Location, location_id) is None:
+        raise HTTPException(status_code=404, detail="Location not found.")
 
 
-def normalize_binder_name(
-    session: Session, name: str, exclude_binder_id: int | None = None
+def normalize_location_name(
+    session: Session, name: str, exclude_location_id: int | None = None
 ) -> str:
     normalized_name = name.strip()
     if not normalized_name:
-        raise HTTPException(status_code=422, detail="Binder name cannot be empty.")
+        raise HTTPException(status_code=422, detail="Location name cannot be empty.")
 
     # Compared in Python: SQLite's lower() folds only ASCII letters, so
     # "Übersicht" and "übersicht" would not match in SQL.
     folded_name = normalized_name.casefold()
-    for binder in session.exec(select(Binder)).all():
-        if binder.id != exclude_binder_id and binder.name.casefold() == folded_name:
-            raise HTTPException(status_code=409, detail=DUPLICATE_BINDER_NAME)
+    for location in session.exec(select(Location)).all():
+        if location.id != exclude_location_id and location.name.casefold() == folded_name:
+            raise HTTPException(status_code=409, detail=DUPLICATE_LOCATION_NAME)
 
     return normalized_name
 
 
-def commit_binder(session: Session, binder: Binder) -> None:
-    session.add(binder)
+def commit_location(session: Session, location: Location) -> None:
+    session.add(location)
     try:
         session.commit()
     except IntegrityError:
         # The UNIQUE constraint on the name caught a duplicate that the check
         # above missed, e.g. one created by a concurrent request.
         session.rollback()
-        raise HTTPException(status_code=409, detail=DUPLICATE_BINDER_NAME)
-    session.refresh(binder)
+        raise HTTPException(status_code=409, detail=DUPLICATE_LOCATION_NAME)
+    session.refresh(location)
 
 
 def get_art_crop_uri(printing: Printing) -> str | None:
@@ -113,10 +113,10 @@ def validate_cover_printing_id(
         raise HTTPException(status_code=404, detail="Cover printing not found.")
 
 
-def serialize_binder(session: Session, binder: Binder) -> BinderRead:
+def serialize_location(session: Session, location: Location) -> LocationRead:
     cover_printing = (
-        session.get(Printing, binder.cover_printing_id)
-        if binder.cover_printing_id is not None
+        session.get(Printing, location.cover_printing_id)
+        if location.cover_printing_id is not None
         else None
     )
     cover_card = (
@@ -124,14 +124,16 @@ def serialize_binder(session: Session, binder: Binder) -> BinderRead:
         if cover_printing is not None
         else None
     )
-    if binder.id is None:
-        raise HTTPException(status_code=500, detail="Binder has no database ID.")
+    if location.id is None:
+        raise HTTPException(status_code=500, detail="Location has no database ID.")
 
-    return BinderRead(
-        id=binder.id,
-        name=binder.name,
-        color=binder.color,
-        cover_printing_id=binder.cover_printing_id,
+    return LocationRead(
+        id=location.id,
+        name=location.name,
+        color=location.color,
+        kind=location.kind,
+        storage_type=location.storage_type,
+        cover_printing_id=location.cover_printing_id,
         cover_image_uri=get_art_crop_uri(cover_printing)
         if cover_printing is not None
         else None,
@@ -172,70 +174,72 @@ def health():
     return {"status": "running"}
 
 
-@app.get("/binders", response_model=list[BinderRead])
-def get_binders(session: Session = Depends(get_session)):
-    binders = session.exec(select(Binder).order_by(Binder.name)).all()
-    return [serialize_binder(session, binder) for binder in binders]
+@app.get("/locations", response_model=list[LocationRead])
+def get_locations(session: Session = Depends(get_session)):
+    locations = session.exec(select(Location).order_by(Location.name)).all()
+    return [serialize_location(session, location) for location in locations]
 
 
-@app.post("/binders", response_model=BinderRead, status_code=201)
-def create_binder(
-    binder_data: BinderCreate, session: Session = Depends(get_session)
+@app.post("/locations", response_model=LocationRead, status_code=201)
+def create_location(
+    location_data: LocationCreate, session: Session = Depends(get_session)
 ):
-    validate_cover_printing_id(session, binder_data.cover_printing_id)
-    binder = Binder(
-        name=normalize_binder_name(session, binder_data.name),
-        color=binder_data.color,
-        cover_printing_id=binder_data.cover_printing_id,
+    validate_cover_printing_id(session, location_data.cover_printing_id)
+    location = Location(
+        name=normalize_location_name(session, location_data.name),
+        color=location_data.color,
+        cover_printing_id=location_data.cover_printing_id,
+        storage_type=location_data.storage_type,
     )
-    commit_binder(session, binder)
-    return serialize_binder(session, binder)
+    commit_location(session, location)
+    return serialize_location(session, location)
 
 
-@app.put("/binders/{binder_id}", response_model=BinderRead)
-def update_binder(
-    binder_id: int,
-    binder_data: BinderUpdate,
+@app.put("/locations/{location_id}", response_model=LocationRead)
+def update_location(
+    location_id: int,
+    location_data: LocationUpdate,
     session: Session = Depends(get_session),
 ):
-    binder = session.get(Binder, binder_id)
-    if binder is None:
-        raise HTTPException(status_code=404, detail="Binder not found.")
+    location = session.get(Location, location_id)
+    if location is None:
+        raise HTTPException(status_code=404, detail="Location not found.")
 
-    validate_cover_printing_id(session, binder_data.cover_printing_id)
-    binder.name = normalize_binder_name(
-        session, binder_data.name, exclude_binder_id=binder_id
+    validate_cover_printing_id(session, location_data.cover_printing_id)
+    location.name = normalize_location_name(
+        session, location_data.name, exclude_location_id=location_id
     )
-    binder.color = binder_data.color
-    binder.cover_printing_id = binder_data.cover_printing_id
-    commit_binder(session, binder)
-    return serialize_binder(session, binder)
+    location.color = location_data.color
+    location.cover_printing_id = location_data.cover_printing_id
+    location.storage_type = location_data.storage_type
+    commit_location(session, location)
+    return serialize_location(session, location)
 
 
-@app.delete("/binders/{binder_id}")
-def delete_binder(binder_id: int, session: Session = Depends(get_session)):
-    binder = session.get(Binder, binder_id)
-    if binder is None:
-        raise HTTPException(status_code=404, detail="Binder not found.")
+@app.delete("/locations/{location_id}")
+def delete_location(location_id: int, session: Session = Depends(get_session)):
+    location = session.get(Location, location_id)
+    if location is None:
+        raise HTTPException(status_code=404, detail="Location not found.")
 
     copies = session.exec(
-        select(OwnedCopy).where(OwnedCopy.binder_id == binder_id)
+        select(OwnedCopy).where(OwnedCopy.location_id == location_id)
     ).all()
     changes = []
     for copy in copies:
-        changes.append((copy, activity.apply_changes(copy, {"binder_id": None})))
+        changes.append((copy, activity.apply_changes(copy, {"location_id": None})))
         session.add(copy)
 
-    summary = f"Deleted the binder {binder.name}"
+    summary = f"Deleted the location {location.name}"
     if copies:
         unassigned = "1 copy" if len(copies) == 1 else f"{len(copies):,} copies"
         summary += f" ({unassigned} now unassigned)"
     activity.record(
-        session, "binder_delete", summary, updated=changes, binder=binder
+        session, "location_delete", summary, updated=changes, location=location
     )
-    session.delete(binder)
+    session.delete(location)
     session.commit()
-    return {"message": "Binder deleted; its copies are now unassigned."}
+    return {"message": "Location deleted; its copies are now unassigned."}
 
 
 @app.get("/cards", response_model=list[CardRead])
@@ -386,7 +390,7 @@ def update_copies(
     update_data = {
         key: value
         for key, value in update_data.items()
-        if value is not None or key == "binder_id"
+        if value is not None or key == "location_id"
     }
 
     if not update_data:
@@ -399,8 +403,8 @@ def update_copies(
             status_code=422, detail="Updated fields cannot be empty."
         )
 
-    if "binder_id" in update_data:
-        validate_binder_id(session, update_data["binder_id"])
+    if "location_id" in update_data:
+        validate_location_id(session, update_data["location_id"])
 
     copies = session.exec(
         select(OwnedCopy).where(OwnedCopy.id.in_(copy_ids))
@@ -417,13 +421,13 @@ def update_copies(
             changes.append((copy, before))
 
     if changes:
-        if set(update_data) == {"binder_id"}:
-            binder = (
-                session.get(Binder, update_data["binder_id"])
-                if update_data["binder_id"] is not None
+        if set(update_data) == {"location_id"}:
+            location = (
+                session.get(Location, update_data["location_id"])
+                if update_data["location_id"] is not None
                 else None
             )
-            verb, suffix = ("Moved", f" to {binder.name}") if binder else ("Unassigned", "")
+            verb, suffix = ("Moved", f" to {location.name}") if location else ("Unassigned", "")
         else:
             fields = sorted({field for _, before in changes for field in before})
             verb, suffix = f"Changed {activity.describe_fields(fields)} of", ""
@@ -473,7 +477,7 @@ def create_copy(
             status_code=400, detail="Printing ID does not match the URL."
         )
 
-    validate_binder_id(session, copy_data.binder_id)
+    validate_location_id(session, copy_data.location_id)
     copy_values = copy_data.model_dump()
     if copy_values["purchase_price"] is None:
         copy_values["purchase_price"] = current_euro_price(
@@ -509,8 +513,8 @@ def update_copy(
         raise HTTPException(status_code=404, detail="Copy not found.")
 
     update_data = copy_data.model_dump(exclude_unset=True)
-    if "binder_id" in update_data:
-        validate_binder_id(session, update_data["binder_id"])
+    if "location_id" in update_data:
+        validate_location_id(session, update_data["location_id"])
 
     before = activity.apply_changes(existing_copy, update_data)
     session.add(existing_copy)
@@ -1071,7 +1075,7 @@ def import_manabox_collection(
             )
 
         for copy_data in import_printing.copies:
-            validate_binder_id(session, copy_data.binder_id)
+            validate_location_id(session, copy_data.location_id)
             copy_values = copy_data.model_dump(exclude={"quantity"})
             if copy_values["purchase_price"] is None:
                 copy_values["purchase_price"] = current_euro_price(

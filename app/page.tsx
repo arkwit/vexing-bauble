@@ -5,7 +5,7 @@ import CollectionLoading from "./collection-loading";
 export default function Home() {
   return (
     <Suspense fallback={<CollectionLoading />}>
-      <CollectionWorkspace initialBinderView="dashboard" />
+      <CollectionWorkspace initialLocationView="dashboard" />
     </Suspense>
   );
 }
