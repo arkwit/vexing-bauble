@@ -1,0 +1,119 @@
+// Logic behind the deck editor: which printing to suggest, and how a pasted
+// list becomes an import (deck-import-dialog.tsx, POST /decks/{id}/import).
+import type { Card } from "@/types/card";
+import type { ScryfallCard } from "@/types/scryfall";
+import type { CardMatch, DeckImportInput } from "./actions";
+import type { DeckListLine, DeckListText } from "./deck-list";
+
+/** Owned copies per printing id of the card with this Oracle id. */
+export function ownedCounts(collection: Card[], oracleId: string | null | undefined) {
+  const counts = new Map<number, number>();
+  const card = oracleId ? collection.find((item) => item.oracle_id === oracleId) : undefined;
+  for (const printing of card?.printings ?? []) {
+    counts.set(printing.id, printing.copies.length);
+  }
+  return counts;
+}
+
+/** The Scryfall id of the printing you own most copies of, if any. */
+export function ownedPrintingScryfallId(collection: Card[], oracleId: string | null | undefined) {
+  const card = oracleId ? collection.find((item) => item.oracle_id === oracleId) : undefined;
+  const best = [...(card?.printings ?? [])]
+    .filter((printing) => printing.copies.length > 0)
+    .sort((left, right) => right.copies.length - left.copies.length || left.id - right.id)[0];
+  return best?.scryfall_id ?? null;
+}
+
+export interface PrintingOption {
+  printingId: number;
+  label: string;
+  owned: number;
+  printing: ScryfallCard;
+}
+
+/** A card's printings for the version picker: owned ones first (most copies
+ * first), then the rest newest first. */
+export function printingOptions(printings: ScryfallCard[], owned: Map<number, number>) {
+  return printings
+    .filter((printing) => printing.printing_id !== undefined)
+    .map((printing): PrintingOption => {
+      const count = owned.get(printing.printing_id!) ?? 0;
+      return {
+        printingId: printing.printing_id!,
+        owned: count,
+        printing,
+        label: [
+          `${printing.set.toUpperCase()} #${printing.collector_number}`,
+          printing.set_name,
+          count > 0 ? `${count} owned` : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    })
+    .sort(
+      (left, right) =>
+        right.owned - left.owned ||
+        (right.printing.released_at ?? "").localeCompare(left.printing.released_at ?? "")
+    );
+}
+
+export interface ImportRow {
+  line: DeckListLine;
+  match: CardMatch;
+}
+
+export interface DeckImportPlan {
+  input: DeckImportInput;
+  found: ImportRow[];
+  /** Lines naming no card of the catalog; left out of the import. */
+  notFound: DeckListLine[];
+  /** Found, but in another printing than the one listed. */
+  otherPrinting: ImportRow[];
+  /** Cards to import. */
+  cards: number;
+}
+
+/** What importing `list` does, given what POST /cards/resolve found for its
+ * lines (same order). */
+export function planDeckImport(
+  list: DeckListText,
+  matches: CardMatch[],
+  replace: boolean
+): DeckImportPlan {
+  const found: ImportRow[] = [];
+  const notFound: DeckListLine[] = [];
+  list.lines.forEach((line, index) => {
+    const match = matches[index];
+    if (match?.card) {
+      found.push({ line, match });
+    } else {
+      notFound.push(line);
+    }
+  });
+  const used = new Set(
+    found.flatMap((row) => row.line.categories.map((name) => name.toLocaleLowerCase()))
+  );
+  return {
+    input: {
+      replace,
+      categories: list.categories
+        .filter((category) => used.has(category.name.toLocaleLowerCase()))
+        .map((category) => ({
+          name: category.name,
+          counts_in_deck: category.countsInDeck,
+          counts_in_price: category.countsInPrice,
+        })),
+      entries: found.map(({ line, match }) => ({
+        card_id: match.card!.id,
+        printing_id: match.printing?.id ?? null,
+        quantity: line.quantity,
+        categories: line.categories,
+      })),
+    },
+    found,
+    notFound,
+    otherPrinting: found.filter((row) => row.match.listed_printing_missing),
+    cards: found.reduce((total, row) => total + row.line.quantity, 0),
+  };
+}

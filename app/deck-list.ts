@@ -5,6 +5,22 @@ export interface DeckListLine {
   name: string;
   setCode: string | null;
   collectorNumber: string | null;
+  /** Category names, the primary one first: from Archidekt's "[Ramp,Draw]",
+   * a section like "Sideboard" or MTGO's "SB:". */
+  categories: string[];
+}
+
+/** A category as a list defines it. */
+export interface DeckListCategory {
+  name: string;
+  countsInDeck: boolean;
+  countsInPrice: boolean;
+}
+
+export interface DeckListText {
+  lines: DeckListLine[];
+  /** In order of appearance, Commander (Archidekt's "{top}") first. */
+  categories: DeckListCategory[];
 }
 
 /** Owned copies of one printing that are interchangeable for assignment. */
@@ -33,21 +49,35 @@ export interface DeckListMatch {
   missing: number;
 }
 
-const SECTION_HEADERS = new Set([
-  "about",
-  "deck",
-  "main",
-  "main deck",
-  "maindeck",
-  "mainboard",
+// Section headers and the category their cards go to (null: the main deck;
+// "about" holds Arena's deck name, not cards).
+const SECTIONS = new Map<string, string | null>([
+  ["about", null],
+  ["deck", null],
+  ["main", null],
+  ["main deck", null],
+  ["maindeck", null],
+  ["mainboard", null],
+  ["sideboard", "Sideboard"],
+  ["side", "Sideboard"],
+  ["commander", "Commander"],
+  ["commanders", "Commander"],
+  ["companion", "Companion"],
+  ["maybeboard", "Maybeboard"],
+  ["maybe", "Maybeboard"],
+  ["considering", "Maybeboard"],
+  ["tokens", "Tokens"],
+  ["attractions", "Attractions"],
+  ["stickers", "Stickers"],
+]);
+
+// Categories of these names count neither towards the deck nor its price,
+// unless the list says otherwise (as backend/decks.py, BOARDS).
+const BOARDS = new Set([
   "sideboard",
-  "side",
-  "commander",
-  "commanders",
-  "companion",
   "maybeboard",
-  "maybe",
   "considering",
+  "companion",
   "tokens",
   "attractions",
   "stickers",
@@ -58,20 +88,66 @@ export function normalizeCardName(name: string) {
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/[‘’`]/g, "'")
-    .replace(/\s*\/{2,3}\s*/g, " // ")
+    .replace(/\s*\/{1,3}\s*/g, " // ")
     .replace(/\s+/g, " ")
     .trim()
     .toLocaleLowerCase();
 }
 
+/** Archidekt's "Ramp,Sideboard{noDeck}{noPrice}" (inside the brackets). */
+function readCategories(text: string) {
+  return text
+    .split(",")
+    .map((part) => {
+      const flags = [...part.matchAll(/\{(\w+)\}/g)].map((match) => match[1].toLowerCase());
+      return { name: part.replace(/\{\w*\}/g, "").trim(), flags };
+    })
+    .filter((category) => category.name);
+}
+
+/** Reads a list; see readDeckList. */
+export function parseDeckList(text: string): DeckListLine[] {
+  return readDeckList(text).lines;
+}
+
 /**
  * Reads plain, MTGO, Arena, Moxfield and Archidekt style lists, e.g.
- * "4 Lightning Bolt", "1x Sol Ring (C21) 263 *F*" or "1 Opt [Draw]".
- * Repeated cards are merged.
+ * "4 Lightning Bolt", "1x Sol Ring (C21) 263 *F*" or
+ * "1x Opt (xln) 65 [Draw,Instants] ^Have^". Repeated cards of the same
+ * printing and categories are merged.
  */
-export function parseDeckList(text: string): DeckListLine[] {
+export function readDeckList(text: string): DeckListText {
   const merged = new Map<string, DeckListLine>();
+  const categories = new Map<
+    string,
+    DeckListCategory & { top: boolean; flagged: boolean; order: number }
+  >();
+  let section: string | null = null;
   let inAboutSection = false;
+
+  function useCategory(name: string, flags: string[] | null) {
+    const key = name.toLocaleLowerCase();
+    let category = categories.get(key);
+    if (!category) {
+      category = {
+        name,
+        countsInDeck: !BOARDS.has(key),
+        countsInPrice: !BOARDS.has(key),
+        top: key === "commander",
+        flagged: false,
+        order: categories.size,
+      };
+      categories.set(key, category);
+    }
+    // Archidekt writes a category's flags on every line it is on.
+    if (flags && flags.length > 0 && !category.flagged) {
+      category.countsInDeck = !flags.includes("nodeck");
+      category.countsInPrice = !flags.includes("noprice");
+      category.top ||= flags.includes("top");
+      category.flagged = true;
+    }
+    return category.name;
+  }
 
   for (const rawLine of text.split(/\r?\n/)) {
     let line = rawLine.trim();
@@ -80,16 +156,20 @@ export function parseDeckList(text: string): DeckListLine[] {
     }
 
     const header = line.replace(/:$/, "").trim().toLocaleLowerCase();
-    if (SECTION_HEADERS.has(header)) {
-      // Arena's "About" block holds the deck name, not cards.
+    if (SECTIONS.has(header)) {
       inAboutSection = header === "about";
+      section = SECTIONS.get(header) ?? null;
       continue;
     }
     if (inAboutSection) {
       continue;
     }
 
-    line = line.replace(/^SB:\s*/i, "");
+    let lineCategories = section ? [section] : [];
+    if (/^SB:\s*/i.test(line)) {
+      line = line.replace(/^SB:\s*/i, "");
+      lineCategories = ["Sideboard"];
+    }
     const quantityMatch = line.match(/^(\d+)\s*x?\s+(.+)$/i);
     const quantity = quantityMatch ? Number(quantityMatch[1]) : 1;
     let rest = quantityMatch ? quantityMatch[2] : line;
@@ -98,10 +178,20 @@ export function parseDeckList(text: string): DeckListLine[] {
     }
 
     // Trailing annotations: foil markers (*F*), categories ([Ramp]), tags (^x^).
+    let bracketed: ReturnType<typeof readCategories> | null = null;
     let previous;
     do {
       previous = rest;
-      rest = rest.replace(/\s+(\*[^*]+\*|\[[^\]]*\]|\^[^^]*\^)$/, "").trim();
+      const annotation = rest.match(/\s+(\*[^*]+\*|\[[^\]]*\]|\^[^^]*\^)$/);
+      if (annotation) {
+        const [whole, value] = annotation;
+        if (value.startsWith("[")) {
+          bracketed = readCategories(value.slice(1, -1));
+        } else if (value.toUpperCase() === "*CMDR*") {
+          lineCategories = ["Commander"];
+        }
+        rest = rest.slice(0, -whole.length).trim();
+      }
     } while (rest !== previous);
 
     let setCode: string | null = null;
@@ -117,17 +207,30 @@ export function parseDeckList(text: string): DeckListLine[] {
     if (!name) {
       continue;
     }
+    const named = bracketed
+      ? bracketed.map((category) => useCategory(category.name, category.flags))
+      : lineCategories.map((category) => useCategory(category, null));
 
-    const key = [normalizeCardName(name), setCode, collectorNumber].join("|");
+    const key = [
+      normalizeCardName(name),
+      setCode,
+      collectorNumber,
+      named.join(",").toLocaleLowerCase(),
+    ].join("|");
     const existing = merged.get(key);
     if (existing) {
       existing.quantity += quantity;
     } else {
-      merged.set(key, { quantity, name, setCode, collectorNumber });
+      merged.set(key, { quantity, name, setCode, collectorNumber, categories: named });
     }
   }
 
-  return [...merged.values()];
+  return {
+    lines: [...merged.values()],
+    categories: [...categories.values()]
+      .sort((left, right) => Number(right.top) - Number(left.top) || left.order - right.order)
+      .map(({ name, countsInDeck, countsInPrice }) => ({ name, countsInDeck, countsInPrice })),
+  };
 }
 
 function buildNameIndex(collection: Card[]) {

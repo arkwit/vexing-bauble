@@ -1,0 +1,112 @@
+// A deck list as text for Archidekt, Moxfield, MTG Arena and the like. Each
+// format reads back in with readDeckList (deck-list.ts).
+import type { DeckCategoryView, DeckEntryView, DeckView } from "./actions";
+
+export type DeckTextFormat = "printings" | "archidekt" | "names";
+
+export const DECK_TEXT_FORMATS: {
+  value: DeckTextFormat;
+  label: string;
+  help: string;
+}[] = [
+  {
+    value: "printings",
+    label: "With printings (Moxfield, MTG Arena)",
+    help: "“1 Sol Ring (C21) 263”, in sections: Commander, Deck, Sideboard, Maybeboard.",
+  },
+  {
+    value: "archidekt",
+    label: "Archidekt, with categories",
+    help: "“1x Sol Ring (c21) 263 [Ramp]”, with every category of a card, the main one first.",
+  },
+  {
+    value: "names",
+    label: "Card names only",
+    help: "“1 Sol Ring”, in the same sections; for sharing or other sites.",
+  },
+];
+
+type Section = "Commander" | "Deck" | "Sideboard" | "Maybeboard";
+const SECTION_ORDER: Section[] = ["Commander", "Deck", "Sideboard", "Maybeboard"];
+
+function primaryOf(entry: DeckEntryView, categories: Map<number, DeckCategoryView>) {
+  const primary = entry.categories.find((item) => item.is_primary);
+  return primary ? categories.get(primary.category_id) : undefined;
+}
+
+function sectionOf(category: DeckCategoryView | undefined): Section {
+  if (!category) {
+    return "Deck";
+  }
+  const name = category.name.toLocaleLowerCase();
+  if (name === "commander" || name === "commanders") {
+    return "Commander";
+  }
+  if (category.counts_in_deck) {
+    return "Deck";
+  }
+  return /maybe|consider/.test(name) ? "Maybeboard" : "Sideboard";
+}
+
+/** Archidekt's flags after a category name, e.g. "Sideboard{noDeck}{noPrice}". */
+function archidektCategory(category: DeckCategoryView) {
+  return (
+    category.name +
+    (category.name.toLocaleLowerCase() === "commander" ? "{top}" : "") +
+    (category.counts_in_deck ? "" : "{noDeck}") +
+    (category.counts_in_price ? "" : "{noPrice}")
+  );
+}
+
+const byCardName = (left: DeckEntryView, right: DeckEntryView) =>
+  left.card_name.localeCompare(right.card_name);
+
+export function deckListText(deck: DeckView, format: DeckTextFormat): string {
+  const categories = new Map(deck.categories.map((category) => [category.id, category]));
+
+  if (format === "archidekt") {
+    const position = (entry: DeckEntryView) =>
+      primaryOf(entry, categories)?.position ?? Number.MAX_SAFE_INTEGER;
+    const lines = [...deck.entries]
+      .sort((left, right) => position(left) - position(right) || byCardName(left, right))
+      .map((entry) => {
+        const printing = entry.set_code
+          ? ` (${entry.set_code.toLocaleLowerCase()}) ${entry.collector_number}`
+          : "";
+        const names = entry.categories
+          .map((item) => categories.get(item.category_id))
+          .filter((category) => category !== undefined)
+          .map(archidektCategory)
+          .join(",");
+        return `${entry.quantity}x ${entry.card_name}${printing}${names ? ` [${names}]` : ""}`;
+      });
+    return lines.length ? `${lines.join("\n")}\n` : "";
+  }
+
+  const sections = new Map<Section, Map<string, number>>(
+    SECTION_ORDER.map((section) => [section, new Map()])
+  );
+  for (const entry of [...deck.entries].sort(byCardName)) {
+    const lines = sections.get(sectionOf(primaryOf(entry, categories)))!;
+    // Names only: printings of a card become one line.
+    const text =
+      format === "printings" && entry.set_code
+        ? `${entry.card_name} (${entry.set_code.toUpperCase()}) ${entry.collector_number}`
+        : entry.card_name;
+    lines.set(text, (lines.get(text) ?? 0) + entry.quantity);
+  }
+
+  const filled = SECTION_ORDER.filter((section) => sections.get(section)!.size > 0);
+  const blocks = filled.map((section) => {
+    const lines = [...sections.get(section)!].map(([text, quantity]) => `${quantity} ${text}`);
+    // A list that is all deck needs no heading.
+    return filled.length > 1 ? [section, ...lines].join("\n") : lines.join("\n");
+  });
+  return blocks.length ? `${blocks.join("\n\n")}\n` : "";
+}
+
+/** "Sauron Deck.txt", without characters file systems refuse. */
+export function deckFileName(deckName: string) {
+  const safe = deckName.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+  return `${safe || "Deck"}.txt`;
+}

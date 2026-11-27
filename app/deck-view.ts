@@ -1,7 +1,23 @@
-// What a deck page shows: the deck list grouped by primary category, and how
-// much of each entry is physically in the deck.
+// What a deck page shows: the deck list grouped by primary category, how much
+// of each entry is physically in the deck, and where the rest could come from.
 import type { Card } from "@/types/card";
-import type { DeckEntryView, DeckView } from "./actions";
+import type { DeckEntryView, DeckView, Location } from "./actions";
+
+/** Where copies of a card are, outside this deck. */
+export interface CopySource {
+  kind: "storage" | "unassigned" | "deck" | "lent";
+  /** Location name, "Unassigned" or "Lent to Max". */
+  name: string;
+  count: number;
+}
+
+/**
+ * in-deck: all copies are in the deck · available: the rest is free in a
+ * storage location or unassigned · elsewhere: some sit in another deck or are
+ * lent out · missing: not enough copies owned · basic: a basic land, always
+ * available (ROADMAP, Leitprinzip 6).
+ */
+export type OwnershipStatus = "in-deck" | "available" | "elsewhere" | "missing" | "basic";
 
 export interface DeckRow extends DeckEntryView {
   /** Copies of this card in the deck: given to the entries that count towards
@@ -9,6 +25,12 @@ export interface DeckRow extends DeckEntryView {
   inDeck: number;
   /** Basic lands never count as missing (ROADMAP, Leitprinzip 6). */
   isBasic: boolean;
+  /** Where the copies this entry lacks could come from, shared out between
+   * entries the same way as `inDeck`. */
+  sources: CopySource[];
+  /** Copies this entry lacks that are nowhere in the collection. */
+  notOwned: number;
+  status: OwnershipStatus;
 }
 
 export interface DeckGroup {
@@ -25,15 +47,73 @@ export interface DeckSummary {
   listed: number;
   /** Copies physically in the deck. */
   copiesInDeck: number;
-  /** Counting, non-basic cards the deck still lacks. */
+  /** Counting, non-basic cards the deck still lacks... */
   missing: number;
+  /** ...of which this many are free in storage or unassigned, */
+  available: number;
+  /** this many in other decks or lent out, */
+  elsewhere: number;
+  /** and this many not owned at all. */
+  notOwned: number;
 }
 
 export function isBasicLand(typeLine: string | null | undefined) {
   return /\bBasic\b/.test(typeLine ?? "");
 }
 
-export function summarizeDeck(deck: DeckView, collection: Card[]): DeckSummary {
+const SOURCE_ORDER: CopySource["kind"][] = ["storage", "unassigned", "deck", "lent"];
+
+/** Copies of each card outside the deck, best place to take them from first. */
+function sourcesByCard(deck: DeckView, collection: Card[], locations: Location[]) {
+  const inDeck = new Set(deck.copy_ids);
+  const byId = new Map(locations.map((location) => [location.id, location]));
+  const result = new Map<number, CopySource[]>();
+  for (const card of collection) {
+    const sources = new Map<string, CopySource>();
+    for (const printing of card.printings) {
+      for (const copy of printing.copies) {
+        if (inDeck.has(copy.id)) {
+          continue;
+        }
+        const location = copy.location_id === null ? undefined : byId.get(copy.location_id);
+        const kind: CopySource["kind"] =
+          copy.location_id === null
+            ? "unassigned"
+            : location?.kind === "deck"
+              ? "deck"
+              : location?.kind === "lent"
+                ? "lent"
+                : "storage";
+        const name =
+          kind === "unassigned"
+            ? "Unassigned"
+            : kind === "lent" && location?.borrower
+              ? `Lent to ${location.borrower}`
+              : (location?.name ?? "Another location");
+        const key = `${kind}:${copy.location_id}`;
+        const source = sources.get(key) ?? { kind, name, count: 0 };
+        source.count += 1;
+        sources.set(key, source);
+      }
+    }
+    result.set(
+      card.id,
+      [...sources.values()].sort(
+        (left, right) =>
+          SOURCE_ORDER.indexOf(left.kind) - SOURCE_ORDER.indexOf(right.kind) ||
+          right.count - left.count ||
+          left.name.localeCompare(right.name)
+      )
+    );
+  }
+  return result;
+}
+
+export function summarizeDeck(
+  deck: DeckView,
+  collection: Card[],
+  locations: Location[] = []
+): DeckSummary {
   const inDeck = new Set(deck.copy_ids);
   const copiesByCard = new Map<number, number>();
   for (const card of collection) {
@@ -45,8 +125,64 @@ export function summarizeDeck(deck: DeckView, collection: Card[]): DeckSummary {
       }
     }
   }
+  const elsewhere = sourcesByCard(deck, collection, locations);
 
   const categories = new Map(deck.categories.map((category) => [category.id, category]));
+  const primaryOf = (entry: DeckEntryView) =>
+    entry.categories.find((item) => item.is_primary);
+  const countsInDeck = (entry: DeckEntryView) => {
+    const primary = primaryOf(entry);
+    return primary
+      ? (categories.get(primary.category_id)?.counts_in_deck ?? true)
+      : true;
+  };
+
+  // A sideboard listed first must not take the main deck's copies, neither
+  // those in the deck nor those it could get.
+  const rows = new Map<number, DeckRow>();
+  for (const counting of [true, false]) {
+    for (const entry of deck.entries) {
+      if (countsInDeck(entry) !== counting) {
+        continue;
+      }
+      const available = copiesByCard.get(entry.card_id) ?? 0;
+      const given = Math.min(available, entry.quantity);
+      copiesByCard.set(entry.card_id, available - given);
+
+      const isBasic = isBasicLand(entry.type_line);
+      let lacking = isBasic ? 0 : entry.quantity - given;
+      const sources: CopySource[] = [];
+      for (const source of elsewhere.get(entry.card_id) ?? []) {
+        if (lacking === 0) {
+          break;
+        }
+        const taken = Math.min(lacking, source.count);
+        if (taken > 0) {
+          source.count -= taken;
+          lacking -= taken;
+          sources.push({ ...source, count: taken });
+        }
+      }
+      const status: OwnershipStatus = isBasic
+        ? "basic"
+        : given >= entry.quantity
+          ? "in-deck"
+          : lacking > 0
+            ? "missing"
+            : sources.some((source) => source.kind === "deck" || source.kind === "lent")
+              ? "elsewhere"
+              : "available";
+      rows.set(entry.id, {
+        ...entry,
+        inDeck: given,
+        isBasic,
+        sources,
+        notOwned: lacking,
+        status,
+      });
+    }
+  }
+
   const groups = new Map<string, DeckGroup>(
     [...deck.categories]
       .sort((left, right) => left.position - right.position)
@@ -69,37 +205,9 @@ export function summarizeDeck(deck: DeckView, collection: Card[]): DeckSummary {
     rows: [],
   };
 
-  const primaryOf = (entry: DeckEntryView) =>
-    entry.categories.find((item) => item.is_primary);
-  const countsInDeck = (entry: DeckEntryView) => {
-    const primary = primaryOf(entry);
-    return primary
-      ? (categories.get(primary.category_id)?.counts_in_deck ?? true)
-      : true;
-  };
-
-  // A sideboard listed first must not take the main deck's copies.
-  const given = new Map<number, number>();
-  for (const counting of [true, false]) {
-    for (const entry of deck.entries) {
-      if (countsInDeck(entry) === counting) {
-        const available = copiesByCard.get(entry.card_id) ?? 0;
-        const taken = Math.min(available, entry.quantity);
-        copiesByCard.set(entry.card_id, available - taken);
-        given.set(entry.id, taken);
-      }
-    }
-  }
-
-  let listed = 0;
-  let missing = 0;
+  const totals = { listed: 0, missing: 0, available: 0, elsewhere: 0, notOwned: 0 };
   for (const entry of deck.entries) {
-    const row: DeckRow = {
-      ...entry,
-      inDeck: given.get(entry.id) ?? 0,
-      isBasic: isBasicLand(entry.type_line),
-    };
-
+    const row = rows.get(entry.id)!;
     const primary = primaryOf(entry);
     const group =
       (primary && groups.get(`category:${primary.category_id}`)) || uncategorized;
@@ -107,17 +215,41 @@ export function summarizeDeck(deck: DeckView, collection: Card[]): DeckSummary {
     group.quantity += entry.quantity;
 
     if (countsInDeck(entry)) {
-      listed += entry.quantity;
+      totals.listed += entry.quantity;
       if (!row.isBasic) {
-        missing += entry.quantity - row.inDeck;
+        totals.missing += entry.quantity - row.inDeck;
+        totals.notOwned += row.notOwned;
+        for (const source of row.sources) {
+          const free = source.kind === "storage" || source.kind === "unassigned";
+          totals[free ? "available" : "elsewhere"] += source.count;
+        }
       }
     }
   }
 
   return {
     groups: [...groups.values(), uncategorized].filter((group) => group.rows.length > 0),
-    listed,
     copiesInDeck: deck.copy_ids.length,
-    missing,
+    ...totals,
   };
+}
+
+/** "2 in Binder · 1 in deck Hobbit": where a row's lacking copies are. */
+export function describeSources(row: Pick<DeckRow, "sources" | "notOwned">) {
+  const parts = row.sources.map((source) => {
+    switch (source.kind) {
+      case "deck":
+        return `${source.count} in deck ${source.name}`;
+      case "lent":
+        return `${source.count} ${source.name.replace(/^Lent/, "lent")}`;
+      case "unassigned":
+        return `${source.count} unassigned`;
+      default:
+        return `${source.count} in ${source.name}`;
+    }
+  });
+  if (row.notOwned > 0) {
+    parts.push(`${row.notOwned} not owned`);
+  }
+  return parts.join(" · ");
 }

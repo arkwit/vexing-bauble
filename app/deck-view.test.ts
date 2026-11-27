@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import type { DeckEntryView, DeckView } from "./actions";
-import { isBasicLand, summarizeDeck } from "./deck-view";
+import type { DeckEntryView, DeckView, Location } from "./actions";
+import { describeSources, isBasicLand, summarizeDeck } from "./deck-view";
 import { makeCard, makeCopy, makePrinting } from "./test-fixtures";
 
 function entry(id: number, cardId: number, quantity: number, extra: Partial<DeckEntryView> = {}): DeckEntryView {
@@ -111,6 +111,83 @@ describe("summarizeDeck", () => {
     assert.equal(summary.listed, 30);
     assert.equal(summary.missing, 0);
     assert.equal(summary.groups[0].rows[0].isBasic, true);
+  });
+});
+
+describe("where lacking copies could come from", () => {
+  const location = (id: number, name: string, kind: string, borrower: string | null = null): Location => ({
+    id,
+    name,
+    color: "#000000",
+    kind,
+    storage_type: null,
+    format: null,
+    notes: null,
+    borrower,
+    lent_at: null,
+    cover_printing_id: null,
+    cover_image_uri: null,
+    cover_card_name: null,
+    cover_set_code: null,
+    cover_collector_number: null,
+  });
+  const LOCATIONS = [
+    location(9, "Deck", "deck"),
+    location(20, "Binder", "storage"),
+    location(30, "Hobbit", "deck"),
+    location(40, "Lent to Max", "lent", "Max"),
+  ];
+  // Card 1: two copies in the deck, one each in the binder, another deck and
+  // on loan. Card 2: one in the binder, one unassigned.
+  const OWNED = [
+    makeCard(1, "Card 1", [
+      makePrinting(1, "tst", "1", [makeCopy(1, 9), makeCopy(2, 9), makeCopy(3, 20)]),
+      makePrinting(2, "tst", "2", [makeCopy(4, 30), makeCopy(5, 40)]),
+    ]),
+    makeCard(2, "Card 2", [makePrinting(3, "tst", "3", [makeCopy(6, 20), makeCopy(7, null)])]),
+    makeCard(3, "Swamp", [makePrinting(4, "tst", "4", [makeCopy(8, 20)])]),
+  ];
+  const owned = (entries: DeckEntryView[]) =>
+    summarizeDeck({ ...deck(entries), copy_ids: [1, 2] }, OWNED, LOCATIONS);
+  const rowsOf = (summary: ReturnType<typeof summarizeDeck>) =>
+    Object.fromEntries(summary.groups.flatMap((group) => group.rows).map((row) => [row.id, row]));
+
+  test("storage first, then other decks and loans; the rest is not owned", () => {
+    const summary = owned([entry(1, 1, 6)]);
+    const [row] = summary.groups[0].rows;
+
+    assert.equal(row.status, "missing");
+    assert.equal(
+      describeSources(row),
+      "1 in Binder · 1 in deck Hobbit · 1 lent to Max · 1 not owned"
+    );
+    assert.deepEqual(
+      [summary.missing, summary.available, summary.elsewhere, summary.notOwned],
+      [4, 1, 2, 1]
+    );
+  });
+
+  test("the main deck gets copies before the sideboard, and statuses say how", () => {
+    const rows = rowsOf(
+      owned([
+        entry(1, 2, 1, { categories: primary(20) }),
+        entry(2, 2, 2),
+        entry(3, 1, 2),
+        entry(4, 1, 2, { categories: primary(10) }),
+        entry(5, 3, 10, { type_line: "Basic Land — Swamp" }),
+      ])
+    );
+
+    assert.deepEqual(
+      Object.values(rows).map((row) => [row.id, row.status, describeSources(row)]),
+      [
+        [1, "missing", "1 not owned"],
+        [2, "available", "1 in Binder · 1 unassigned"],
+        [3, "in-deck", ""],
+        [4, "elsewhere", "1 in Binder · 1 in deck Hobbit"],
+        [5, "basic", ""],
+      ]
+    );
   });
 });
 

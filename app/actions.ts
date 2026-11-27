@@ -392,6 +392,101 @@ export async function getDeck(deckId: number): Promise<DeckView> {
   return backendFetch<DeckView>(`/decks/${deckId}`);
 }
 
+export interface DeckEntryInput {
+  /** The card by its preferred printing, or by Oracle id without one. */
+  scryfall_id?: string;
+  oracle_id?: string;
+  quantity?: number;
+  categories?: { category_id: number; is_primary?: boolean }[];
+}
+
+/** Adds a card; the same card in the same printing raises its quantity. */
+export async function addDeckEntry(
+  deckId: number,
+  input: DeckEntryInput
+): Promise<DeckEntryView> {
+  return backendFetch(`/decks/${deckId}/entries`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+/** Changes quantity or printing; an entry of the new printing merges in. */
+export async function updateDeckEntry(
+  deckId: number,
+  entryId: number,
+  input: { quantity?: number; printing_id?: number | null }
+): Promise<DeckEntryView> {
+  return backendFetch(`/decks/${deckId}/entries/${entryId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteDeckEntry(deckId: number, entryId: number): Promise<void> {
+  await backendFetch(`/decks/${deckId}/entries/${entryId}`, { method: "DELETE" });
+}
+
+export interface CardMatch {
+  /** null: no card of that name in the catalog. */
+  card: {
+    id: number;
+    oracle_id: string;
+    name: string;
+    type_line: string | null;
+    mana_cost: string | null;
+  } | null;
+  printing: {
+    id: number;
+    scryfall_id: string;
+    set_code: string;
+    collector_number: string;
+    image_uri: string | null;
+  } | null;
+  /** As listed, the one you own most copies of, or the latest. */
+  printing_source: "listed" | "owned" | "latest" | null;
+  /** The list names a printing the catalog lacks; another stands in. */
+  listed_printing_missing: boolean;
+}
+
+/** The catalog's card (and a printing) for each line of a list, in order. */
+export async function resolveCards(
+  lines: { name: string; set_code: string | null; collector_number: string | null }[]
+): Promise<CardMatch[]> {
+  return backendFetch("/cards/resolve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lines }),
+  });
+}
+
+export interface DeckImportInput {
+  /** true: replaces the deck list; false: adds to it. */
+  replace: boolean;
+  categories: { name: string; counts_in_deck: boolean; counts_in_price: boolean }[];
+  entries: {
+    card_id: number;
+    printing_id: number | null;
+    quantity: number;
+    /** Names, the primary category first. */
+    categories: string[];
+  }[];
+}
+
+/** Imports a list into the deck; it can be undone in History. */
+export async function importDeckList(
+  deckId: number,
+  input: DeckImportInput
+): Promise<{ message: string; deck: DeckView }> {
+  return backendFetch(`/decks/${deckId}/import`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
 /** Lends copies; an open loan to the same person takes them in. */
 export async function lendCopies(
   copyIds: number[],

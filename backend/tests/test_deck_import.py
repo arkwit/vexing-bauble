@@ -149,19 +149,22 @@ class ImportTests(DeckTestCase):
         self.client.post(f"/activity/{first['id']}/undo")
         self.assertEqual(self.deck_view(), start)
 
-    def test_flags_come_from_the_list_unless_the_category_exists(self):
+    def test_flags_and_order_come_from_the_list_unless_the_category_exists(self):
         self.category("Ramp", counts_in_price=False)
 
         self.import_list(
-            [{"card_id": self.bolt, "quantity": 1, "categories": ["Maybe", "RAMP"]}],
-            categories=[{"name": "maybe", "counts_in_deck": False, "counts_in_price": False},
-                        {"name": "Ramp"}],
+            [{"card_id": self.bolt, "quantity": 1, "categories": ["Maybe", "RAMP"]},
+             {"card_id": self.counter, "quantity": 1, "categories": ["Commander"]}],
+            categories=[{"name": "Commander"},
+                        {"name": "maybe", "counts_in_deck": False, "counts_in_price": False},
+                        {"name": "Ramp"},
+                        {"name": "Unused"}],
         )
 
         self.assertEqual(
             [(c["name"], c["counts_in_deck"], c["counts_in_price"])
              for c in self.deck_view()["categories"]],
-            [("Ramp", True, False), ("Maybe", False, False)],
+            [("Ramp", True, False), ("Commander", True, True), ("maybe", False, False)],
         )
 
     def test_nothing_changes_unless_the_whole_list_fits(self):

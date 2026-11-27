@@ -46,8 +46,16 @@ from schemas import (
 )
 
 # New categories of these names count neither towards the deck nor its price,
-# as in Archidekt.
-BOARDS = {"sideboard", "maybeboard", "considering"}
+# as in Archidekt (and app/deck-list.ts, BOARDS).
+BOARDS = {
+    "sideboard",
+    "maybeboard",
+    "considering",
+    "companion",
+    "tokens",
+    "attractions",
+    "stickers",
+}
 
 router = APIRouter(prefix="/decks", tags=["decks"])
 
@@ -475,6 +483,12 @@ def import_list(deck_id: int, data: DeckImport, session: Session = Depends(get_s
             quantity + item.quantity,
             names + [name for name in item.categories if name.strip().casefold() not in seen],
         )
+    # New categories in the order the list defines them (e.g. Commander
+    # first), the rest as the entries use them.
+    used = {name.strip().casefold() for _, names in merged.values() for name in names}
+    for definition in data.categories:
+        if definition.name.strip().casefold() in used:
+            category(definition.name)
 
     for (card_id, printing_id), (quantity, names) in merged.items():
         entry = find_entry(session, deck_id, card_id, printing_id) or DeckEntry(

@@ -1,15 +1,29 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { copyIdsToAssign, matchDeckList, parseDeckList } from "./deck-list";
+import {
+  copyIdsToAssign,
+  matchDeckList,
+  parseDeckList,
+  readDeckList,
+} from "./deck-list";
 import { makeCard, makeCopy, makePrinting } from "./test-fixtures";
 
-describe("parseDeckList", () => {
-  test("reads common list formats and merges repeated cards", () => {
-    const lines = parseDeckList(
+const line = (
+  quantity: number,
+  name: string,
+  categories: string[] = [],
+  setCode: string | null = null,
+  collectorNumber: string | null = null
+) => ({ quantity, name, setCode, collectorNumber, categories });
+
+describe("readDeckList", () => {
+  test("reads common list formats and merges repeated cards of one section", () => {
+    const { lines, categories } = readDeckList(
       [
         "Deck",
         "4 Lightning Bolt",
+        "2 lightning bolt",
         "1x Sol Ring (C21) 263 *F*",
         "1 Opt [Draw] ^Have^",
         "// a comment",
@@ -24,17 +38,74 @@ describe("parseDeckList", () => {
     );
 
     assert.deepEqual(lines, [
-      { quantity: 6, name: "Lightning Bolt", setCode: null, collectorNumber: null },
-      { quantity: 1, name: "Sol Ring", setCode: "c21", collectorNumber: "263" },
-      { quantity: 1, name: "Opt", setCode: null, collectorNumber: null },
-      {
-        quantity: 1,
-        name: "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki",
-        setCode: null,
-        collectorNumber: null,
-      },
+      line(6, "Lightning Bolt"),
+      line(1, "Sol Ring", [], "c21", "263"),
+      line(1, "Opt", ["Draw"]),
+      line(2, "Lightning Bolt", ["Sideboard"]),
+      line(1, "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki", ["Sideboard"]),
+    ]);
+    assert.deepEqual(categories, [
+      { name: "Draw", countsInDeck: true, countsInPrice: true },
+      { name: "Sideboard", countsInDeck: false, countsInPrice: false },
     ]);
   });
+
+  test("takes Archidekt's categories and their flags, the commander first", () => {
+    const { lines, categories } = readDeckList(
+      [
+        "1x Sol Ring (c21) 263 [Ramp,Artifacts]",
+        "1x Lightning Greaves (c21) 252 [Maybeboard{noDeck}{noPrice}] ^Buy,#0066ff^",
+        "1x Arcane Signet (c21) 236 *F* [Ramp,Sideboard{noDeck}]",
+        "1x Atraxa, Praetors' Voice (2x2) 190 *F* [Commander{top}]",
+      ].join("\n")
+    );
+
+    assert.deepEqual(lines, [
+      line(1, "Sol Ring", ["Ramp", "Artifacts"], "c21", "263"),
+      line(1, "Lightning Greaves", ["Maybeboard"], "c21", "252"),
+      line(1, "Arcane Signet", ["Ramp", "Sideboard"], "c21", "236"),
+      line(1, "Atraxa, Praetors' Voice", ["Commander"], "2x2", "190"),
+    ]);
+    assert.deepEqual(
+      categories.map((category) => [category.name, category.countsInDeck, category.countsInPrice]),
+      [
+        ["Commander", true, true],
+        ["Ramp", true, true],
+        ["Artifacts", true, true],
+        ["Maybeboard", false, false],
+        ["Sideboard", false, true],
+      ]
+    );
+  });
+
+  test("reads Arena and Moxfield sections and the *CMDR* marker", () => {
+    const { lines } = readDeckList(
+      [
+        "Commander",
+        "1 Atraxa, Praetors' Voice (2X2) 190",
+        "",
+        "Deck",
+        "1 Sol Ring (C21) 263",
+        "1 Kenrith, the Returned King *CMDR*",
+        "",
+        "Maybeboard",
+        "1 Opt",
+      ].join("\n")
+    );
+
+    assert.deepEqual(
+      lines.map((item) => [item.name, item.categories]),
+      [
+        ["Atraxa, Praetors' Voice", ["Commander"]],
+        ["Sol Ring", []],
+        ["Kenrith, the Returned King", ["Commander"]],
+        ["Opt", ["Maybeboard"]],
+      ]
+    );
+  });
+});
+
+describe("parseDeckList", () => {
 
   test("skips lines with quantity 0", () => {
     assert.deepEqual(parseDeckList("0 Island"), []);
