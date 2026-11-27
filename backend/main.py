@@ -14,6 +14,7 @@ from sqlmodel import Session, select
 import httpx
 
 import activity
+import decks
 import locations
 from backup import create_backup_archive
 from database import create_db_and_tables, get_session
@@ -172,6 +173,7 @@ async def lifespan(app: FastAPI):
             pass
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(decks.router)
 
 
 # app.get(adress) -> handle GET request to adress

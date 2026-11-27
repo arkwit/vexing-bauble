@@ -207,3 +207,81 @@ class ActivityRead(SQLModel):
     undo_effect: str
     # Why it cannot be undone right now; None if it can (or was undone).
     blocked_by: str | None = None
+
+
+# --- Decks (decks.py) ---------------------------------------------------------
+
+
+class EntryCategory(SQLModel):
+    category_id: int
+    is_primary: bool = False
+
+
+class DeckEntryCreate(SQLModel):
+    # The card, by any of these; a printing also sets the preferred printing.
+    card_id: int | None = None
+    oracle_id: str | None = None
+    scryfall_id: str | None = None
+    printing_id: int | None = None
+    quantity: int = Field(default=1, ge=1, le=999)
+    # Replaces the entry's categories; None leaves them as they are.
+    categories: list[EntryCategory] | None = None
+
+
+class DeckEntryUpdate(SQLModel):
+    quantity: int | None = Field(default=None, ge=1, le=999)
+    printing_id: int | None = None
+    categories: list[EntryCategory] | None = None
+
+
+class DeckEntryRead(SQLModel):
+    id: int
+    card_id: int
+    oracle_id: str
+    card_name: str
+    mana_cost: str | None = None
+    type_line: str | None = None
+    printing_id: int | None = None
+    scryfall_id: str | None = None
+    set_code: str | None = None
+    collector_number: str | None = None
+    image_uri: str | None = None
+    quantity: int
+    # The primary category first.
+    categories: list[EntryCategory] = Field(default_factory=list)
+
+
+class DeckCategoryCreate(SQLModel):
+    name: str = Field(min_length=1, max_length=80)
+    counts_in_deck: bool = True
+    counts_in_price: bool = True
+
+
+class DeckCategoryUpdate(SQLModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    counts_in_deck: bool | None = None
+    counts_in_price: bool | None = None
+
+
+class DeckCategoryRead(SQLModel):
+    id: int
+    name: str
+    position: int
+    counts_in_deck: bool
+    counts_in_price: bool
+
+
+class CategoryOrder(SQLModel):
+    category_ids: list[int]
+
+
+class DeckRead(SQLModel):
+    id: int
+    name: str
+    color: str
+    format: str | None = None
+    notes: str | None = None
+    categories: list[DeckCategoryRead] = Field(default_factory=list)
+    entries: list[DeckEntryRead] = Field(default_factory=list)
+    # The copies physically in the deck.
+    copy_ids: list[int] = Field(default_factory=list)

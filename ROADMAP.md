@@ -39,7 +39,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 1.3 | Verlauf und Rückgängig | M | 0.2 | ✓ |
 | **2** | **Lagerorte und Decks** | | | |
 | 2.1 | Binder werden Lagerorte | S | 0.4 | ✓ |
-| 2.2 | Datenmodell für Decks | L | 0.2, 2.1 | |
+| 2.2 | Datenmodell für Decks | L | 0.2, 2.1 | ✓ |
 | 2.3 | Deck-Seiten und Umwandlung | M | 2.2 | |
 | 2.4 | Verleihen | S | 2.2 | |
 | **3** | **Deckbuilding (Vorbild Archidekt)** | | | |
@@ -231,6 +231,19 @@ price_snapshot      Preisverlauf
   verschieben. Die Regel „ein Ort pro Kopie“ wird im Backend erzwungen.
 - **Fertig, wenn** die Migration mit einer Kopie der echten Datenbank getestet ist und ein
   Test belegt, dass eine Kopie nie an zwei Orten sein kann.
+- Umgesetzt: Migration 4 (Deck-Felder `format`/`notes`, `home_location_id`, Tabellen
+  `deck_entry`, `deck_category`, `deck_entry_category`). Die Heimat-Regel steht in
+  `backend/locations.py`: Eine Kopie, die aus einem Lagerort in ein Deck wandert, merkt sich
+  diesen Lagerort; von Deck zu Deck bleibt er erhalten, zurück im Lagerort wird er gelöscht.
+  Deck löschen schickt die Kopien heim (sonst „ohne Ort“) und nimmt die Deckliste mit; beides
+  lässt sich in der History rückgängig machen, samt Deckliste. Einen Lagerort zu löschen
+  löscht den Heimweg der Kopien in Decks.
+- API in `backend/decks.py`: `GET /decks/{id}` (Liste, Kategorien, Kopien im Deck),
+  Einträge anlegen (per Scryfall-ID, Oracle-ID oder Karten-ID; gleiche Karte im gleichen
+  Druck erhöht die Anzahl), ändern, löschen; Kategorien anlegen, umbenennen, sortieren,
+  löschen (die nächste Kategorie wird dann Hauptkategorie). Decks selbst über
+  `/locations` mit `kind: "deck"`, Kopien verschieben über `PUT /copies/bulk`.
+- Änderungen an Decklisten stehen (noch) nicht in der History; nur das Löschen eines Decks.
 
 ### AP 2.3 Deck-Seiten und Umwandlung · M
 - Einfache Deck-Seite: Deckliste plus das, was physisch im Deck steckt.
