@@ -68,7 +68,10 @@ class LocationTestCase(ApiTestCase):
             ] + [self.client.get("/locations").json()]
 
     def undo_latest(self) -> None:
-        latest = self.client.get("/activity").json()[0]
+        """Undoes the latest change still in effect."""
+        latest = next(
+            entry for entry in self.client.get("/activity").json() if entry["undone_at"] is None
+        )
         response = self.client.post(f"/activity/{latest['id']}/undo")
         self.assertEqual(response.status_code, 200, response.text)
 
@@ -187,6 +190,21 @@ class DeleteTests(LocationTestCase):
         self.undo_latest()
         self.assertEqual(self.state(), before)
 
+    def test_copies_only_go_home_to_a_storage_location(self):
+        # Should a home ever not be storage, the copy becomes unassigned
+        # instead of moving into it.
+        copy_id = self.add(self.box)
+        self.move([copy_id], self.deck)
+        with self.session() as session:
+            copy = session.get(OwnedCopy, copy_id)
+            copy.home_location_id = self.other_deck
+            session.add(copy)
+            session.commit()
+
+        self.client.delete(f"/locations/{self.deck}")
+
+        self.assertEqual(self.where(copy_id), (None, None))
+
     def test_a_deleted_copy_comes_back_with_its_home(self):
         copy_id = self.add(self.box)
         self.move([copy_id], self.deck)
@@ -241,8 +259,38 @@ class ConversionTests(LocationTestCase):
 
         self.assertEqual(self.where(copy_id), (None, None))
 
+    def test_copies_elsewhere_that_call_it_home_get_the_new_home(self):
+        # A home is always a storage location, so the deck's copies are not
+        # the only ones whose home changes.
+        copy_id = self.add(self.box)
+        self.move([copy_id], self.deck)
+        before = self.state()
+
+        self.convert(self.box, home_location_id=self.binder)
+
+        self.assertEqual(self.where(copy_id), (self.deck, self.binder))
+        self.client.delete(f"/locations/{self.deck}")
+        self.assertEqual(self.where(copy_id), (self.binder, None))
+        self.undo_latest()
+        self.undo_latest()
+        self.assertEqual(self.state(), before)
+
+    def test_without_a_home_copies_elsewhere_lose_theirs(self):
+        copy_id = self.add(self.box)
+        self.move([copy_id], self.deck)
+
+        self.convert(self.box)
+
+        self.assertEqual(self.where(copy_id), (self.deck, None))
+
     def test_only_storage_converts_and_homes_are_other_storage(self):
-        self.convert(self.deck, 422)
+        loan = self.client.post("/loans", json={"borrower": "Max", "copy_ids": [self.add()]})
+
+        self.assertEqual(self.convert(self.deck, 422)["detail"], "This is a deck already.")
+        self.assertEqual(
+            self.convert(loan.json()["id"], 422)["detail"],
+            "Only storage locations can become decks.",
+        )
         self.convert(self.box, 422, home_location_id=self.box)
         self.convert(self.box, 422, home_location_id=self.deck)
 

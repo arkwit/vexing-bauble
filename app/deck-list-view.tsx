@@ -45,13 +45,13 @@ export default function DeckListView({ deckId, collection }: DeckListViewProps) 
   );
 
   return (
-    <section className="deck-list-section" aria-labelledby="deck-list-title">
+    <section className="deck-list-section" aria-labelledby="deck-page-list-title">
       <div className="section-heading">
         <div>
           <p className="eyebrow">
             {deck?.format ? `${deck.format.toUpperCase()} DECK` : "DECK"}
           </p>
-          <h2 id="deck-list-title">Deck list</h2>
+          <h2 id="deck-page-list-title">Deck list</h2>
         </div>
         {summary && (
           <p className="deck-list-totals">

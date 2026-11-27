@@ -3,14 +3,15 @@
 import { useState } from "react";
 import { lendCopies, type Location } from "./actions";
 import Modal from "./components/modal";
-import { today } from "./loans";
+import { foldCase, today } from "./loans";
 
 type LendDialogProps = {
   copyIds: number[];
   /** Existing loans, to suggest their borrowers. */
   loans: Location[];
   onClose: () => void;
-  onLent: (loan: Location, copies: number) => void;
+  /** `joined`: the copies went to an open loan rather than a new one. */
+  onLent: (loan: Location, copies: number, joined: boolean) => void;
 };
 
 export default function LendDialog({ copyIds, loans, onClose, onLent }: LendDialogProps) {
@@ -19,8 +20,7 @@ export default function LendDialog({ copyIds, loans, onClose, onLent }: LendDial
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const existing = loans.find(
-    (loan) =>
-      (loan.borrower ?? "").toLocaleLowerCase() === borrower.trim().toLocaleLowerCase()
+    (loan) => foldCase(loan.borrower ?? "") === foldCase(borrower)
   );
   const copies = `${copyIds.length.toLocaleString()} ${copyIds.length === 1 ? "copy" : "copies"}`;
 
@@ -29,10 +29,10 @@ export default function LendDialog({ copyIds, loans, onClose, onLent }: LendDial
     setBusy(true);
     setError("");
     try {
-      onLent(
-        await lendCopies(copyIds, borrower.trim(), lentAt || null),
-        copyIds.length
-      );
+      const loan = await lendCopies(copyIds, borrower.trim(), lentAt || null);
+      // The backend decides; should it match a borrower the check above
+      // missed, the notice still says so.
+      onLent(loan, copyIds.length, loans.some((open) => open.id === loan.id));
     } catch (lendError) {
       setError(lendError instanceof Error ? lendError.message : String(lendError));
       setBusy(false);

@@ -46,6 +46,10 @@ class LendTests(LoanTestCase):
     def test_one_loan_per_borrower_dated_today_by_default(self):
         first = self.lend([self.add(self.box)])
         again = self.lend([self.add(self.box)], borrower=" max ")
+        self.assertEqual(
+            self.client.get("/activity").json()[0]["summary"],
+            "Lent Lightning Bolt (LEA #161) to Max",
+        )
         other = self.lend([self.add()], borrower="Ana")
 
         self.assertEqual(again["id"], first["id"])
@@ -60,6 +64,32 @@ class LendTests(LoanTestCase):
 
         self.assertEqual(loan["name"], "Lent to Max (2)")
 
+    def test_numbered_names_stay_within_80_characters(self):
+        borrower = "M" * 72
+        self.location(f"Lent to {borrower}")
+
+        loan = self.lend([self.add(self.box)], borrower=borrower)
+
+        self.assertEqual(loan["name"], f"Lent to {'M' * 68} (2)")
+
+    def test_one_open_loan_per_borrower_also_when_editing(self):
+        self.lend([self.add(self.box)])
+        ana = self.lend([self.add(self.box)], borrower="Ana")
+
+        renamed = self.client.put(
+            f"/locations/{ana['id']}",
+            json={"name": ana["name"], "color": ana["color"], "borrower": "MAX"},
+        )
+        created = self.client.post(
+            "/locations", json={"name": "Max again", "kind": "lent", "borrower": "max"}
+        )
+
+        self.assertEqual(renamed.status_code, 409, renamed.text)
+        self.assertEqual(
+            renamed.json()["detail"], "Max has an open loan already: Lent to Max."
+        )
+        self.assertEqual(created.status_code, 409, created.text)
+
     def test_borrower_and_copies_are_required(self):
         self.lend([self.add()], borrower="  ", status=422)
         self.lend([999], status=404)
@@ -72,6 +102,20 @@ class LendTests(LoanTestCase):
         self.undo_latest()
 
         self.assertEqual(self.where(copy_id), (self.box, None))
+        self.assertEqual(self.loans(), [])
+
+    def test_a_loan_with_new_copies_stays_until_they_are_undone(self):
+        loan = self.lend([self.add(self.box)])
+        self.add(loan["id"])
+
+        lend = self.client.get("/activity").json()[1]
+
+        self.assertEqual(
+            lend["blocked_by"],
+            "Undo “Added Lightning Bolt (LEA #161)” first; it changed the same location.",
+        )
+        self.undo_latest()
+        self.undo_latest()
         self.assertEqual(self.loans(), [])
 
 
@@ -102,6 +146,24 @@ class ReturnTests(LoanTestCase):
         self.undo_latest()
         self.assertEqual(self.state(), before)
         self.assertEqual(self.loans()[0]["lent_at"], "2026-11-20")
+
+    def test_undoing_a_return_waits_for_another_loan_to_the_borrower(self):
+        loan = self.lend([self.add(self.box)])
+        self.client.put(
+            f"/locations/{loan['id']}", json={"name": "Max (Friday)", "color": loan["color"]}
+        )
+        self.client.post(f"/locations/{loan['id']}/return")
+        self.lend([self.add(self.box)], borrower="MAX")
+
+        returned = next(
+            entry for entry in self.client.get("/activity").json()
+            if entry["action"] == "loan_return"
+        )
+
+        self.assertEqual(
+            returned["blocked_by"],
+            "MAX has another open loan, Lent to MAX. Mark it as returned, then undo.",
+        )
 
     def test_only_loans_can_be_returned(self):
         response = self.client.post(f"/locations/{self.box}/return")

@@ -12,12 +12,16 @@ apart (or getting the cards back) can put it back:
                                     deck or loan; NULL if it came from nowhere
 
 Every change of a copy's location goes through placement(), so the rule holds
-for adding, editing, bulk moves and deletions alike.
+for adding, editing, bulk moves and deletions alike. Turning a storage location
+into a deck re-homes the copies that called it home (main.convert_to_deck).
+
+A person has at most one open loan, so lending them more cards has one place
+to go; borrowers are compared whatever the case.
 """
 
 from typing import Any
 
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from models import Location, OwnedCopy
 
@@ -46,6 +50,27 @@ def placement(
             else copy.home_location_id
         )
     return {"location_id": target_id, "home_location_id": home}
+
+
+def open_loan_to(
+    session: Session, borrower: str, exclude_location_id: int | None = None
+) -> Location | None:
+    """The open loan to `borrower`, if there is one."""
+    # Compared in Python: SQLite's lower() folds only ASCII letters.
+    folded = borrower.strip().casefold()
+    return next(
+        (
+            location
+            for location in session.exec(
+                select(Location)
+                .where(Location.kind == LENT)
+                .order_by(col(Location.id))
+            ).all()
+            if location.id != exclude_location_id
+            and (location.borrower or "").casefold() == folded
+        ),
+        None,
+    )
 
 
 def with_placement(

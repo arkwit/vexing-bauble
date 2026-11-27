@@ -85,8 +85,12 @@ def resolve_card(
             raise HTTPException(status_code=404, detail="Printing not found.")
     if data.printing_id is not None:
         by_id = session.get(Printing, data.printing_id)
-        if by_id is None or (printing is not None and by_id.id != printing.id):
+        if by_id is None:
             raise HTTPException(status_code=404, detail="Printing not found.")
+        if printing is not None and by_id.id != printing.id:
+            raise HTTPException(
+                status_code=422, detail="scryfall_id and printing_id name different printings."
+            )
         printing = by_id
 
     candidates = set()
@@ -142,6 +146,47 @@ def set_categories(
                 is_primary=item.is_primary or (not has_primary and index == 0),
             )
         )
+
+
+def same_printing(entry: DeckEntry):
+    """Where-clause for the deck's other entries of `entry`'s card and printing."""
+    return (
+        DeckEntry.deck_id == entry.deck_id,
+        DeckEntry.card_id == entry.card_id,
+        DeckEntry.id != entry.id,
+        DeckEntry.printing_id == entry.printing_id
+        if entry.printing_id is not None
+        else col(DeckEntry.printing_id).is_(None),
+    )
+
+
+def merge_into(session: Session, entry: DeckEntry, other: DeckEntry) -> None:
+    """Adds `other` to `entry`: its quantity, and its categories as further
+    ones (primary only if `entry` has none). `other` is deleted."""
+    entry.quantity += other.quantity
+    if entry.quantity > 999:
+        raise HTTPException(status_code=422, detail="At most 999 of a card.")
+    session.add(entry)
+    session.flush()
+    links = session.exec(
+        select(DeckEntryCategory).where(DeckEntryCategory.entry_id == entry.id)
+    ).all()
+    has_primary = any(link.is_primary for link in links)
+    present = {link.category_id for link in links}
+    for link in session.exec(
+        select(DeckEntryCategory).where(DeckEntryCategory.entry_id == other.id)
+    ).all():
+        if link.category_id not in present:
+            session.add(
+                DeckEntryCategory(
+                    entry_id=entry.id,
+                    category_id=link.category_id,
+                    is_primary=link.is_primary and not has_primary,
+                )
+            )
+        session.delete(link)
+    session.flush()
+    session.delete(other)
 
 
 def check_category_name(
@@ -266,6 +311,8 @@ def update_entry(
     data: DeckEntryUpdate,
     session: Session = Depends(get_session),
 ):
+    """Changes quantity, printing or categories. Should the deck list the new
+    printing already, that entry merges into this one."""
     get_deck(session, deck_id)
     entry = get_entry(session, deck_id, entry_id)
     sent = data.model_fields_set
@@ -282,6 +329,10 @@ def update_entry(
     session.add(entry)
     if "categories" in sent and data.categories is not None:
         set_categories(session, deck_id, entry, data.categories)
+    session.flush()
+    if "printing_id" in sent:
+        for other in session.exec(select(DeckEntry).where(*same_printing(entry))).all():
+            merge_into(session, entry, other)
     session.commit()
     return read_entry(session, deck_id, entry_id)
 

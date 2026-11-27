@@ -25,8 +25,9 @@ export default function ConvertToDeck({
   const [homeId, setHomeId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Homes are storage locations: not decks, not loans.
   const homes = locations.filter(
-    (candidate) => candidate.kind !== "deck" && candidate.id !== location.id
+    (candidate) => candidate.kind === "storage" && candidate.id !== location.id
   );
 
   async function convert() {

@@ -81,6 +81,20 @@ describe("summarizeDeck", () => {
     assert.equal(summary.missing, 3);
   });
 
+  test("counting entries get the copies first, wherever they are listed", () => {
+    // Three copies of card 1: the sideboard is listed first but gets what is left.
+    const summary = summarizeDeck(
+      deck([entry(1, 1, 2, { categories: primary(20) }), entry(2, 1, 2)]),
+      COLLECTION
+    );
+    const inDeck = Object.fromEntries(
+      summary.groups.flatMap((group) => group.rows).map((row) => [row.id, row.inDeck])
+    );
+
+    assert.deepEqual(inDeck, { 1: 1, 2: 2 });
+    assert.equal(summary.missing, 0);
+  });
+
   test("the sideboard counts neither as listed nor as missing", () => {
     const summary = summarizeDeck(deck([entry(1, 2, 4, { categories: primary(20) })]), COLLECTION);
 

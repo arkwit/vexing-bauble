@@ -4,6 +4,7 @@ Each change is recorded in the same transaction as the change itself, with
 what undoing it needs:
 
   created   ids of the copies it created           undo deletes them
+  created_in  the locations they were created in   (checked, see below)
   deleted   full rows of the copies it deleted     undo inserts them again
   updated   id, before and after of changed copies undo restores "before"
   location  full row of the location it deleted    undo recreates it
@@ -25,6 +26,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlmodel import Session, col, select
 
+import locations
 from models import (
     ActivityLog,
     Card,
@@ -177,9 +179,17 @@ def record(
     the previous values of its changed fields (see apply_changes). `deck`
     holds a deleted deck's "entries", "categories" and "links" rows."""
     payload: dict[str, Any] = {}
-    created_ids = [copy.id for copy in created]
-    if created_ids:
-        payload["created"] = created_ids
+    created = list(created)
+    if created:
+        payload["created"] = [copy.id for copy in created]
+        created_in = {
+            location_id
+            for copy in created
+            for location_id in (copy.location_id, copy.home_location_id)
+            if location_id is not None
+        }
+        if created_in:
+            payload["created_in"] = sorted(created_in)
     deleted_rows = [copy_row(copy) for copy in deleted]
     if deleted_rows:
         payload["deleted"] = deleted_rows
@@ -240,7 +250,8 @@ def _locations_used(payload: dict[str, Any]) -> set[int]:
     """Locations the entry's copies were or are in, or call home; undoing
     needs them to exist."""
     fields = ("location_id", "home_location_id")
-    used = {row.get(field) for row in payload.get("deleted", []) for field in fields}
+    used = set(payload.get("created_in", []))
+    used.update(row.get(field) for row in payload.get("deleted", []) for field in fields)
     for change in payload.get("updated", []):
         for values in (change["before"], change["after"]):
             used.update(values.get(field) for field in fields)
@@ -302,7 +313,8 @@ def undo_effect(payload: dict[str, Any]) -> str:
     if payload.get("deleted"):
         parts.append(f"restores {copies(len(payload['deleted']))}")
     if payload.get("updated"):
-        parts.append(f"puts {copies(len(payload['updated']))} back as they were")
+        count = len(payload["updated"])
+        parts.append(f"puts {copies(count)} back as {'it was' if count == 1 else 'they were'}")
     if payload.get("created"):
         count = len(payload["created"])
         parts.append(
@@ -340,6 +352,14 @@ def blocked_by(
         return (
             f"A location named {location['name']} exists again. Rename it, then undo."
         )
+    if location and location.get("kind") == locations.LENT:
+        # Recreating the loan would give the borrower two.
+        other = locations.open_loan_to(session, location.get("borrower") or "")
+        if other is not None:
+            return (
+                f"{other.borrower} has another open loan, {other.name}. "
+                "Mark it as returned, then undo."
+            )
     return None
 
 

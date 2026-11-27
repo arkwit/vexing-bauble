@@ -62,7 +62,7 @@ import LocationIcon, {
 } from "./components/location-icon";
 import LendDialog from "./lend-dialog";
 import LoanBanner from "./loan-banner";
-import { describeLoan, formatLoanDate } from "./loans";
+import { describeLoan, formatLoanDate, lendNotice } from "./loans";
 import LocationOptions from "./components/location-options";
 import ConvertToDeck from "./convert-to-deck";
 import DeckListView from "./deck-list-view";
@@ -196,25 +196,17 @@ const copyDefaultsStorageKey = "vexing-bauble:copy-defaults";
 // A notice for the page a change navigates to (see navigateWithNotice).
 const pendingNoticeKey = "vexing-bauble:pending-notice";
 
-function peekPendingNotice() {
-  if (typeof window === "undefined") {
-    return "";
-  }
-  try {
-    return window.sessionStorage.getItem(pendingNoticeKey) ?? "";
-  } catch {
-    return "";
-  }
-}
-
+/** The notice left for this page, removed from storage. In effects only: the
+ * server cannot see it, so reading it while rendering breaks hydration. */
 function takePendingNotice() {
-  const message = peekPendingNotice();
   try {
+    const message = window.sessionStorage.getItem(pendingNoticeKey) ?? "";
     window.sessionStorage.removeItem(pendingNoticeKey);
+    return message;
   } catch {
-    // Storage blocked: nothing was left behind either.
+    // Storage blocked: navigateWithNotice showed the notice itself.
+    return "";
   }
-  return message;
 }
 const standardCopyDefaults: CopyDefaults = {
   condition: "Near Mint",
@@ -960,8 +952,7 @@ export default function CollectionManager({
   const [dialogError, setDialogError] = useState("");
   const [pageError, setPageError] = useState("");
   const [busy, setBusy] = useState(false);
-  // A fresh page shows what the page before it left behind.
-  const [notice, setNotice] = useState(peekPendingNotice);
+  const [notice, setNotice] = useState("");
   const [lendOpen, setLendOpen] = useState(false);
 
   useEffect(() => {
@@ -1025,14 +1016,22 @@ export default function CollectionManager({
   }, [catalogPollVersion]);
 
   useEffect(() => {
+    // The notice a change on another page left for this one (see
+    // navigateWithNotice), whether this page is new or shown again. Taken
+    // right away, whatever happens below, so that it cannot turn up later on
+    // some other page; set in a microtask, as effects must not set state
+    // synchronously.
+    const pending = takePendingNotice();
+    if (pending) {
+      queueMicrotask(() => setNotice(pending));
+    }
+
     // With cacheComponents, Next keeps this page mounted but hidden in React
     // <Activity> after navigating away, and re-runs effects when it is shown
     // again. New props would not reset the state above, and another page may
     // have changed copies or locations meanwhile, so reload both.
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
-      // The notice it may have left behind was read on mount.
-      takePendingNotice();
       return;
     }
 
@@ -1044,10 +1043,6 @@ export default function CollectionManager({
         }
         setCollection(updatedCollection);
         setLocations(updatedLocations);
-        const pending = takePendingNotice();
-        if (pending) {
-          setNotice(pending);
-        }
         const printingIds = new Set(
           updatedCollection.flatMap((card) =>
             card.printings.map((printing) => printing.id)
@@ -1705,6 +1700,11 @@ export default function CollectionManager({
 
   /** Navigates, and the page arrived at shows `message`. */
   function navigateWithNotice(locationView: string, message: string) {
+    if (locationView === selectedLocationView) {
+      // No page will be shown, so no effect would pick the notice up.
+      setNotice(message);
+      return;
+    }
     try {
       window.sessionStorage.setItem(pendingNoticeKey, message);
     } catch {
@@ -1948,13 +1948,11 @@ export default function CollectionManager({
     );
   }
 
-  async function handleLent(loan: Location, copies: number) {
+  async function handleLent(loan: Location, copies: number, joined: boolean) {
     setLendOpen(false);
     setSelectedPrintingIds([]);
     setSelectionMode(false);
-    setNotice(
-      `Lent ${copies.toLocaleString()} ${copies === 1 ? "copy" : "copies"} to ${loan.borrower}.`
-    );
+    setNotice(lendNotice(loan, copies, joined));
     await refreshCollectionAndLocations().catch((error) =>
       setPageError(getErrorMessage(error))
     );
@@ -4285,7 +4283,7 @@ export default function CollectionManager({
           copyIds={selectedCopyIds}
           loans={locations.filter((location) => location.kind === "lent")}
           onClose={() => setLendOpen(false)}
-          onLent={(loan, copies) => void handleLent(loan, copies)}
+          onLent={(loan, copies, joined) => void handleLent(loan, copies, joined)}
         />
       )}
 

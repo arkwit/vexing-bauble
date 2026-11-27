@@ -4,7 +4,8 @@ import type { Card } from "@/types/card";
 import type { DeckEntryView, DeckView } from "./actions";
 
 export interface DeckRow extends DeckEntryView {
-  /** Copies of this card in the deck, given to entries in list order. */
+  /** Copies of this card in the deck: given to the entries that count towards
+   * the deck first, then to Sideboard and the like, each in list order. */
   inDeck: number;
   /** Basic lands never count as missing (ROADMAP, Leitprinzip 6). */
   isBasic: boolean;
@@ -68,31 +69,47 @@ export function summarizeDeck(deck: DeckView, collection: Card[]): DeckSummary {
     rows: [],
   };
 
+  const primaryOf = (entry: DeckEntryView) =>
+    entry.categories.find((item) => item.is_primary);
+  const countsInDeck = (entry: DeckEntryView) => {
+    const primary = primaryOf(entry);
+    return primary
+      ? (categories.get(primary.category_id)?.counts_in_deck ?? true)
+      : true;
+  };
+
+  // A sideboard listed first must not take the main deck's copies.
+  const given = new Map<number, number>();
+  for (const counting of [true, false]) {
+    for (const entry of deck.entries) {
+      if (countsInDeck(entry) === counting) {
+        const available = copiesByCard.get(entry.card_id) ?? 0;
+        const taken = Math.min(available, entry.quantity);
+        copiesByCard.set(entry.card_id, available - taken);
+        given.set(entry.id, taken);
+      }
+    }
+  }
+
   let listed = 0;
   let missing = 0;
   for (const entry of deck.entries) {
-    const available = copiesByCard.get(entry.card_id) ?? 0;
-    const given = Math.min(available, entry.quantity);
-    copiesByCard.set(entry.card_id, available - given);
     const row: DeckRow = {
       ...entry,
-      inDeck: given,
+      inDeck: given.get(entry.id) ?? 0,
       isBasic: isBasicLand(entry.type_line),
     };
 
-    const primary = entry.categories.find((item) => item.is_primary);
+    const primary = primaryOf(entry);
     const group =
       (primary && groups.get(`category:${primary.category_id}`)) || uncategorized;
     group.rows.push(row);
     group.quantity += entry.quantity;
 
-    const counts = primary
-      ? (categories.get(primary.category_id)?.counts_in_deck ?? true)
-      : true;
-    if (counts) {
+    if (countsInDeck(entry)) {
       listed += entry.quantity;
       if (!row.isBasic) {
-        missing += entry.quantity - given;
+        missing += entry.quantity - row.inDeck;
       }
     }
   }

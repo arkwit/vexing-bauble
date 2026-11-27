@@ -99,6 +99,23 @@ def normalize_location_name(
     return normalized_name
 
 
+def check_borrower(
+    session: Session, borrower: str, exclude_location_id: int | None = None
+) -> str:
+    """`borrower` trimmed; one open loan per person, so that lending more
+    cards to them has one place to go."""
+    borrower = borrower.strip()
+    if not borrower:
+        raise HTTPException(status_code=422, detail="Say to whom the cards are lent.")
+    other = locations.open_loan_to(session, borrower, exclude_location_id)
+    if other is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{other.borrower} has an open loan already: {other.name}.",
+        )
+    return borrower
+
+
 def commit_location(session: Session, location: Location) -> None:
     session.add(location)
     try:
@@ -205,9 +222,7 @@ def create_location(
     validate_cover_printing_id(session, location_data.cover_printing_id)
     is_deck = location_data.kind == locations.DECK
     is_lent = location_data.kind == locations.LENT
-    borrower = (location_data.borrower or "").strip()
-    if is_lent and not borrower:
-        raise HTTPException(status_code=422, detail="Say to whom the cards are lent.")
+    borrower = check_borrower(session, location_data.borrower or "") if is_lent else None
     location = Location(
         name=normalize_location_name(session, location_data.name),
         color=location_data.color,
@@ -218,7 +233,7 @@ def create_location(
         else None,
         format=location_data.format if is_deck else None,
         notes=location_data.notes,
-        borrower=borrower if is_lent else None,
+        borrower=borrower,
         lent_at=(location_data.lent_at or date.today()) if is_lent else None,
     )
     commit_location(session, location)
@@ -254,12 +269,9 @@ def update_location(
         location.storage_type = location_data.storage_type
     if location.kind == locations.LENT:
         if "borrower" in sent:
-            borrower = (location_data.borrower or "").strip()
-            if not borrower:
-                raise HTTPException(
-                    status_code=422, detail="Say to whom the cards are lent."
-                )
-            location.borrower = borrower
+            location.borrower = check_borrower(
+                session, location_data.borrower or "", exclude_location_id=location_id
+            )
         if "lent_at" in sent and location_data.lent_at is not None:
             location.lent_at = location_data.lent_at
     if is_deck and "format" in sent:
@@ -282,7 +294,12 @@ def convert_to_deck(
     if location is None:
         raise HTTPException(status_code=404, detail="Location not found.")
     if location.kind != locations.STORAGE:
-        raise HTTPException(status_code=422, detail="This is a deck already.")
+        raise HTTPException(
+            status_code=422,
+            detail="This is a deck already."
+            if location.kind == locations.DECK
+            else "Only storage locations can become decks.",
+        )
     if request.home_location_id is not None:
         home = session.get(Location, request.home_location_id)
         if home is None or home.kind != locations.STORAGE or home.id == location_id:
@@ -314,10 +331,17 @@ def convert_to_deck(
         for printing_id, quantity in counts.items()
     )
 
+    # Its copies, and copies in other decks or on loan that call it home: a
+    # home is a storage location, so theirs becomes the deck's home too.
+    elsewhere = session.exec(
+        select(OwnedCopy)
+        .where(OwnedCopy.home_location_id == location_id)
+        .order_by(OwnedCopy.id)
+    ).all()
     # Logged first: the log keeps the storage type the location had.
     changes = [
         (copy, activity.apply_changes(copy, {"home_location_id": request.home_location_id}))
-        for copy in copies
+        for copy in [*copies, *elsewhere]
     ]
     summary = f"Turned {location.name} into a deck"
     if copies:
@@ -350,9 +374,16 @@ def remove_location(session: Session, location: Location) -> str:
     changes = []
     went_home = 0
     for copy in inside:
-        target = (
-            copy.home_location_id if location.kind != locations.STORAGE else None
-        )
+        target = None
+        if location.kind != locations.STORAGE and copy.home_location_id not in (
+            None,
+            location_id,
+        ):
+            # Only ever into storage, even should a home have become something
+            # else; then the copy is better unassigned.
+            home = session.get(Location, copy.home_location_id)
+            if home is not None and home.kind == locations.STORAGE:
+                target = home.id
         went_home += target is not None
         values = locations.placement(session, copy, target)
         changes.append((copy, activity.apply_changes(copy, values)))
@@ -444,23 +475,16 @@ def lend_copies(request: LoanCreate, session: Session = Depends(get_session)):
     if len(copies) != len(copy_ids):
         raise HTTPException(status_code=404, detail="One or more copies were not found.")
 
-    loan = next(
-        (
-            location
-            for location in session.exec(
-                select(Location).where(Location.kind == locations.LENT)
-            ).all()
-            if (location.borrower or "").casefold() == borrower.casefold()
-        ),
-        None,
-    )
+    loan = locations.open_loan_to(session, borrower)
     created = None
     if loan is None:
         taken = {location.name.casefold() for location in session.exec(select(Location)).all()}
-        name = base = f"Lent to {borrower}"[:80]
+        base = f"Lent to {borrower}"
+        name = base[:80]
         number = 2
         while name.casefold() in taken:
-            name = f"{base} ({number})"
+            suffix = f" ({number})"
+            name = base[: 80 - len(suffix)].rstrip() + suffix
             number += 1
         loan = created = Location(
             name=name,
@@ -483,8 +507,12 @@ def lend_copies(request: LoanCreate, session: Session = Depends(get_session)):
         activity.record(
             session,
             "lend",
+            # As the loan spells it: "max" lends to the open loan to "Max".
             activity.summarize(
-                session, [copy.printing_id for copy, _ in changes], "Lent", f" to {borrower}"
+                session,
+                [copy.printing_id for copy, _ in changes],
+                "Lent",
+                f" to {loan.borrower}",
             ),
             updated=changes,
             created_location=created,

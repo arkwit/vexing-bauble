@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { describeLoan, formatLoanDate, today } from "./loans";
+import { describeLoan, foldCase, formatLoanDate, lendNotice, today } from "./loans";
 
 test("loans read as 'Lent to … since …' in the reader's date format", () => {
   const since = new Date(2026, 10, 20).toLocaleDateString(undefined, { dateStyle: "medium" });
@@ -12,6 +12,23 @@ test("loans read as 'Lent to … since …' in the reader's date format", () => 
     `Lent to Max since ${since}`
   );
   assert.equal(describeLoan({ borrower: null, lent_at: null, name: "Lent to Ana" }), "Lent to Lent to Ana");
+});
+
+test("borrowers match whatever the case, like Python's casefold()", () => {
+  assert.equal(foldCase("Straße"), foldCase("STRASSE"));
+  assert.equal(foldCase(" MAX "), "max");
+  assert.notEqual(foldCase("Max"), foldCase("Mia"));
+});
+
+test("the notice says when cards joined an open loan, which keeps its date", () => {
+  const loan = { borrower: "Max", lent_at: "2026-11-20", name: "Lent to Max" };
+  const since = formatLoanDate("2026-11-20");
+
+  assert.equal(lendNotice(loan, 1, false), "Lent 1 copy to Max.");
+  assert.equal(
+    lendNotice(loan, 2, true),
+    `Lent 2 copies to Max, added to the open loan since ${since}.`
+  );
 });
 
 test("today is the local date", () => {

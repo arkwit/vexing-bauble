@@ -160,7 +160,7 @@ class UndoTests(ActivityTestCase):
         self.assertEqual(entry["summary"], "Deleted the location Box (1 copy now unassigned)")
         self.assertEqual(
             entry["undo_effect"],
-            "Recreates the location Box and puts 1 copy back as they were.",
+            "Recreates the location Box and puts 1 copy back as it was.",
         )
 
         self.undo(entry)
