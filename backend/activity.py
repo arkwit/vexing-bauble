@@ -12,6 +12,8 @@ what undoing it needs:
             categories and their links
   converted a storage location turned into a deck:  undo turns it back and
             its id, name and previous kind fields   drops its deck list
+  deck_list a deck's list before an import:         undo puts it back,
+            deck id, name and the rows              later edits included
 
 Undo goes back one step at a time: an action can be undone only while no
 later action that is still in effect touched the same copies or locations.
@@ -171,13 +173,16 @@ def record(
     deck: dict[str, list[Any]] | None = None,
     converted: Location | None = None,
     created_location: Location | None = None,
+    deck_list: dict[str, Any] | None = None,
 ) -> ActivityLog:
     """Adds a log entry to the session; it commits with the change itself.
 
     Call after the change was applied and flushed (created copies need ids),
     but before the deleted copies are deleted. `updated` pairs each copy with
     the previous values of its changed fields (see apply_changes). `deck`
-    holds a deleted deck's "entries", "categories" and "links" rows."""
+    holds a deleted deck's "entries", "categories" and "links" rows;
+    `deck_list` a deck's "deck_id", "name" and its list "before" a change,
+    as such rows (JSON already)."""
     payload: dict[str, Any] = {}
     created = list(created)
     if created:
@@ -226,6 +231,8 @@ def record(
         payload["deck"] = {
             name: [row.model_dump() for row in rows] for name, rows in deck.items()
         }
+    if deck_list is not None:
+        payload["deck_list"] = deck_list
 
     entry = ActivityLog(
         created_at=_now(), action=action, summary=summary, payload=payload
@@ -255,8 +262,14 @@ def _locations_used(payload: dict[str, Any]) -> set[int]:
     for change in payload.get("updated", []):
         for values in (change["before"], change["after"]):
             used.update(values.get(field) for field in fields)
+    used.update(_deck_lists(payload))
     used.discard(None)
     return used
+
+
+def _deck_lists(payload: dict[str, Any]) -> set[int]:
+    """Decks whose list the entry replaced or added to."""
+    return {payload["deck_list"]["deck_id"]} if "deck_list" in payload else set()
 
 
 def _locations_removed(payload: dict[str, Any]) -> set[int]:
@@ -275,6 +288,8 @@ def _locations_removed(payload: dict[str, Any]) -> set[int]:
 def _conflict(entry: dict[str, Any], other: dict[str, Any]) -> str | None:
     if _copies(entry) & _copies(other):
         return "it changed the same copies"
+    if _deck_lists(entry) & _deck_lists(other):
+        return "it changed the same deck list"
     if (_locations_used(entry) & _locations_removed(other)) or (
         _locations_removed(entry) & (_locations_used(other) | _locations_removed(other))
     ):
@@ -301,6 +316,14 @@ def undo_effect(payload: dict[str, Any]) -> str:
         parts.append(
             f"turns {payload['converted']['name']} back into a storage location "
             "without a deck list"
+        )
+    if "deck_list" in payload:
+        deck_list = payload["deck_list"]
+        listed = sum(row["quantity"] for row in deck_list["before"].get("entries", []))
+        parts.append(
+            f"puts the deck list of {deck_list['name']} back as it was before "
+            f"({'1 card' if listed == 1 else f'{listed:,} cards'}), dropping any later "
+            "edits to it"
         )
     if "location" in payload:
         kind = {"deck": "deck", "lent": "loan"}.get(
@@ -373,6 +396,20 @@ def later_in_effect(session: Session, entry: ActivityLog) -> list[ActivityLog]:
     )
 
 
+def _drop_deck_list(session: Session, deck_id: int) -> None:
+    entry_ids = list(
+        session.exec(select(DeckEntry.id).where(DeckEntry.deck_id == deck_id)).all()
+    )
+    for rows in (
+        select(DeckEntryCategory).where(col(DeckEntryCategory.entry_id).in_(entry_ids)),
+        select(DeckEntry).where(DeckEntry.deck_id == deck_id),
+        select(DeckCategory).where(DeckCategory.deck_id == deck_id),
+    ):
+        for row in session.exec(rows).all():
+            session.delete(row)
+        session.flush()
+
+
 def undo(session: Session, activity_id: int) -> ActivityLog:
     entry = session.get(ActivityLog, activity_id)
     if entry is None:
@@ -427,17 +464,20 @@ def undo(session: Session, activity_id: int) -> ActivityLog:
         location.format = None
         session.add(location)
         # The list goes, including entries added after the conversion.
-        entry_ids = list(
-            session.exec(select(DeckEntry.id).where(DeckEntry.deck_id == location.id)).all()
-        )
-        for model, rows in (
-            (DeckEntryCategory, select(DeckEntryCategory).where(
-                col(DeckEntryCategory.entry_id).in_(entry_ids))),
-            (DeckEntry, select(DeckEntry).where(DeckEntry.deck_id == location.id)),
-            (DeckCategory, select(DeckCategory).where(DeckCategory.deck_id == location.id)),
+        _drop_deck_list(session, location.id)
+
+    if "deck_list" in payload:
+        deck_list = payload["deck_list"]
+        deck = session.get(Location, deck_list["deck_id"])
+        if deck is None or deck.kind != "deck":
+            raise inconsistent(f"{deck_list['name']} is no longer a deck.")
+        _drop_deck_list(session, deck.id)
+        for model, name in (
+            (DeckCategory, "categories"),
+            (DeckEntry, "entries"),
+            (DeckEntryCategory, "links"),
         ):
-            for row in session.exec(rows).all():
-                session.delete(row)
+            session.add_all(model(**values) for values in deck_list["before"].get(name, []))
             session.flush()
 
     for change in payload.get("updated", []):

@@ -8,11 +8,18 @@ deck's card count and price (Sideboard and Maybeboard do not).
 
 Which copies physically sit in the deck is a separate question, answered by
 the copies' location (moved with PUT /copies/bulk).
+
+Importing a list (AP 3.1) is the one change to a list that goes into the
+History: undoing it puts the whole list back as it was. Editing single entries
+is not logged.
 """
+
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlmodel import Session, col, select
 
+import activity
 import locations
 from database import get_session
 from models import (
@@ -32,9 +39,15 @@ from schemas import (
     DeckEntryCreate,
     DeckEntryRead,
     DeckEntryUpdate,
+    DeckImport,
+    DeckImportResult,
     DeckRead,
     EntryCategory,
 )
+
+# New categories of these names count neither towards the deck nor its price,
+# as in Archidekt.
+BOARDS = {"sideboard", "maybeboard", "considering"}
 
 router = APIRouter(prefix="/decks", tags=["decks"])
 
@@ -68,6 +81,49 @@ def deck_categories(session: Session, deck_id: int) -> list[DeckCategory]:
             .order_by(col(DeckCategory.position), col(DeckCategory.id))
         ).all()
     )
+
+
+def list_rows(session: Session, deck_id: int) -> dict[str, list[Any]]:
+    """The deck's list as rows ("categories", "entries", "links"): what the
+    History keeps of a deleted deck or of a list before an import."""
+    entries = list(
+        session.exec(
+            select(DeckEntry).where(DeckEntry.deck_id == deck_id).order_by(col(DeckEntry.id))
+        ).all()
+    )
+    links = session.exec(
+        select(DeckEntryCategory).where(
+            col(DeckEntryCategory.entry_id).in_([entry.id for entry in entries])
+        )
+    ).all()
+    return {
+        "categories": deck_categories(session, deck_id),
+        "entries": entries,
+        "links": list(links),
+    }
+
+
+def delete_rows(session: Session, rows: dict[str, list[Any]]) -> None:
+    """Deletes what list_rows() returned, links first."""
+    for name in ("links", "entries", "categories"):
+        for row in rows[name]:
+            session.delete(row)
+        session.flush()
+
+
+def find_entry(
+    session: Session, deck_id: int, card_id: int, printing_id: int | None
+) -> DeckEntry | None:
+    """The deck's entry of this card in this printing (None: no printing)."""
+    return session.exec(
+        select(DeckEntry).where(
+            DeckEntry.deck_id == deck_id,
+            DeckEntry.card_id == card_id,
+            DeckEntry.printing_id == printing_id
+            if printing_id is not None
+            else col(DeckEntry.printing_id).is_(None),
+        )
+    ).first()
 
 
 def resolve_card(
@@ -280,15 +336,7 @@ def add_entry(
     get_deck(session, deck_id)
     card, printing = resolve_card(session, data)
     printing_id = printing.id if printing else None
-    entry = session.exec(
-        select(DeckEntry).where(
-            DeckEntry.deck_id == deck_id,
-            DeckEntry.card_id == card.id,
-            DeckEntry.printing_id == printing_id
-            if printing_id is not None
-            else col(DeckEntry.printing_id).is_(None),
-        )
-    ).first()
+    entry = find_entry(session, deck_id, card.id, printing_id)
     if entry is None:
         entry = DeckEntry(
             deck_id=deck_id, card_id=card.id, printing_id=printing_id, quantity=0
@@ -349,6 +397,130 @@ def delete_entry(deck_id: int, entry_id: int, session: Session = Depends(get_ses
     session.delete(entry)
     session.commit()
     return Response(status_code=204)
+
+
+def cards_text(count: int) -> str:
+    return "1 card" if count == 1 else f"{count:,} cards"
+
+
+@router.post("/{deck_id}/import", response_model=DeckImportResult)
+def import_list(deck_id: int, data: DeckImport, session: Session = Depends(get_session)):
+    """Adds a list to the deck's list, or replaces it. Entries of the same
+    card and printing merge; categories are found by name, whatever the case,
+    or created. Logged, so that undo puts the list back as it was."""
+    deck = get_deck(session, deck_id)
+
+    # Everything is checked before anything changes.
+    card_ids = {item.card_id for item in data.entries}
+    known_cards = set(session.exec(select(Card.id).where(col(Card.id).in_(card_ids))).all())
+    if known_cards != card_ids:
+        raise HTTPException(status_code=404, detail="Card not found.")
+    printing_ids = {item.printing_id for item in data.entries} - {None}
+    printings = {
+        printing.id: printing
+        for printing in session.exec(
+            select(Printing).where(col(Printing.id).in_(printing_ids))
+        ).all()
+    }
+    for item in data.entries:
+        if item.printing_id is not None and (
+            item.printing_id not in printings
+            or printings[item.printing_id].card_id != item.card_id
+        ):
+            raise HTTPException(status_code=422, detail="A printing is not of its card.")
+        if any(not name.strip() or len(name.strip()) > 80 for name in item.categories):
+            raise HTTPException(
+                status_code=422, detail="Category names have 1 to 80 characters."
+            )
+
+    before = list_rows(session, deck_id)
+    snapshot = {name: [row.model_dump() for row in rows] for name, rows in before.items()}
+    listed_before = sum(entry.quantity for entry in before["entries"])
+    if data.replace:
+        delete_rows(session, before)
+
+    definitions = {item.name.strip().casefold(): item for item in data.categories}
+    categories = {item.name.casefold(): item for item in deck_categories(session, deck_id)}
+    next_position = max((item.position for item in categories.values()), default=-1) + 1
+
+    def category(name: str) -> DeckCategory:
+        nonlocal next_position
+        key = name.strip().casefold()
+        if key not in categories:
+            definition = definitions.get(key)
+            counts = (
+                (definition.counts_in_deck, definition.counts_in_price)
+                if definition
+                else (key not in BOARDS, key not in BOARDS)
+            )
+            created = DeckCategory(
+                deck_id=deck_id,
+                name=name.strip(),
+                position=next_position,
+                counts_in_deck=counts[0],
+                counts_in_price=counts[1],
+            )
+            next_position += 1
+            session.add(created)
+            session.flush()
+            categories[key] = created
+        return categories[key]
+
+    # Lines of the same card and printing become one entry.
+    merged: dict[tuple[int, int | None], tuple[int, list[str]]] = {}
+    for item in data.entries:
+        quantity, names = merged.get((item.card_id, item.printing_id), (0, []))
+        seen = {name.strip().casefold() for name in names}
+        merged[(item.card_id, item.printing_id)] = (
+            quantity + item.quantity,
+            names + [name for name in item.categories if name.strip().casefold() not in seen],
+        )
+
+    for (card_id, printing_id), (quantity, names) in merged.items():
+        entry = find_entry(session, deck_id, card_id, printing_id) or DeckEntry(
+            deck_id=deck_id, card_id=card_id, printing_id=printing_id, quantity=0
+        )
+        entry.quantity += quantity
+        if entry.quantity > 999:
+            raise HTTPException(status_code=422, detail="At most 999 of a card.")
+        session.add(entry)
+        session.flush()
+        links = session.exec(
+            select(DeckEntryCategory).where(DeckEntryCategory.entry_id == entry.id)
+        ).all()
+        present = {link.category_id for link in links}
+        has_primary = any(link.is_primary for link in links)
+        # The first category of a line is primary, unless the entry has one.
+        for name in names:
+            linked = category(name)
+            if linked.id not in present:
+                session.add(
+                    DeckEntryCategory(
+                        entry_id=entry.id, category_id=linked.id, is_primary=not has_primary
+                    )
+                )
+                present.add(linked.id)
+                has_primary = True
+        session.flush()
+
+    imported = sum(item.quantity for item in data.entries)
+    if data.replace and listed_before:
+        summary = (
+            f"Replaced the deck list of {deck.name} with {cards_text(imported)} "
+            f"(it had {cards_text(listed_before)})"
+        )
+    elif listed_before:
+        summary = f"Added {cards_text(imported)} to the deck list of {deck.name}"
+    else:
+        summary = f"Imported {cards_text(imported)} as the deck list of {deck.name}"
+    activity.record(
+        session,
+        "deck_import",
+        summary,
+        deck_list={"deck_id": deck_id, "name": deck.name, "before": snapshot},
+    )
+    session.commit()
+    return DeckImportResult(message=summary, deck=read_deck(deck_id, session))
 
 
 @router.post("/{deck_id}/categories", response_model=DeckCategoryRead, status_code=201)

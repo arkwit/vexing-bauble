@@ -15,15 +15,14 @@ from sqlmodel import Session, select
 import httpx
 
 import activity
+import card_names
 import decks
 import locations
 from backup import create_backup_archive
 from database import create_db_and_tables, get_session
 from models import (
     Card,
-    DeckCategory,
     DeckEntry,
-    DeckEntryCategory,
     Location,
     OwnedCopy,
     Printing,
@@ -196,6 +195,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(decks.router)
+app.include_router(card_names.router)
 
 
 # app.get(adress) -> handle GET request to adress
@@ -396,18 +396,7 @@ def remove_location(session: Session, location: Location) -> str:
         session.add(copy)
 
     # A deck's list goes with it (and comes back on undo).
-    deck = {
-        "categories": session.exec(
-            select(DeckCategory).where(DeckCategory.deck_id == location_id)
-        ).all(),
-        "entries": session.exec(
-            select(DeckEntry).where(DeckEntry.deck_id == location_id)
-        ).all(),
-    }
-    entry_ids = [entry.id for entry in deck["entries"]]
-    deck["links"] = session.exec(
-        select(DeckEntryCategory).where(DeckEntryCategory.entry_id.in_(entry_ids))
-    ).all()
+    deck = decks.list_rows(session, location_id)
 
     details = []
     if location.kind == locations.STORAGE:
@@ -432,10 +421,7 @@ def remove_location(session: Session, location: Location) -> str:
         session, action, summary, updated=changes, location=location, deck=deck
     )
     session.flush()
-    for rows in (deck["links"], deck["entries"], deck["categories"]):
-        for row in rows:
-            session.delete(row)
-    session.flush()
+    decks.delete_rows(session, deck)
     session.delete(location)
     return summary
 

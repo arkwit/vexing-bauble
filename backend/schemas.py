@@ -303,3 +303,72 @@ class DeckRead(SQLModel):
     entries: list[DeckEntryRead] = Field(default_factory=list)
     # The copies physically in the deck.
     copy_ids: list[int] = Field(default_factory=list)
+
+
+class DeckImportCategory(SQLModel):
+    name: str = Field(min_length=1, max_length=80)
+    counts_in_deck: bool = True
+    counts_in_price: bool = True
+
+
+class DeckImportEntry(SQLModel):
+    card_id: int
+    printing_id: int | None = None
+    quantity: int = Field(ge=1, le=999)
+    # Category names, the primary one first.
+    categories: list[str] = Field(default_factory=list)
+
+
+class DeckImport(SQLModel):
+    # True: the list replaces the deck's list (categories included);
+    # False: it is added to it.
+    replace: bool = False
+    # Flags for categories the deck does not have yet; any other new category
+    # gets the defaults for its name (decks.default_flags).
+    categories: list[DeckImportCategory] = Field(default_factory=list)
+    entries: list[DeckImportEntry] = Field(min_length=1, max_length=2000)
+
+
+class DeckImportResult(SQLModel):
+    message: str
+    deck: DeckRead
+
+
+# --- Finding cards by name (card_names.py) ------------------------------------
+
+
+class CardNameQuery(SQLModel):
+    name: str = Field(min_length=1, max_length=200)
+    set_code: str | None = Field(default=None, max_length=10)
+    collector_number: str | None = Field(default=None, max_length=20)
+
+
+class CardResolveRequest(SQLModel):
+    lines: list[CardNameQuery] = Field(min_length=1, max_length=2000)
+
+
+class ResolvedPrinting(SQLModel):
+    id: int
+    scryfall_id: str
+    set_code: str
+    collector_number: str
+    image_uri: str | None = None
+
+
+class ResolvedCard(SQLModel):
+    id: int
+    oracle_id: str
+    name: str
+    type_line: str | None = None
+    mana_cost: str | None = None
+
+
+class CardMatch(SQLModel):
+    # None: no card of that name in the catalog.
+    card: ResolvedCard | None = None
+    printing: ResolvedPrinting | None = None
+    # Where the printing comes from: "listed" (as the line names it), "owned"
+    # (the printing you have most copies of) or "latest".
+    printing_source: Literal["listed", "owned", "latest"] | None = None
+    # The line names a printing the catalog lacks; another one stands in.
+    listed_printing_missing: bool = False
