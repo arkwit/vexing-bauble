@@ -2613,6 +2613,7 @@ export default function CollectionManager({
           deckId={activeLocation.id}
           collection={collection}
           locations={locations}
+          onCopiesMoved={refreshCollection}
         />
       )}
 

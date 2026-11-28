@@ -11,6 +11,7 @@ import {
   type DeckView,
   type Location,
 } from "./actions";
+import DeckBuildDialog from "./deck-build-dialog";
 import DeckCardSearch from "./deck-card-search";
 import DeckCheck from "./deck-check";
 import DeckCategoriesDialog from "./deck-categories-dialog";
@@ -31,6 +32,8 @@ type DeckListViewProps = {
   collection: Card[];
   /** To say where copies the deck lacks are. */
   locations: Location[];
+  /** Reloads the collection after building moved copies. */
+  onCopiesMoved: () => Promise<unknown>;
 };
 
 type View = DeckLayout | "text" | "stats";
@@ -50,12 +53,19 @@ function getErrorMessage(error: unknown) {
 }
 
 /** The deck list on a deck's page, and the editor for it (AP 3.1, 3.2). */
-export default function DeckListView({ deckId, collection, locations }: DeckListViewProps) {
+export default function DeckListView({
+  deckId,
+  collection,
+  locations,
+  onCopiesMoved,
+}: DeckListViewProps) {
   const [deck, setDeck] = useState<DeckView | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<number>>(new Set());
-  const [dialog, setDialog] = useState<"import" | "export" | "categories" | null>(null);
+  const [dialog, setDialog] = useState<"import" | "export" | "categories" | "build" | null>(
+    null
+  );
   const [openRow, setOpenRow] = useState<DeckRow | null>(null);
   const [view, setView] = useState<View>("stacks");
 
@@ -262,6 +272,15 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
             }}
           />
           <div className="deck-editor-actions">
+            <button
+              type="button"
+              className={summary && summary.missing > 0 ? "primary-button" : "secondary-button"}
+              onClick={() => setDialog("build")}
+              disabled={!summary || summary.listed === 0}
+              title="Gather the cards the deck lacks and put them in"
+            >
+              Build deck
+            </button>
             <button type="button" className="secondary-button" onClick={() => setDialog("categories")}>
               Categories
             </button>
@@ -376,6 +395,19 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
       )}
       {dialog === "export" && deck && (
         <DeckExportDialog deck={deck} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "build" && deck && (
+        <DeckBuildDialog
+          deck={deck}
+          collection={collection}
+          locations={locations}
+          onClose={() => setDialog(null)}
+          onBuilt={(message) => {
+            setDialog(null);
+            setNotice({ text: `${message}. You can undo it in History.` });
+            onCopiesMoved().catch((loadError) => setError(getErrorMessage(loadError)));
+          }}
+        />
       )}
       {dialog === "categories" && deck && (
         <DeckCategoriesDialog

@@ -47,7 +47,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 3.2 | Kategorien und Ansichten | M–L | 3.1 | ✓ |
 | 3.3 | Statistiken und Formatprüfung | M | 3.1 | ✓ |
 | **4** | **Decks physisch nutzen** | | | |
-| 4.1 | Deck bauen (Entnahmeliste) | M–L | 3.1, 1.3 | |
+| 4.1 | Deck bauen (Entnahmeliste) | M–L | 3.1, 1.3 | ✓ |
 | 4.2 | Deck zerlegen (Rückräumliste) | S–M | 4.1 | |
 | 4.3 | Deck-Status und Konfliktübersicht | M | 4.1 | |
 | **5** | **Proxies drucken** | | | |
@@ -389,6 +389,22 @@ price_snapshot      Preisverlauf
 - Teilweises Bauen ist möglich, z. B. nur einzelne Karten holen.
 - **Fertig, wenn** das Bauen eines Decks, das sich Karten mit einem gebauten Deck teilt,
   die Konflikte anzeigt und sich danach rückgängig machen lässt.
+- Umgesetzt: „Build deck“ auf der Deck-Seite (`app/deck-build-dialog.tsx`, Logik in
+  `app/deck-build.ts`). Schritt 1: je fehlender Kopie eine Kachel mit Versionswähler, in der
+  Reihenfolge oben vorausgewählt (ohne Ort nach Lagerort; aus anderen Decks zuerst die, die
+  eine Kopie übrig haben). Wer Kopien eines anderen Decks nimmt, sieht schon hier, welche
+  Karten diesem Deck dann fehlen. Schritt 2: Entnahmeliste nach Fundort zum Abhaken; nur
+  Abgehaktes wird eingebucht (`POST /decks/{id}/build`, ein History-Eintrag). Die Hauptliste
+  bekommt vor Sideboard u. Ä. Kopien; das Maybeboard wird nicht gesammelt.
+- Standardländer: vorausgewählt nur eine freie eingescannte Kopie des bevorzugten Drucks,
+  der Rest steht unter „From your land box“. Verliehene Kopien werden nie geholt („Lent
+  out: ask for them back“), der Rest ist „Not owned“ und lässt sich als Liste kopieren.
+- Ob ein anderes Deck eine Kopie entbehren kann, sagt `GET /decks/needs` (was jede
+  Deckliste je Karte verlangt).
+- Proxies (Entscheidung): Liegt für einen Proxy im Deck eine echte Kopie frei, bietet die
+  Entnahmeliste den Tausch an, nicht vorausgewählt; der Proxy geht dann heim.
+- „Assign copies from a list“ bleibt vorerst, um Lagerorte nach einer Liste zu füllen;
+  Decks baut man mit „Build deck“.
 
 ### AP 4.2 Deck zerlegen (Rückräumliste) · S–M
 - Rückräumliste gruppiert nach Heimat-Lagerort. Für Kopien ohne Heimat wählst du das Ziel.
@@ -458,7 +474,6 @@ price_snapshot      Preisverlauf
 
 | Frage | Empfehlung | Spätestens vor |
 |---|---|---|
-| Sollen Proxies im Deck beim Bauen automatisch gegen echte Karten getauscht werden, sobald eine frei ist? | Als Vorschlag in der Entnahmeliste anbieten, nicht automatisch. | AP 4.1 |
 | Behalte-Grenze für die Tauschliste | Einstellbar, Standard 1 je Karte. | AP 6.3 |
 
 ## Getroffene Entscheidungen
@@ -467,6 +482,7 @@ price_snapshot      Preisverlauf
 |---|---|---|
 | Auch im Code `binder` → `location` umbenennen oder nur in der Oberfläche? | Auch im Code und in der Datenbank (umgesetzt in AP 2.1). | 27.11.2026 |
 | Bleibt „ohne Ort“ erlaubt? | Ja, z. B. für frisch importierte Karten („Unassigned“). | 27.11.2026 |
+| Sollen Proxies im Deck beim Bauen automatisch gegen echte Karten getauscht werden, sobald eine frei ist? | Nein: als Vorschlag in der Entnahmeliste, nicht vorausgewählt (umgesetzt in AP 4.1, Empfehlung übernommen). | 28.11.2026 |
 | Welche Kategorie-Vorlagen je Format? | Commander und 60-Karten-Constructed (umgesetzt in AP 3.2, Empfehlung übernommen). | 28.11.2026 |
 | Zählen Snow-Covered-Länder und Wastes auch als Standardland? | Ja, alles mit dem Supertyp „Basic“; sie dürfen auch beliebig oft ins Deck (umgesetzt in AP 3.1, ohne Einwände). | 28.11.2026 |
 

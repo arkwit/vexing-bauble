@@ -5531,6 +5531,114 @@ a:focus-visible {
   background: #cfc9c4;
 }
 
+/* Building a deck (deck-build-dialog.tsx): the pick list, ticked off like a
+ * shopping list. */
+.deck-pick-groups {
+  margin: 12px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.deck-pick-group {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0c120e;
+}
+
+.deck-pick-group h3 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.deck-pick-group ul {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  list-style: none;
+}
+
+.deck-pick-group label,
+.deck-pick-swaps label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.deck-pick-group label small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.deck-pick-group input,
+.deck-pick-swaps input {
+  margin-top: 2px;
+  accent-color: var(--green);
+}
+
+.deck-pick-group label:has(input:checked) > span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.deck-pick-warning {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  display: flex;
+  gap: 6px;
+  border: 1px solid #5c4a2c;
+  border-radius: 6px;
+  color: #e7cf9f;
+  background: #1c1810;
+  font-size: 12px;
+}
+
+.deck-pick-warning > span {
+  font-weight: 700;
+}
+
+.deck-pick-group.land-box p {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.deck-pick-group.land-box small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.deck-pick-swaps {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.deck-pick-swaps legend {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.deck-pick-swaps label {
+  font-size: 12px;
+}
+
+.deck-list-missing .text-button {
+  margin-top: 6px;
+}
+
 /* Card dialog (deck-entry-dialog.tsx) */
 .deck-entry-modal {
   width: min(100%, 720px);
