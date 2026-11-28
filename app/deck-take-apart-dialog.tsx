@@ -90,13 +90,24 @@ export default function DeckTakeApartDialog({
     }
   }
 
-  const targetSelect = (value: number | null, label: string, onChange: (next: number | null) => void) => (
+  /** `undefined` shows "Choose…", so that any place, Unassigned too, can be
+   * picked for all items again and again. */
+  const targetSelect = (
+    value: number | null | undefined,
+    label: string,
+    onChange: (next: number | null) => void
+  ) => (
     <select
       aria-label={label}
-      value={value ?? ""}
+      value={value === undefined ? "choose" : (value ?? "")}
       onChange={(event) => onChange(event.target.value ? Number(event.target.value) : null)}
       disabled={busy}
     >
+      {value === undefined && (
+        <option value="choose" disabled>
+          Choose…
+        </option>
+      )}
       <option value="">Unassigned</option>
       {storage.map((location) => (
         <option key={location.id} value={location.id}>
@@ -171,7 +182,7 @@ export default function DeckTakeApartDialog({
                 {group.homeId === null && group.items.length > 1 && (
                   <label className="deck-return-all">
                     <span>All into</span>
-                    {targetSelect(null, "Put all copies without a home into", (next) =>
+                    {targetSelect(undefined, "Put all copies without a home into", (next) =>
                       setTargets((current) => ({
                         ...current,
                         ...Object.fromEntries(group.items.map((item) => [item.key, next])),

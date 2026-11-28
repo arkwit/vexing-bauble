@@ -1,8 +1,8 @@
 // Building a deck (AP 4.1): for every copy the deck lacks, where to take one
 // from, and the pick list to gather them by. Preselected, in this order: the
 // preferred printing from storage, another printing from storage (then
-// unassigned copies), a copy from another deck (one that can spare it
-// first), else nothing: not owned, or lent out.
+// unassigned copies), the same for proxies, a copy from another deck (one
+// that can spare it first), else nothing: not owned, or lent out.
 import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { DeckCategoryView, DeckNeed, DeckView, Location } from "./actions";
 import { summarizeDeck, type DeckRow } from "./deck-view";
@@ -155,13 +155,14 @@ export function planBuild(
     spare.get(source.locationId ?? -1)?.get(source.card.id) ?? 0;
   /** Lower is better; see the order at the top. */
   function rank(source: BuildSource, preferred: number | null) {
+    const other = source.printing.id === preferred ? 0 : 1;
     const tier =
       source.kind === "deck"
         ? spareLeft(source) > 0
-          ? 4
-          : 5
-        : (source.printing.id === preferred ? 0 : 2) + (source.kind === "unassigned" ? 1 : 0);
-    return [tier, source.proxy ? 1 : 0, source.locationName, source.printing.id === preferred ? 0 : 1];
+          ? 8
+          : 9
+        : (source.proxy ? 4 : 0) + other * 2 + (source.kind === "unassigned" ? 1 : 0);
+    return [tier, source.proxy ? 1 : 0, source.locationName, other];
   }
   function compare(left: (string | number)[], right: (string | number)[]) {
     for (let index = 0; index < left.length; index += 1) {
@@ -197,6 +198,20 @@ export function planBuild(
     spare: spareBefore,
   };
   const lentLeft = new Map([...lentByCard].map(([cardId, lent]) => [cardId, lent.count]));
+  // One line per card, however often the list has it.
+  const landBox = new Map<number, BuildPlan["landBox"][number]>();
+  const lent = new Map<number, BuildPlan["lent"][number]>();
+  const notOwned = new Map<number, BuildPlan["notOwned"][number]>();
+  const add = <T extends { name: string; quantity: number }>(
+    lines: Map<number, T>,
+    row: DeckRow,
+    quantity: number,
+    extra: Omit<T, "name" | "quantity">
+  ) => {
+    const line = lines.get(row.card_id) ?? ({ name: row.card_name, quantity: 0, ...extra } as T);
+    line.quantity += quantity;
+    lines.set(row.card_id, line);
+  };
   for (const row of rows) {
     let missing = row.quantity - row.inDeck;
     if (missing <= 0) {
@@ -230,22 +245,23 @@ export function planBuild(
       continue;
     }
     if (row.isBasic) {
-      plan.landBox.push({ name: row.card_name, quantity: missing });
+      add(landBox, row, missing, {});
       continue;
     }
-    const lent = Math.min(missing, lentLeft.get(row.card_id) ?? 0);
-    if (lent > 0) {
-      lentLeft.set(row.card_id, (lentLeft.get(row.card_id) ?? 0) - lent);
-      plan.lent.push({
-        name: row.card_name,
-        quantity: lent,
+    const onLoan = Math.min(missing, lentLeft.get(row.card_id) ?? 0);
+    if (onLoan > 0) {
+      lentLeft.set(row.card_id, (lentLeft.get(row.card_id) ?? 0) - onLoan);
+      add(lent, row, onLoan, {
         borrowers: [...(lentByCard.get(row.card_id)?.borrowers ?? [])].sort(),
       });
     }
-    if (missing - lent > 0) {
-      plan.notOwned.push({ name: row.card_name, quantity: missing - lent });
+    if (missing - onLoan > 0) {
+      add(notOwned, row, missing - onLoan, {});
     }
   }
+  plan.landBox = [...landBox.values()];
+  plan.lent = [...lent.values()];
+  plan.notOwned = [...notOwned.values()];
 
   // Proxies in the deck that a free real copy could replace: offered, never
   // preselected (ROADMAP, decision on proxies).
@@ -328,13 +344,35 @@ export function pickList(plan: BuildPlan, selections: Record<string, string>): P
     .sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name));
 }
 
-/** The copies to move for the ticked pick items and proxy swaps. */
+/** The proxy swaps still on offer: those whose real copy no slot has taken
+ * since (later swaps give way first). */
+export function openSwaps(plan: BuildPlan, selections: Record<string, string>) {
+  const used = new Map<string, number>();
+  for (const slot of plan.slots) {
+    const key = selections[slot.id];
+    if (key) {
+      used.set(key, (used.get(key) ?? 0) + 1);
+    }
+  }
+  return plan.proxySwaps.filter((swap) => {
+    const count = used.get(swap.source.key) ?? 0;
+    if (count >= swap.source.copyIds.length) {
+      return false;
+    }
+    used.set(swap.source.key, count + 1);
+    return true;
+  });
+}
+
+/** The copies to move for the ticked pick items and the ticked proxy swaps
+ * still on offer. */
 export function gatherCopyIds(
   plan: BuildPlan,
   groups: PickGroup[],
-  ticked: ReadonlySet<string>
+  ticked: ReadonlySet<string>,
+  selections: Record<string, string>
 ) {
-  const swaps = plan.proxySwaps.filter((swap) => ticked.has(swap.key));
+  const swaps = openSwaps(plan, selections).filter((swap) => ticked.has(swap.key));
   const reserved = new Set(swaps.map((swap) => swap.copyId));
   const copyIds = groups.flatMap((group) =>
     group.items

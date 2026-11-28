@@ -5,10 +5,10 @@ import type { DeckNeed, Location } from "./actions";
 import { deckConflicts, deckStatuses } from "./deck-status";
 import { makeCard, makeCopy, makePrinting } from "./test-fixtures";
 
-function location(id: number, name: string, kind: string): Location {
+function location(id: number, name: string, kind: string, borrower: string | null = null): Location {
   return {
     id, name, color: "#000000", kind, storage_type: null, format: null, notes: null,
-    borrower: null, lent_at: null, cover_printing_id: null, cover_image_uri: null,
+    borrower, lent_at: null, cover_printing_id: null, cover_image_uri: null,
     cover_card_name: null, cover_set_code: null, cover_collector_number: null,
   };
 }
@@ -23,7 +23,7 @@ const LOCATIONS = [
   location(A, "Atraxa", "deck"),
   location(B, "Brago", "deck"),
   location(C, "Chulane", "deck"),
-  location(LOAN, "Lent to Max", "lent"),
+  location(LOAN, "Lent to Max", "lent", "Max"),
 ];
 const COLLECTION = [
   makeCard(1, "Sol Ring", [makePrinting(1, "c21", "263", [makeCopy(101, A), makeCopy(102, BOX)])]),
@@ -76,11 +76,23 @@ test("conflicts: cards several decks want, and what is missing to build them all
       ["Sol Ring", ["Atraxa 1/1", "Brago 0/1"], 2, 2, 0, 0],
     ]
   );
-  // To buy or print: shared or not, never a basic land.
+  // To buy or print: shared or not, never a basic land, nor a card you only
+  // lent out: that one you ask back for.
   assert.deepEqual(overview.shortages, [
-    { name: "Arcane Signet", quantity: 1 },
     { name: "Black Lotus", quantity: 1 },
     { name: "Counterspell", quantity: 1 },
   ]);
+  assert.deepEqual(overview.getBack, [{ name: "Arcane Signet", quantity: 1, borrowers: ["Max"] }]);
+  assert.equal(overview.missing, 3);
+});
+
+test("only what the lent copies cannot cover is to buy", () => {
+  const needs = [need(A, 2, "Arcane Signet", 2), need(B, 2, "Arcane Signet", 2)];
+
+  const overview = deckConflicts(needs, COLLECTION, LOCATIONS);
+
+  // Four wanted, one usable, one lent: get one back, buy two.
+  assert.deepEqual(overview.getBack, [{ name: "Arcane Signet", quantity: 1, borrowers: ["Max"] }]);
+  assert.deepEqual(overview.shortages, [{ name: "Arcane Signet", quantity: 2 }]);
   assert.equal(overview.missing, 3);
 });

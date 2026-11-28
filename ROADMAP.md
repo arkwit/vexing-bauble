@@ -391,18 +391,21 @@ price_snapshot      Preisverlauf
   die Konflikte anzeigt und sich danach rückgängig machen lässt.
 - Umgesetzt: „Build deck“ auf der Deck-Seite (`app/deck-build-dialog.tsx`, Logik in
   `app/deck-build.ts`). Schritt 1: je fehlender Kopie eine Kachel mit Versionswähler, in der
-  Reihenfolge oben vorausgewählt (ohne Ort nach Lagerort; aus anderen Decks zuerst die, die
-  eine Kopie übrig haben). Wer Kopien eines anderen Decks nimmt, sieht schon hier, welche
+  Reihenfolge oben vorausgewählt (ohne Ort nach Lagerort; freie Proxies erst nach allen
+  freien echten Kopien; aus anderen Decks zuerst die, die eine Kopie übrig haben). Wer Kopien eines anderen Decks nimmt, sieht schon hier, welche
   Karten diesem Deck dann fehlen. Schritt 2: Entnahmeliste nach Fundort zum Abhaken; nur
   Abgehaktes wird eingebucht (`POST /decks/{id}/build`, ein History-Eintrag). Die Hauptliste
-  bekommt vor Sideboard u. Ä. Kopien; das Maybeboard wird nicht gesammelt.
+  bekommt vor Sideboard u. Ä. Kopien, das Sideboard vor dem Maybeboard; das Maybeboard wird
+  nicht gesammelt. Der Plan entsteht beim Öffnen und bleibt, auch wenn die Sammlung im
+  Hintergrund neu lädt.
 - Standardländer: vorausgewählt nur eine freie eingescannte Kopie des bevorzugten Drucks,
   der Rest steht unter „From your land box“. Verliehene Kopien werden nie geholt („Lent
   out: ask for them back“), der Rest ist „Not owned“ und lässt sich als Liste kopieren.
 - Ob ein anderes Deck eine Kopie entbehren kann, sagt `GET /decks/needs` (was jede
   Deckliste je Karte verlangt).
 - Proxies (Entscheidung): Liegt für einen Proxy im Deck eine echte Kopie frei, bietet die
-  Entnahmeliste den Tausch an, nicht vorausgewählt; der Proxy geht dann heim.
+  Entnahmeliste den Tausch an, nicht vorausgewählt (auch nicht über „Tick all“); der Proxy
+  geht dann heim. Nimmt eine Kachel die echte Kopie später doch selbst, entfällt der Tausch.
 - „Assign copies from a list“ bleibt vorerst, um Lagerorte nach einer Liste zu füllen;
   Decks baut man mit „Build deck“.
 
@@ -440,8 +443,9 @@ price_snapshot      Preisverlauf
 - Seite „Deck conflicts“ (`/conflicts`, `app/deck-conflicts-view.tsx`): Karten in mehreren
   Decklisten mit „im Deck / gelistet“ je Deck, deinen nutzbaren Kopien (verliehene extra)
   und was fehlt, um alle Decks zugleich gebaut zu haben; Fehlendes zuerst. Alle fehlenden
-  Kopien über alle Decks lassen sich als Liste kopieren (Kaufliste, Proxy-Drucker); der
-  Proxy-Druck in der App kommt mit Phase 5. `GET /decks/needs` liefert dafür auch Name und
+  Kopien über alle Decks lassen sich als Liste kopieren (Kaufliste, Proxy-Drucker); was nur
+  verliehen ist, steht stattdessen unter „ask for them back“. Der Proxy-Druck in der App
+  kommt mit Phase 5. `GET /decks/needs` liefert dafür auch Name und
   Standardland-Kennung jeder Karte.
 - Die Stichprobe mit deinen echten Decks steht noch aus (im Browser auf einer Kopie mit
   Testdecks geprüft).

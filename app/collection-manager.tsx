@@ -960,11 +960,14 @@ export default function CollectionManager({
   const [lendOpen, setLendOpen] = useState(false);
   // What every deck's list asks for: the decks' status in the side menu and
   // the conflict overview. Reloaded when copies, locations or a list change.
-  const [deckNeeds, setDeckNeeds] = useState<DeckNeed[]>([]);
+  // null until the first answer; on an error the side menu shows no status
+  // and the conflict overview says so instead of showing nothing missing.
+  const [deckNeeds, setDeckNeeds] = useState<DeckNeed[] | null>(null);
+  const [needsError, setNeedsError] = useState("");
   const [needsVersion, setNeedsVersion] = useState(0);
   const deckStatusById = useMemo(
-    () => deckStatuses(deckNeeds, collection),
-    [deckNeeds, collection]
+    () => deckStatuses(needsError ? [] : (deckNeeds ?? []), collection),
+    [deckNeeds, needsError, collection]
   );
 
   useEffect(() => {
@@ -973,10 +976,14 @@ export default function CollectionManager({
       (needs) => {
         if (active) {
           setDeckNeeds(needs);
+          setNeedsError("");
         }
       },
-      // Without them the side menu shows no status; nothing else depends on it.
-      () => undefined
+      (error) => {
+        if (active) {
+          setNeedsError(error instanceof Error ? error.message : String(error));
+        }
+      }
     );
     return () => {
       active = false;
@@ -2669,7 +2676,13 @@ export default function CollectionManager({
       )}
 
       {isConflicts && (
-        <DeckConflictsView needs={deckNeeds} collection={collection} locations={locations} />
+        <DeckConflictsView
+          needs={deckNeeds}
+          error={needsError}
+          onRetry={() => setNeedsVersion((version) => version + 1)}
+          collection={collection}
+          locations={locations}
+        />
       )}
 
       {isCollectionView && activeLocation?.kind === "deck" && (

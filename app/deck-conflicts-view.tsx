@@ -7,23 +7,55 @@ import type { DeckNeed, Location } from "./actions";
 import { deckConflicts } from "./deck-status";
 
 type DeckConflictsViewProps = {
-  needs: DeckNeed[];
+  /** null while the decks' lists are loading. */
+  needs: DeckNeed[] | null;
+  /** Why the lists could not be loaded. */
+  error: string;
+  onRetry: () => void;
   collection: Card[];
   locations: Location[];
 };
 
 /** Cards several decks want, and what is missing to have every deck built
  * at once (AP 4.3). Basic lands never show. */
-export default function DeckConflictsView({ needs, collection, locations }: DeckConflictsViewProps) {
+export default function DeckConflictsView({
+  needs,
+  error,
+  onRetry,
+  collection,
+  locations,
+}: DeckConflictsViewProps) {
   const overview = useMemo(
-    () => deckConflicts(needs, collection, locations),
+    () => (needs ? deckConflicts(needs, collection, locations) : null),
     [needs, collection, locations]
   );
   const [status, setStatus] = useState("");
+
+  // Without the lists, nothing would look missing: say why instead.
+  if (error || !overview) {
+    return (
+      <section className="deck-stats deck-conflicts" aria-label="Deck conflicts">
+        {error ? (
+          <div className="inline-error" role="alert">
+            <p>The decks’ lists could not be loaded: {error}</p>
+            <button type="button" className="secondary-button" onClick={onRetry}>
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p className="search-status" role="status">
+            Loading the decks’ lists...
+          </p>
+        )}
+      </section>
+    );
+  }
+
   const short = overview.shared.filter((row) => row.short > 0).length;
+  const lentOut = overview.getBack.reduce((total, item) => total + item.quantity, 0);
 
   async function copyList() {
-    const text = overview.shortages.map((item) => `${item.quantity} ${item.name}`).join("\n");
+    const text = overview!.shortages.map((item) => `${item.quantity} ${item.name}`).join("\n");
     try {
       await navigator.clipboard.writeText(`${text}\n`);
       setStatus("Copied to the clipboard.");
@@ -48,8 +80,9 @@ export default function DeckConflictsView({ needs, collection, locations }: Deck
           <span className="deck-stat-label">Copies missing</span>
           <strong className="deck-stat-value">{overview.missing.toLocaleString()}</strong>
           <small>
-            To have every deck built at once, shared cards or not. Basic lands
-            never count.
+            To have every deck built at once, shared cards or not
+            {lentOut > 0 ? `; ${lentOut.toLocaleString()} of them lent out` : ""}. Basic
+            lands never count.
           </small>
         </div>
         <div className="deck-stat-tile">
@@ -65,11 +98,28 @@ export default function DeckConflictsView({ needs, collection, locations }: Deck
           <small role="status">
             {status ||
               (overview.shortages.length > 0
-                ? `${overview.shortages.length.toLocaleString()} cards, e.g. for Cardmarket's Wants or a proxy printer.`
-                : "Nothing is missing.")}
+                ? `${overview.shortages.length.toLocaleString()} ${
+                    overview.shortages.length === 1 ? "card" : "cards"
+                  }, e.g. for Cardmarket's Wants or a proxy printer.`
+                : overview.getBack.length > 0
+                  ? "Nothing to buy: what is missing is lent out."
+                  : "Nothing is missing.")}
           </small>
         </div>
       </div>
+
+      {overview.getBack.length > 0 && (
+        <div className="deck-import-notes">
+          <span>Lent out: ask for them back</span>
+          <ul>
+            {overview.getBack.map((item) => (
+              <li key={item.name}>
+                {item.quantity}× {item.name} ({item.borrowers.join(", ")})
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {overview.shared.length === 0 ? (
         <p className="deck-list-empty">No card is in more than one deck’s list.</p>

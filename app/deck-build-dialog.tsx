@@ -7,6 +7,7 @@ import Modal from "./components/modal";
 import VersionPicker, { type VersionTone } from "./components/version-picker";
 import {
   gatherCopyIds,
+  openSwaps,
   pickList,
   planBuild,
   type BuildPlan,
@@ -64,6 +65,9 @@ export default function DeckBuildDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  // Planned once, from what was there on opening: a reload in the background
+  // must not throw away the choices made.
+  const [opened] = useState(() => ({ deck, collection, locations }));
 
   useEffect(() => {
     let active = true;
@@ -72,7 +76,7 @@ export default function DeckBuildDialog({
         if (!active) {
           return;
         }
-        const next = planBuild(deck, collection, locations, needs);
+        const next = planBuild(opened.deck, opened.collection, opened.locations, needs);
         setPlan(next);
         setSelections(
           Object.fromEntries(next.slots.map((slot) => [slot.id, slot.defaultKey ?? ""]))
@@ -83,7 +87,7 @@ export default function DeckBuildDialog({
     return () => {
       active = false;
     };
-  }, [deck, collection, locations]);
+  }, [opened]);
 
   const groups = useMemo(() => (plan ? pickList(plan, selections) : []), [plan, selections]);
   const chosen = useMemo(() => {
@@ -125,14 +129,11 @@ export default function DeckBuildDialog({
   const notOwned = plan.notOwned.reduce((total, item) => total + item.quantity, 0);
   const lent = plan.lent.reduce((total, item) => total + item.quantity, 0);
   const landBox = plan.landBox.reduce((total, item) => total + item.quantity, 0);
-  const swapsOpen = plan.proxySwaps.filter(
-    (swap) => swap.source.copyIds.length - (chosen.get(swap.source.key) ?? 0) > 0
-  );
-  const gathered = gatherCopyIds(plan, groups, ticked);
-  const everything = new Set([
-    ...groups.flatMap((group) => group.items.map((item) => item.key)),
-    ...swapsOpen.map((swap) => swap.key),
-  ]);
+  const swapsOpen = openSwaps(plan, selections);
+  const gathered = gatherCopyIds(plan, groups, ticked, selections);
+  // "Tick all" is for the pick list; proxy swaps stay a choice of their own.
+  const everything = new Set(groups.flatMap((group) => group.items.map((item) => item.key)));
+  const allTicked = everything.size > 0 && [...everything].every((key) => ticked.has(key));
 
   function toggle(key: string) {
     setTicked((current) => {
@@ -253,7 +254,7 @@ export default function DeckBuildDialog({
           <p className="import-description">
             Each copy the deck lacks comes from the place chosen below: your
             preferred printing from storage first, then other printings, then
-            other decks. Change any of them; nothing moves yet.
+            proxies, then other decks. Change any of them; nothing moves yet.
           </p>
           {plan.slots.length === 0 ? (
             <p className="deck-list-empty">
@@ -302,9 +303,11 @@ export default function DeckBuildDialog({
                     ]}
                     value={selectedKey}
                     disabled={busy}
-                    onChange={(value) =>
-                      setSelections((current) => ({ ...current, [slot.id]: value }))
-                    }
+                    onChange={(value) => {
+                      setSelections((current) => ({ ...current, [slot.id]: value }));
+                      // Ticks were for the old pick list.
+                      setTicked(new Set());
+                    }}
                   />
                 );
               })}
@@ -413,10 +416,18 @@ export default function DeckBuildDialog({
             <button
               type="button"
               className="secondary-button"
-              onClick={() => setTicked(ticked.size === everything.size ? new Set() : everything)}
+              onClick={() =>
+                setTicked(
+                  new Set(
+                    allTicked
+                      ? [...ticked].filter((key) => !everything.has(key))
+                      : [...ticked, ...everything]
+                  )
+                )
+              }
               disabled={busy || everything.size === 0}
             >
-              {ticked.size === everything.size ? "Untick all" : "Tick all"}
+              {allTicked ? "Untick all" : "Tick all"}
             </button>
             <button
               type="button"

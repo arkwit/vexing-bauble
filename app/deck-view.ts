@@ -134,19 +134,20 @@ export function summarizeDeck(
   const categories = new Map(deck.categories.map((category) => [category.id, category]));
   const primaryOf = (entry: DeckEntryView) =>
     entry.categories.find((item) => item.is_primary);
-  const countsInDeck = (entry: DeckEntryView) => {
+  /** 0: counts towards the deck, 1: only towards its price (a sideboard),
+   * 2: neither (a maybeboard). */
+  const priority = (entry: DeckEntryView) => {
     const primary = primaryOf(entry);
-    return primary
-      ? (categories.get(primary.category_id)?.counts_in_deck ?? true)
-      : true;
+    const category = primary ? categories.get(primary.category_id) : undefined;
+    return !category || category.counts_in_deck ? 0 : category.counts_in_price ? 1 : 2;
   };
 
   // A sideboard listed first must not take the main deck's copies, neither
-  // those in the deck nor those it could get.
+  // those in the deck nor those it could get; a maybeboard not a sideboard's.
   const rows = new Map<number, DeckRow>();
-  for (const counting of [true, false]) {
+  for (const pass of [0, 1, 2]) {
     for (const entry of deck.entries) {
-      if (countsInDeck(entry) !== counting) {
+      if (priority(entry) !== pass) {
         continue;
       }
       const available = copiesByCard.get(entry.card_id) ?? 0;
@@ -220,7 +221,7 @@ export function summarizeDeck(
     group.rows.push(row);
     group.quantity += entry.quantity;
 
-    if (countsInDeck(entry)) {
+    if (priority(entry) === 0) {
       totals.listed += entry.quantity;
       if (!row.isBasic) {
         totals.missing += entry.quantity - row.inDeck;

@@ -117,6 +117,27 @@ describe("summarizeDeck", () => {
     assert.equal(summary.missing, 0);
   });
 
+  test("a sideboard that counts in price gets copies before a maybeboard", () => {
+    const withBoards: DeckView = {
+      ...deck([
+        // The maybeboard first, as lists sort by name, then by age.
+        entry(1, 2, 1, { categories: primary(30) }),
+        entry(2, 2, 1, { categories: primary(40) }),
+      ]),
+      categories: [
+        { id: 30, name: "Maybeboard", position: 0, counts_in_deck: false, counts_in_price: false },
+        { id: 40, name: "Sideboard", position: 1, counts_in_deck: false, counts_in_price: true },
+      ],
+    };
+
+    const rows = summarizeDeck(withBoards, COLLECTION).groups.flatMap((group) => group.rows);
+
+    assert.deepEqual(
+      rows.map((row) => [row.id, row.inDeck]),
+      [[1, 0], [2, 1]]
+    );
+  });
+
   test("the sideboard counts neither as listed nor as missing", () => {
     const summary = summarizeDeck(deck([entry(1, 2, 4, { categories: primary(20) })]), COLLECTION);
 

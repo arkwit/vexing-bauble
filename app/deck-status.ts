@@ -62,16 +62,20 @@ export interface ConflictRow {
   /** Copies you have that could be in a deck: lent ones aside. */
   available: number;
   lent: number;
-  /** Copies missing to have all these decks built at once. */
+  borrowers: string[];
+  /** Copies missing to have all these decks built at once, lent ones
+   * included. */
   short: number;
 }
 
 export interface ConflictOverview {
   /** Cards in more than one deck's list, those short first. */
   shared: ConflictRow[];
-  /** Everything missing to build all decks at once, shared or not: a list
-   * to buy or print. */
+  /** Everything missing to build all decks at once, shared or not, that no
+   * lent copy covers: a list to buy or print. */
   shortages: { name: string; quantity: number }[];
+  /** Missing copies you only lent out: ask for them back. */
+  getBack: { name: string; quantity: number; borrowers: string[] }[];
   missing: number;
 }
 
@@ -82,16 +86,21 @@ export function deckConflicts(
 ): ConflictOverview {
   const byId = new Map(locations.map((location) => [location.id, location]));
   const copies = copiesPerPlace(collection);
-  const owned = new Map<number, { available: number; lent: number }>();
+  const owned = new Map<number, { available: number; lent: number; borrowers: string[] }>();
   for (const card of collection) {
-    const counts = { available: 0, lent: 0 };
+    const counts = { available: 0, lent: 0, borrowers: new Set<string>() };
     for (const printing of card.printings) {
       for (const copy of printing.copies) {
-        const lent = copy.location_id !== null && byId.get(copy.location_id)?.kind === "lent";
-        counts[lent ? "lent" : "available"] += 1;
+        const location = copy.location_id === null ? undefined : byId.get(copy.location_id);
+        if (location?.kind === "lent") {
+          counts.lent += 1;
+          counts.borrowers.add(location.borrower ?? location.name);
+        } else {
+          counts.available += 1;
+        }
       }
     }
-    owned.set(card.id, counts);
+    owned.set(card.id, { ...counts, borrowers: [...counts.borrowers].sort() });
   }
 
   const rows = new Map<number, ConflictRow>();
@@ -99,7 +108,7 @@ export function deckConflicts(
     if (need.basic) {
       continue;
     }
-    const counts = owned.get(need.card_id) ?? { available: 0, lent: 0 };
+    const counts = owned.get(need.card_id) ?? { available: 0, lent: 0, borrowers: [] };
     const row = rows.get(need.card_id) ?? {
       cardId: need.card_id,
       name: need.card_name,
@@ -119,18 +128,21 @@ export function deckConflicts(
     rows.set(need.card_id, row);
   }
 
-  const all = [...rows.values()];
+  const all = [...rows.values()].sort((a, b) => a.name.localeCompare(b.name));
   for (const row of all) {
     row.decks.sort((a, b) => a.name.localeCompare(b.name));
   }
+  const onLoan = (row: ConflictRow) => Math.min(row.short, row.lent);
   return {
     shared: all
       .filter((row) => row.decks.length > 1)
       .sort((a, b) => b.short - a.short || a.name.localeCompare(b.name)),
     shortages: all
-      .filter((row) => row.short > 0)
-      .map((row) => ({ name: row.name, quantity: row.short }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+      .filter((row) => row.short - onLoan(row) > 0)
+      .map((row) => ({ name: row.name, quantity: row.short - onLoan(row) })),
+    getBack: all
+      .filter((row) => onLoan(row) > 0)
+      .map((row) => ({ name: row.name, quantity: onLoan(row), borrowers: row.borrowers })),
     missing: all.reduce((total, row) => total + row.short, 0),
   };
 }

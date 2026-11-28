@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { DeckEntryView, DeckView, Location } from "./actions";
-import { gatherCopyIds, pickList, planBuild, PROXY_FINISH } from "./deck-build";
+import { gatherCopyIds, openSwaps, pickList, planBuild, PROXY_FINISH } from "./deck-build";
 import { makeCard, makeCopy, makePrinting, NO_CARD_DATA } from "./test-fixtures";
 
 function location(id: number, name: string, kind: string, borrower: string | null = null): Location {
@@ -143,14 +143,112 @@ test("the pick list groups by place and says what another deck then lacks", () =
 
 test("only ticked items move; a ticked proxy swap brings the real copy and sends the proxy home", () => {
   const plan = planBuild(DECK, COLLECTION, LOCATIONS, NEEDS);
-  const groups = pickList(plan, defaults(plan));
+  const selections = defaults(plan);
+  const groups = pickList(plan, selections);
   const allItems = groups.flatMap((group) => group.items.map((item) => item.key));
 
-  assert.deepEqual(gatherCopyIds(plan, groups, new Set([...allItems, "swap:109"])), {
+  assert.deepEqual(gatherCopyIds(plan, groups, new Set([...allItems, "swap:109"]), selections), {
     copyIds: [101, 107, 102, 104, 105, 110],
     swapOut: [109],
   });
   // Building in part: only what was found.
   const binder = groups[0].items[0].key;
-  assert.deepEqual(gatherCopyIds(plan, groups, new Set([binder])), { copyIds: [101], swapOut: [] });
+  assert.deepEqual(gatherCopyIds(plan, groups, new Set([binder]), selections), {
+    copyIds: [101],
+    swapOut: [],
+  });
+});
+
+// Three Bolts listed, two proxies in the deck; a real Bolt in the Binder
+// (preferred printing) and one in the Box (another printing).
+const BOLTS = [
+  makeCard(6, "Lightning Bolt", [
+    makePrinting(60, "lea", "161", [
+      makeCopy(201, TARGET, { finish: PROXY_FINISH }),
+      makeCopy(202, TARGET, { finish: PROXY_FINISH }),
+      makeCopy(203, BINDER),
+    ]),
+    makePrinting(61, "m10", "146", [makeCopy(204, BOX)]),
+  ]),
+];
+const BOLT_DECK: DeckView = {
+  ...DECK,
+  entries: [entry(7, 6, "Lightning Bolt", 3, { printing_id: 60 })],
+  copy_ids: [201, 202],
+};
+
+test("a swap whose copy a slot took since is not run, though still ticked", () => {
+  const plan = planBuild(BOLT_DECK, BOLTS, LOCATIONS, []);
+  const box = plan.slots[0].sources.find((source) => source.locationName === "Box")!;
+  assert.deepEqual(
+    [plan.slots[0].defaultKey?.endsWith(`|${BINDER}`), plan.proxySwaps.map((swap) => swap.copyId)],
+    [true, [204]]
+  );
+  assert.deepEqual(openSwaps(plan, defaults(plan)).length, 1);
+
+  // Back in the first step, the slot takes the Box's Bolt.
+  const selections = { [plan.slots[0].id]: box.key };
+  const groups = pickList(plan, selections);
+  const ticked = new Set([box.key, "swap:201"]);
+
+  assert.deepEqual(openSwaps(plan, selections), []);
+  assert.deepEqual(gatherCopyIds(plan, groups, ticked, selections), { copyIds: [204], swapOut: [] });
+});
+
+test("a free real copy comes before a proxy, even in the preferred printing", () => {
+  const collection = [
+    makeCard(6, "Lightning Bolt", [
+      makePrinting(60, "lea", "161", [makeCopy(301, BINDER, { finish: PROXY_FINISH })]),
+      makePrinting(61, "m10", "146", [makeCopy(302, BOX)]),
+    ]),
+  ];
+  const deck = { ...BOLT_DECK, entries: [entry(7, 6, "Lightning Bolt", 1, { printing_id: 60 })], copy_ids: [] };
+
+  const plan = planBuild(deck, collection, LOCATIONS, []);
+  const chosen = plan.slots[0].sources.find((source) => source.key === plan.slots[0].defaultKey)!;
+
+  assert.deepEqual([chosen.locationName, chosen.proxy], ["Box", false]);
+});
+
+test("a card listed twice shows once in the not owned, lent and land box lists", () => {
+  const deck: DeckView = {
+    ...DECK,
+    entries: [
+      entry(1, 4, "Black Lotus", 1),
+      entry(2, 4, "Black Lotus", 1, { categories: [{ category_id: 70, is_primary: true }] }),
+      entry(3, 3, "Brainstorm", 1),
+      entry(4, 3, "Brainstorm", 1, { categories: [{ category_id: 70, is_primary: true }] }),
+      entry(5, 5, "Forest", 5, { printing_id: 50, type_line: "Basic Land — Forest" }),
+      entry(6, 5, "Forest", 5, { printing_id: 51, type_line: "Basic Land — Forest" }),
+    ],
+    copy_ids: [],
+  };
+
+  const plan = planBuild(deck, COLLECTION, LOCATIONS, NEEDS);
+
+  // The one lent Brainstorm for the main deck; the sideboard's is not owned.
+  assert.deepEqual(plan.notOwned, [
+    { name: "Black Lotus", quantity: 2 },
+    { name: "Brainstorm", quantity: 1 },
+  ]);
+  assert.deepEqual(plan.lent, [{ name: "Brainstorm", quantity: 1, borrowers: ["Max"] }]);
+  // One scanned Forest of each listed printing: 4 + 4 from the land box.
+  assert.deepEqual(plan.landBox, [{ name: "Forest", quantity: 8 }]);
+});
+
+test("a maybeboard does not take the copy a sideboard needs", () => {
+  const deck: DeckView = {
+    ...DECK,
+    categories: [
+      { id: 70, name: "Sideboard", position: 0, counts_in_deck: false, counts_in_price: true },
+      { id: 71, name: "Maybeboard", position: 1, counts_in_deck: false, counts_in_price: false },
+    ],
+    entries: [
+      entry(1, 2, "Counterspell", 1, { categories: [{ category_id: 71, is_primary: true }] }),
+      entry(2, 2, "Counterspell", 1, { categories: [{ category_id: 70, is_primary: true }] }),
+    ],
+    copy_ids: [104],
+  };
+
+  assert.deepEqual(planBuild(deck, COLLECTION, LOCATIONS, NEEDS).slots, []);
 });
