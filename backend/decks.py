@@ -17,6 +17,7 @@ was. Editing single entries or categories is not logged.
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 import activity
@@ -356,13 +357,40 @@ def read_entries(session: Session, deck_id: int) -> list[DeckEntryRead]:
         links.setdefault(link.entry_id, []).append(
             EntryCategory(category_id=link.category_id, is_primary=link.is_primary)
         )
+    # The cheapest printing of each card, for entries without a priced one.
+    cheapest = dict(
+        session.exec(
+            select(Printing.card_id, func.min(Printing.eur_price))
+            .where(
+                col(Printing.card_id).in_({card.id for _, card, _ in entries}),
+                col(Printing.eur_price).is_not(None),
+            )
+            .group_by(Printing.card_id)
+        ).all()
+    )
+
+    def price(card: Card, printing: Printing | None) -> float | None:
+        if printing is not None:
+            for value in (printing.eur_price, printing.eur_foil_price, printing.eur_etched_price):
+                if value is not None:
+                    return float(value)
+        value = cheapest.get(card.id)
+        return float(value) if value is not None else None
+
+    def mana_cost(card: Card) -> str | None:
+        # Transforming cards have theirs on the faces; the front one counts.
+        if card.mana_cost:
+            return card.mana_cost
+        faces = (card.filter_data or {}).get("card_faces") or []
+        return (faces[0].get("mana_cost") or None) if faces else None
+
     return [
         DeckEntryRead(
             id=entry.id,
             card_id=card.id,
             oracle_id=card.oracle_id,
             card_name=card.name,
-            mana_cost=card.mana_cost,
+            mana_cost=mana_cost(card),
             type_line=card.type_line,
             printing_id=entry.printing_id,
             scryfall_id=printing.scryfall_id if printing else None,
@@ -373,6 +401,12 @@ def read_entries(session: Session, deck_id: int) -> list[DeckEntryRead]:
             categories=sorted(
                 links.get(entry.id, []), key=lambda item: not item.is_primary
             ),
+            cmc=(card.filter_data or {}).get("cmc"),
+            color_identity=(card.filter_data or {}).get("color_identity") or [],
+            produced_mana=(card.filter_data or {}).get("produced_mana") or [],
+            legalities=(card.filter_data or {}).get("legalities") or {},
+            oracle_text=card.oracle_text,
+            price_eur=price(card, printing),
         )
         for entry, card, printing in entries
     ]

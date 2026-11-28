@@ -219,6 +219,58 @@ class CategoryTests(DeckTestCase):
         )
 
 
+class CardDataTests(DeckTestCase):
+    def test_entries_bring_what_statistics_and_format_checks_need(self):
+        from decimal import Decimal
+
+        with self.session() as session:
+            bolt = session.get(Card, self.bolt)
+            bolt.mana_cost = "{R}"
+            bolt.oracle_text = "Lightning Bolt deals 3 damage to any target."
+            bolt.filter_data = {
+                "cmc": 1.0, "color_identity": ["R"],
+                "legalities": {"commander": "legal", "standard": "not_legal"},
+            }
+            delver = Card(oracle_id="oracle-delver", name="Delver of Secrets // Insectile Aberration",
+                          type_line="Creature — Human Wizard // Creature — Human Insect",
+                          filter_data={"cmc": 1.0, "color_identity": ["U"],
+                                       "card_faces": [{"mana_cost": "{U}"}, {"mana_cost": ""}]})
+            tower = Card(oracle_id="oracle-tower", name="Command Tower", type_line="Land",
+                         filter_data={"cmc": 0.0, "color_identity": [],
+                                      "produced_mana": ["B", "G", "R", "U", "W"]})
+            session.add_all([bolt, delver, tower])
+            for printing_id, price in ((1, None), (2, Decimal("0.35"))):
+                printing = session.get(Printing, printing_id)
+                printing.eur_price = price
+                session.add(printing)
+            lea = session.get(Printing, 1)
+            lea.eur_foil_price = Decimal("120")
+            session.commit()
+            delver_id, tower_id = delver.id, tower.id
+
+        self.add_entry(printing_id=1)
+        self.add_entry(card_id=self.bolt)
+        self.add_entry(card_id=delver_id)
+        self.add_entry(card_id=tower_id)
+        entries = {
+            (entry["card_name"], entry["set_code"]): entry for entry in self.deck_view()["entries"]
+        }
+
+        bolt_lea = entries[("Lightning Bolt", "lea")]
+        self.assertEqual(
+            {key: bolt_lea[key] for key in ("cmc", "mana_cost", "color_identity", "produced_mana",
+                                             "oracle_text", "price_eur")},
+            {"cmc": 1.0, "mana_cost": "{R}", "color_identity": ["R"], "produced_mana": [],
+             "oracle_text": "Lightning Bolt deals 3 damage to any target.", "price_eur": 120.0},
+        )
+        self.assertEqual(bolt_lea["legalities"], {"commander": "legal", "standard": "not_legal"})
+        # Without a printing: the cheapest of the card's printings.
+        self.assertEqual(entries[("Lightning Bolt", None)]["price_eur"], 0.35)
+        self.assertEqual(entries[("Delver of Secrets // Insectile Aberration", None)]["mana_cost"], "{U}")
+        self.assertEqual(entries[("Command Tower", None)]["produced_mana"], ["B", "G", "R", "U", "W"])
+        self.assertIsNone(entries[("Command Tower", None)]["price_eur"])
+
+
 class TemplateAndDeleteTests(DeckTestCase):
     def test_a_template_adds_the_categories_the_deck_lacks_in_order(self):
         self.category("ramp")

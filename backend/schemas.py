@@ -267,6 +267,17 @@ class DeckEntryRead(SQLModel):
     quantity: int
     # The primary category first.
     categories: list[EntryCategory] = Field(default_factory=list)
+    # For statistics and format checks (AP 3.3), from the card catalog.
+    cmc: float | None = None
+    color_identity: list[str] = Field(default_factory=list)
+    # Colors a land (or rock) makes, e.g. ["B", "G"].
+    produced_mana: list[str] = Field(default_factory=list)
+    # Format → "legal", "not_legal", "banned" or "restricted".
+    legalities: dict[str, str] = Field(default_factory=dict)
+    oracle_text: str | None = None
+    # One copy in euros: the preferred printing (nonfoil, else foil, else
+    # etched), without one the card's cheapest printing; None if unknown.
+    price_eur: float | None = None
 
 
 class DeckCategoryCreate(SQLModel):
