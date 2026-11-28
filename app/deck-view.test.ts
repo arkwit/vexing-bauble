@@ -76,6 +76,21 @@ describe("summarizeDeck", () => {
     );
   });
 
+  test("empty categories show only when asked for, to drop cards into", () => {
+    const entries = [entry(1, 1, 1, { categories: primary(20) })];
+
+    assert.deepEqual(
+      summarizeDeck(deck(entries), COLLECTION).groups.map((group) => [group.name, group.categoryId]),
+      [["Sideboard", 20]]
+    );
+    assert.deepEqual(
+      summarizeDeck(deck(entries), COLLECTION, [], { keepEmpty: true }).groups.map(
+        (group) => [group.name, group.categoryId]
+      ),
+      [["Removal", 10], ["Sideboard", 20]]
+    );
+  });
+
   test("copies in the deck go to entries in list order", () => {
     // Three copies of card 1 for two entries asking for 2 and 2.
     const summary = summarizeDeck(deck([entry(1, 1, 2), entry(2, 1, 2), entry(3, 2, 3)]), COLLECTION);

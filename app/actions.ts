@@ -416,11 +416,16 @@ export async function addDeckEntry(
   });
 }
 
-/** Changes quantity or printing; an entry of the new printing merges in. */
+/** Changes quantity, printing or categories (replacing them all); an entry
+ * of the same card, printing and main category merges in. */
 export async function updateDeckEntry(
   deckId: number,
   entryId: number,
-  input: { quantity?: number; printing_id?: number | null }
+  input: {
+    quantity?: number;
+    printing_id?: number | null;
+    categories?: { category_id: number; is_primary: boolean }[];
+  }
 ): Promise<DeckEntryView> {
   return backendFetch(`/decks/${deckId}/entries/${entryId}`, {
     method: "PUT",
@@ -431,6 +436,65 @@ export async function updateDeckEntry(
 
 export async function deleteDeckEntry(deckId: number, entryId: number): Promise<void> {
   await backendFetch(`/decks/${deckId}/entries/${entryId}`, { method: "DELETE" });
+}
+
+export interface DeckCategoryInput {
+  name: string;
+  counts_in_deck: boolean;
+  counts_in_price: boolean;
+}
+
+export async function addDeckCategory(
+  deckId: number,
+  input: DeckCategoryInput
+): Promise<DeckCategoryView> {
+  return backendFetch(`/decks/${deckId}/categories`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+/** Adds the categories the deck lacks, e.g. a template; returns them all. */
+export async function addDeckCategories(
+  deckId: number,
+  categories: DeckCategoryInput[]
+): Promise<DeckCategoryView[]> {
+  return backendFetch(`/decks/${deckId}/categories/batch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ categories }),
+  });
+}
+
+/** Renames a category or changes whether it counts. */
+export async function updateDeckCategory(
+  deckId: number,
+  categoryId: number,
+  input: Partial<DeckCategoryInput>
+): Promise<DeckCategoryView> {
+  return backendFetch(`/decks/${deckId}/categories/${categoryId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+/** Sets the order of all the deck's categories. */
+export async function orderDeckCategories(
+  deckId: number,
+  categoryIds: number[]
+): Promise<DeckCategoryView[]> {
+  return backendFetch(`/decks/${deckId}/categories/order`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ category_ids: categoryIds }),
+  });
+}
+
+/** Deletes a category; its cards stay. It can be undone in History. */
+export async function deleteDeckCategory(deckId: number, categoryId: number): Promise<void> {
+  await backendFetch(`/decks/${deckId}/categories/${categoryId}`, { method: "DELETE" });
 }
 
 export interface CardMatch {

@@ -105,6 +105,36 @@ export function deckListText(deck: DeckView, format: DeckTextFormat): string {
   return blocks.length ? `${blocks.join("\n\n")}\n` : "";
 }
 
+/** The list grouped by main category in deck order, Uncategorized last: the
+ * deck page's Text view. Not meant for importing elsewhere (headings like
+ * "Ramp (10)" are no card lines). */
+export function deckTextByCategory(deck: DeckView): string {
+  const categories = new Map(deck.categories.map((category) => [category.id, category]));
+  const groups = new Map<number | null, DeckEntryView[]>();
+  for (const entry of [...deck.entries].sort(byCardName)) {
+    const key = primaryOf(entry, categories)?.id ?? null;
+    groups.set(key, [...(groups.get(key) ?? []), entry]);
+  }
+  const order = [
+    ...[...deck.categories]
+      .sort((left, right) => left.position - right.position)
+      .map((category) => category.id),
+    null,
+  ];
+  return order
+    .filter((key) => groups.has(key))
+    .map((key) => {
+      const entries = groups.get(key)!;
+      const category = key === null ? undefined : categories.get(key);
+      const quantity = entries.reduce((total, entry) => total + entry.quantity, 0);
+      const heading = `${category?.name ?? "Uncategorized"} (${quantity}${
+        category && !category.counts_in_deck ? ", not counted" : ""
+      })`;
+      return [heading, ...entries.map((entry) => `${entry.quantity} ${entry.card_name}`)].join("\n");
+    })
+    .join("\n\n");
+}
+
 /** "Sauron Deck.txt", without characters file systems refuse. */
 export function deckFileName(deckName: string) {
   const safe = deckName.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();

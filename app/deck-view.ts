@@ -35,6 +35,8 @@ export interface DeckRow extends DeckEntryView {
 
 export interface DeckGroup {
   key: string;
+  /** null: Uncategorized. */
+  categoryId: number | null;
   name: string;
   countsInDeck: boolean;
   quantity: number;
@@ -112,7 +114,9 @@ function sourcesByCard(deck: DeckView, collection: Card[], locations: Location[]
 export function summarizeDeck(
   deck: DeckView,
   collection: Card[],
-  locations: Location[] = []
+  locations: Location[] = [],
+  /** Also categories without cards, e.g. as places to drop cards into. */
+  { keepEmpty = false }: { keepEmpty?: boolean } = {}
 ): DeckSummary {
   const inDeck = new Set(deck.copy_ids);
   const copiesByCard = new Map<number, number>();
@@ -190,6 +194,7 @@ export function summarizeDeck(
         `category:${category.id}`,
         {
           key: `category:${category.id}`,
+          categoryId: category.id,
           name: category.name,
           countsInDeck: category.counts_in_deck,
           quantity: 0,
@@ -199,6 +204,7 @@ export function summarizeDeck(
   );
   const uncategorized: DeckGroup = {
     key: "uncategorized",
+    categoryId: null,
     name: "Uncategorized",
     countsInDeck: true,
     quantity: 0,
@@ -228,7 +234,10 @@ export function summarizeDeck(
   }
 
   return {
-    groups: [...groups.values(), uncategorized].filter((group) => group.rows.length > 0),
+    groups: [
+      ...[...groups.values()].filter((group) => keepEmpty || group.rows.length > 0),
+      ...(uncategorized.rows.length > 0 ? [uncategorized] : []),
+    ],
     copiesInDeck: deck.copy_ids.length,
     ...totals,
   };

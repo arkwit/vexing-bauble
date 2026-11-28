@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { DeckEntryView, DeckView } from "./actions";
-import { deckFileName, deckListText } from "./deck-export";
+import { deckFileName, deckListText, deckTextByCategory } from "./deck-export";
 import { readDeckList } from "./deck-list";
 
 function entry(
@@ -120,6 +120,29 @@ test("Archidekt's format keeps every category and reads back in", () => {
       ["Sideboard", false, false],
       ["Maybeboard", false, false],
     ]
+  );
+});
+
+test("the Text view groups by main category in deck order", () => {
+  assert.equal(
+    deckTextByCategory(DECK),
+    [
+      "Commander (1)",
+      "1 Atraxa, Praetors' Voice",
+      "",
+      "Ramp (1)",
+      "1 Sol Ring",
+      "",
+      "Sideboard (1, not counted)",
+      "1 Opt",
+      "",
+      "Maybeboard (1, not counted)",
+      "1 Lightning Greaves",
+      "",
+      "Uncategorized (3)",
+      "2 Lightning Bolt",
+      "1 Lightning Bolt",
+    ].join("\n")
   );
 });
 
