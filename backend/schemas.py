@@ -356,6 +356,23 @@ class DeckImportResult(SQLModel):
     deck: DeckRead
 
 
+class DeckNeed(SQLModel):
+    """Copies of a card a deck's list asks for, in the categories building
+    gathers (those that count towards the deck or its price)."""
+
+    deck_id: int
+    card_id: int
+    quantity: int
+
+
+class DeckBuild(SQLModel):
+    # Copies to put into the deck, from storage, unassigned or other decks.
+    copy_ids: list[int] = Field(default_factory=list, max_length=2000)
+    # Copies in the deck that leave for them (e.g. proxies a real card
+    # replaces): they go home, or become unassigned.
+    swap_out: list[int] = Field(default_factory=list, max_length=500)
+
+
 # --- Finding cards by name (card_names.py) ------------------------------------
 
 

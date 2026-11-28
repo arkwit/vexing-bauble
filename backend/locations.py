@@ -52,6 +52,15 @@ def placement(
     return {"location_id": target_id, "home_location_id": home}
 
 
+def way_home(session: Session, copy: OwnedCopy) -> int | None:
+    """Where a copy leaving its deck or loan goes: its home, if that still is
+    a storage location other than where it is; otherwise nowhere (None)."""
+    if copy.home_location_id in (None, copy.location_id):
+        return None
+    home = session.get(Location, copy.home_location_id)
+    return home.id if home is not None and home.kind == STORAGE else None
+
+
 def open_loan_to(
     session: Session, borrower: str, exclude_location_id: int | None = None
 ) -> Location | None:

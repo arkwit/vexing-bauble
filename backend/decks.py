@@ -35,6 +35,8 @@ from models import (
 from schemas import (
     CategoryBatch,
     CategoryOrder,
+    DeckBuild,
+    DeckNeed,
     DeckCategoryCreate,
     DeckCategoryRead,
     DeckCategoryUpdate,
@@ -432,6 +434,29 @@ def read_entry(session: Session, deck_id: int, entry_id: int) -> DeckEntryRead:
     return next(entry for entry in read_entries(session, deck_id) if entry.id == entry_id)
 
 
+# Before /{deck_id}, which would take "needs" for a deck id.
+@router.get("/needs", response_model=list[DeckNeed])
+def deck_needs(session: Session = Depends(get_session)):
+    """What every deck's list asks for, per card: entries in categories that
+    count towards the deck or its price, i.e. what building it gathers (not a
+    Maybeboard). To tell whether taking a copy out of a deck leaves it short."""
+    rows = session.exec(
+        select(DeckEntry.id, DeckEntry.deck_id, DeckEntry.card_id, DeckEntry.quantity)
+    ).all()
+    mains = primary_categories(session, [row[0] for row in rows])
+    categories = {category.id: category for category in session.exec(select(DeckCategory)).all()}
+    needs: dict[tuple[int, int], int] = {}
+    for entry_id, deck_id, card_id, quantity in rows:
+        category = categories.get(mains.get(entry_id, -1))
+        if category is not None and not (category.counts_in_deck or category.counts_in_price):
+            continue
+        needs[(deck_id, card_id)] = needs.get((deck_id, card_id), 0) + quantity
+    return [
+        DeckNeed(deck_id=deck_id, card_id=card_id, quantity=quantity)
+        for (deck_id, card_id), quantity in sorted(needs.items())
+    ]
+
+
 @router.get("/{deck_id}", response_model=DeckRead)
 def read_deck(deck_id: int, session: Session = Depends(get_session)):
     deck = get_deck(session, deck_id)
@@ -544,6 +569,81 @@ def delete_entry(deck_id: int, entry_id: int, session: Session = Depends(get_ses
 
 def cards_text(count: int) -> str:
     return "1 card" if count == 1 else f"{count:,} cards"
+
+
+def copies_text(count: int) -> str:
+    return "1 copy" if count == 1 else f"{count:,} copies"
+
+
+@router.post("/{deck_id}/build")
+def build_deck(deck_id: int, data: DeckBuild, session: Session = Depends(get_session)):
+    """Puts gathered copies into the deck (AP 4.1): from storage they
+    remember it as home, from another deck they keep theirs. Copies in
+    `swap_out` leave the deck for them and go home. One History entry; undo
+    puts every copy back where it was."""
+    deck = get_deck(session, deck_id)
+    copy_ids = list(dict.fromkeys(data.copy_ids))
+    swap_out = list(dict.fromkeys(data.swap_out))
+    if not copy_ids and not swap_out:
+        raise HTTPException(status_code=422, detail="Nothing to gather.")
+    if set(copy_ids) & set(swap_out):
+        raise HTTPException(status_code=422, detail="A copy cannot both come and go.")
+    wanted = session.exec(select(OwnedCopy).where(col(OwnedCopy.id).in_(copy_ids + swap_out))).all()
+    if len(wanted) != len(copy_ids) + len(swap_out):
+        raise HTTPException(status_code=404, detail="One or more copies were not found.")
+    by_id = {copy.id: copy for copy in wanted}
+    sources = {
+        location.id: location
+        for location in session.exec(
+            select(Location).where(
+                col(Location.id).in_({copy.location_id for copy in wanted} - {None})
+            )
+        ).all()
+    }
+    for copy_id in copy_ids:
+        source = sources.get(by_id[copy_id].location_id)
+        if source is not None and source.kind == locations.LENT:
+            raise HTTPException(
+                status_code=422, detail="Lent copies cannot be gathered; get them back first."
+            )
+    if any(by_id[copy_id].location_id != deck_id for copy_id in swap_out):
+        raise HTTPException(status_code=422, detail="Only copies in the deck can leave it.")
+
+    changes = []
+    from_decks: dict[str, int] = {}
+    for copy_id in copy_ids:
+        copy = by_id[copy_id]
+        if copy.location_id == deck_id:
+            continue
+        source = sources.get(copy.location_id)
+        if source is not None and source.kind == locations.DECK:
+            from_decks[source.name] = from_decks.get(source.name, 0) + 1
+        changes.append(
+            (copy, activity.apply_changes(copy, locations.placement(session, copy, deck_id)))
+        )
+        session.add(copy)
+    gathered = len(changes)
+    for copy_id in swap_out:
+        copy = by_id[copy_id]
+        home = locations.way_home(session, copy)
+        changes.append(
+            (copy, activity.apply_changes(copy, locations.placement(session, copy, home)))
+        )
+        session.add(copy)
+
+    if not changes:
+        session.rollback()
+        return {"message": f"Nothing to change in {deck.name}."}
+    summary = f"Built {deck.name}: {copies_text(gathered)} gathered"
+    if from_decks:
+        summary += " (" + ", ".join(
+            f"{count:,} from {name}" for name, count in sorted(from_decks.items())
+        ) + ")"
+    if swap_out:
+        summary += f"; {copies_text(len(swap_out))} it replaces went back"
+    activity.record(session, "deck_build", summary, updated=changes)
+    session.commit()
+    return {"message": summary}
 
 
 @router.post("/{deck_id}/import", response_model=DeckImportResult)

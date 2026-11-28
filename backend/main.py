@@ -374,16 +374,11 @@ def remove_location(session: Session, location: Location) -> str:
     changes = []
     went_home = 0
     for copy in inside:
-        target = None
-        if location.kind != locations.STORAGE and copy.home_location_id not in (
-            None,
-            location_id,
-        ):
-            # Only ever into storage, even should a home have become something
-            # else; then the copy is better unassigned.
-            home = session.get(Location, copy.home_location_id)
-            if home is not None and home.kind == locations.STORAGE:
-                target = home.id
+        # Only ever into storage, even should a home have become something
+        # else; then the copy is better unassigned.
+        target = (
+            locations.way_home(session, copy) if location.kind != locations.STORAGE else None
+        )
         went_home += target is not None
         values = locations.placement(session, copy, target)
         changes.append((copy, activity.apply_changes(copy, values)))
