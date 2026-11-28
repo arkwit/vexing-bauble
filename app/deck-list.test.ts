@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 
 import {
   copyIdsToAssign,
+  isBoardName,
   matchDeckList,
   parseDeckList,
   readDeckList,
@@ -103,6 +104,13 @@ describe("readDeckList", () => {
       ]
     );
   });
+});
+
+test("boards are known by name, whatever the case", () => {
+  assert.deepEqual(
+    ["Sideboard", " maybeboard ", "Considering", "Ramp"].map(isBoardName),
+    [true, true, true, false]
+  );
 });
 
 describe("parseDeckList", () => {

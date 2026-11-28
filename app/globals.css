@@ -4963,19 +4963,441 @@ a:focus-visible {
   opacity: 0.3;
 }
 
-.deck-row-printing {
-  margin-left: 6px;
+.deck-row-open {
   padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+}
+
+.deck-row-open:hover:not(:disabled) {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Views (deck-list-view.tsx, deck-groups.tsx) */
+.deck-view-bar {
+  margin: 0 0 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+}
+
+.deck-view-switch {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.deck-view-switch button {
+  min-height: 32px;
+  padding: 0 14px;
   border: 0;
   color: var(--muted);
   background: transparent;
-  font-size: 10px;
-  text-decoration: underline dotted;
-  text-underline-offset: 2px;
+  font-size: 12px;
 }
 
-.deck-row-printing:hover:not(:disabled) {
-  color: var(--green);
+.deck-view-switch button + button {
+  border-left: 1px solid var(--line);
+}
+
+.deck-view-switch button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--green-pale);
+}
+
+.deck-view-hint,
+.deck-stack-legend {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.deck-stack-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.deck-stack-legend span::before {
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  display: inline-block;
+  border-radius: 2px;
+  background: var(--frame);
+  content: "";
+}
+
+.deck-list-group[draggable="true"],
+.deck-list-group li[draggable="true"] {
+  cursor: grab;
+}
+
+.deck-list-group.drop-target {
+  outline: 2px dashed var(--green);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.deck-group-empty {
+  margin: 0;
+  padding: 14px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.deck-list-groups.dragging .deck-group-empty {
+  border-color: var(--green-dark);
+}
+
+.deck-list-empty p {
+  margin: 0 0 12px;
+}
+
+.deck-text-view {
+  margin: 0;
+  padding: 18px;
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #0c120e;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+/* Stacks: overlapping cards per category, like Archidekt. Status colours
+ * the frame (see .deck-stack-legend). */
+.deck-layout-stacks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  align-items: start;
+  gap: 22px 16px;
+  columns: auto;
+}
+
+.in-deck,
+.basic {
+  --frame: #6fae80;
+}
+
+.available {
+  --frame: #5d6d62;
+}
+
+.elsewhere {
+  --frame: #e2b86f;
+}
+
+.missing {
+  --frame: var(--rust);
+}
+
+.deck-stack {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Not a list row: none of .deck-list-group li's grid and padding. */
+.deck-list-group .deck-stack-card {
+  padding: 0;
+  display: block;
+  position: relative;
+}
+
+/* Each card shows its top (the name) above the next one; percentages of a
+ * margin are of the width, and a card is 680/488 as high as wide. */
+.deck-stack-card + .deck-stack-card {
+  margin-top: -118%;
+}
+
+.deck-stack-card:hover,
+.deck-stack-card:focus-within {
+  z-index: 3;
+}
+
+.deck-stack-card.busy {
+  opacity: 0.5;
+}
+
+.deck-stack-card > button {
+  width: 100%;
+  padding: 0;
+  display: block;
+  position: relative;
+  border: 0;
+  border-radius: 6.5% / 4.7%;
+  background: transparent;
+  box-shadow: 0 0 0 2px var(--frame, transparent), 0 6px 16px rgb(0 0 0 / 45%);
+  overflow: hidden;
+}
+
+.deck-stack-card.basic > button {
+  box-shadow: 0 6px 16px rgb(0 0 0 / 45%);
+}
+
+.deck-stack-image {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.deck-stack-card .card-placeholder {
+  aspect-ratio: 488 / 680;
+  padding: 12px;
+  justify-content: flex-start;
+}
+
+.deck-stack-card .card-placeholder > span {
+  display: none;
+}
+
+.deck-stack-card .card-placeholder small {
+  color: var(--ink);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+/* Just below the name bar, so that it covers neither name nor mana cost. */
+.deck-stack-quantity {
+  position: absolute;
+  top: 10.4%;
+  left: 0;
+  padding: 0 7px 0 6px;
+  border-radius: 0 999px 999px 0;
+  color: #0b110d;
+  background: var(--green);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+}
+
+/* Card dialog (deck-entry-dialog.tsx) */
+.deck-entry-modal {
+  width: min(100%, 720px);
+}
+
+.deck-entry-layout {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 24px;
+}
+
+.deck-entry-fields {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.deck-entry-quantity input {
+  max-width: 120px;
+}
+
+.deck-entry-categories {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.deck-entry-categories legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: #74776f;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.deck-entry-categories ul {
+  max-height: 260px;
+  margin: 0 0 8px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.deck-entry-categories li {
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.deck-entry-categories li.chosen {
+  background: var(--green-pale);
+}
+
+.deck-entry-categories label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.deck-entry-categories small {
+  color: var(--muted);
+}
+
+.deck-entry-main {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.deck-entry-categories input {
+  accent-color: var(--green);
+}
+
+.deck-entry-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.deck-entry-remove {
+  margin-right: auto;
+  color: var(--rust);
+}
+
+/* Categories dialog (deck-categories-dialog.tsx) */
+.deck-category-list {
+  margin: 16px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  list-style: none;
+}
+
+.deck-category-list li {
+  padding: 6px 8px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto 60px 20px;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.deck-category-list li > input {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--ink);
+  background: transparent;
+}
+
+.deck-category-list li > input:hover,
+.deck-category-list li > input:focus {
+  border-color: var(--line);
+  background: var(--white);
+}
+
+.deck-category-list label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.deck-category-list label input {
+  accent-color: var(--green);
+}
+
+.deck-category-list small {
+  color: var(--muted);
+  text-align: right;
+}
+
+.deck-category-order {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.deck-category-order button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.deck-category-order button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--green-pale);
+}
+
+.deck-category-order button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.deck-category-add {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.deck-category-add .field {
+  flex: 1;
+}
+
+.deck-category-templates {
+  margin-top: 18px;
+  padding-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.deck-category-templates small {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+@media (max-width: 640px) {
+  .deck-entry-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .deck-entry-picker {
+    max-width: 240px;
+  }
+
+  .deck-category-list li {
+    grid-template-columns: auto minmax(0, 1fr) 20px;
+  }
+
+  .deck-category-list label,
+  .deck-category-list small {
+    grid-column: 2;
+  }
 }
 
 .deck-printing-modal {

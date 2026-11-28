@@ -44,7 +44,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 2.4 | Verleihen | S | 2.2 | ✓ |
 | **3** | **Deckbuilding (Vorbild Archidekt)** | | | |
 | 3.1 | Deck-Editor | L | 2.3, 0.4 | ✓ |
-| 3.2 | Kategorien und Ansichten | M–L | 3.1 | |
+| 3.2 | Kategorien und Ansichten | M–L | 3.1 | ✓ |
 | 3.3 | Statistiken und Formatprüfung | M | 3.1 | |
 | **4** | **Decks physisch nutzen** | | | |
 | 4.1 | Deck bauen (Entnahmeliste) | M–L | 3.1, 1.3 | |
@@ -326,6 +326,23 @@ price_snapshot      Preisverlauf
   Karten per Drag & Drop zwischen Kategorien verschieben.
 - **Fertig, wenn** Kategorien und Reihenfolge nach dem Neuladen erhalten bleiben und
   Sideboard/Maybeboard nicht zur Kartenzahl zählen.
+- Umgesetzt: Ansichten Stapel (Spalten je Hauptkategorie mit überlappenden Karten, der
+  Rahmen zeigt den Besitzstatus), Liste und Text (`app/deck-groups.tsx`,
+  `app/deck-list-view.tsx`); die Wahl merkt sich der Browser. Karten lassen sich in Stapel
+  und Liste per Drag & Drop in eine andere Kategorie ziehen: Die Zielkategorie ersetzt die
+  Hauptkategorie, Zusatzkategorien bleiben; nach „Uncategorized“ verliert die Karte alle.
+- Karten-Dialog (`app/deck-entry-dialog.tsx`, Klick auf eine Karte): Druck, Anzahl,
+  Haupt- und Zusatzkategorien, Entfernen; zugleich die Tastatur-Alternative zu Drag & Drop.
+- Kategorien-Dialog (`app/deck-categories-dialog.tsx`): anlegen, umbenennen, mit ↑/↓
+  sortieren, „zählt zum Deck/Preis“ setzen, löschen. Löschen steht in der History und lässt
+  sich rückgängig machen; Einträge, die danach doppelt wären, werden zusammengeführt.
+- Vorlagen (`app/deck-categories.ts`, `POST /decks/{id}/categories/batch`): Commander
+  (Commander, Ramp, Draw, Removal, Board Wipes, Lands, Sideboard, Maybeboard) und
+  60-Karten-Constructed (Creatures, Spells, Lands, Sideboard, Maybeboard), je nach Format
+  angeboten; ein leeres Deck bietet „Start with the … categories“. Sideboard und
+  Maybeboard zählen nicht zum Deck; im Constructed zählt das Sideboard zum Preis.
+- Neue zählende Kategorien (auch aus einem Import) kommen vor Sideboard und Maybeboard,
+  damit diese am Ende bleiben.
 
 ### AP 3.3 Statistiken und Formatprüfung · M
 - Manakurve, Farbverteilung (Manasymbole und Länder), Typen, Gesamtpreis und Preis der
@@ -423,7 +440,6 @@ price_snapshot      Preisverlauf
 
 | Frage | Empfehlung | Spätestens vor |
 |---|---|---|
-| Welche Kategorie-Vorlagen je Format? | Mit Commander und 60-Karten-Constructed starten. | AP 3.2 |
 | Sollen Proxies im Deck beim Bauen automatisch gegen echte Karten getauscht werden, sobald eine frei ist? | Als Vorschlag in der Entnahmeliste anbieten, nicht automatisch. | AP 4.1 |
 | Behalte-Grenze für die Tauschliste | Einstellbar, Standard 1 je Karte. | AP 6.3 |
 
@@ -433,6 +449,7 @@ price_snapshot      Preisverlauf
 |---|---|---|
 | Auch im Code `binder` → `location` umbenennen oder nur in der Oberfläche? | Auch im Code und in der Datenbank (umgesetzt in AP 2.1). | 27.11.2026 |
 | Bleibt „ohne Ort“ erlaubt? | Ja, z. B. für frisch importierte Karten („Unassigned“). | 27.11.2026 |
+| Welche Kategorie-Vorlagen je Format? | Commander und 60-Karten-Constructed (umgesetzt in AP 3.2, Empfehlung übernommen). | 28.11.2026 |
 | Zählen Snow-Covered-Länder und Wastes auch als Standardland? | Ja, alles mit dem Supertyp „Basic“; sie dürfen auch beliebig oft ins Deck (umgesetzt in AP 3.1, ohne Einwände). | 28.11.2026 |
 
 ## Bewusst nicht geplant

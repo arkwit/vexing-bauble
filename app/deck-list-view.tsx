@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Card } from "@/types/card";
 import {
+  addDeckCategories,
   addDeckEntry,
   deleteDeckEntry,
   getDeck,
@@ -11,10 +12,14 @@ import {
   type Location,
 } from "./actions";
 import DeckCardSearch from "./deck-card-search";
+import DeckCategoriesDialog from "./deck-categories-dialog";
+import { moveToCategory, templateFor } from "./deck-categories";
+import DeckEntryDialog from "./deck-entry-dialog";
+import { deckTextByCategory } from "./deck-export";
 import DeckExportDialog from "./deck-export-dialog";
+import DeckGroups, { type DeckLayout } from "./deck-groups";
 import DeckImportDialog from "./deck-import-dialog";
-import DeckPrintingDialog from "./deck-printing-dialog";
-import { statusLabel, statusTitle, summarizeDeck, type DeckRow } from "./deck-view";
+import { summarizeDeck, type DeckRow } from "./deck-view";
 
 type DeckListViewProps = {
   deckId: number;
@@ -24,20 +29,43 @@ type DeckListViewProps = {
   locations: Location[];
 };
 
+type View = DeckLayout | "text";
 type Notice = { text: string; undo?: () => Promise<void> };
+
+const VIEWS: { value: View; label: string }[] = [
+  { value: "stacks", label: "Stacks" },
+  { value: "list", label: "List" },
+  { value: "text", label: "Text" },
+];
+// Per browser, like other display choices.
+const viewKey = "vexing-bauble:deck-view";
 
 function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The deck list on a deck's page, and the editor for it (AP 3.1). */
+/** The deck list on a deck's page, and the editor for it (AP 3.1, 3.2). */
 export default function DeckListView({ deckId, collection, locations }: DeckListViewProps) {
   const [deck, setDeck] = useState<DeckView | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<number>>(new Set());
-  const [dialog, setDialog] = useState<"import" | "export" | null>(null);
-  const [printingRow, setPrintingRow] = useState<DeckRow | null>(null);
+  const [dialog, setDialog] = useState<"import" | "export" | "categories" | null>(null);
+  const [openRow, setOpenRow] = useState<DeckRow | null>(null);
+  const [view, setView] = useState<View>("stacks");
+
+  // Read after mounting: the server cannot know the choice.
+  useEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = window.localStorage.getItem(viewKey);
+    } catch {
+      // Storage blocked: stay with the default.
+    }
+    if (VIEWS.some((item) => item.value === saved)) {
+      queueMicrotask(() => setView(saved as View));
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -56,12 +84,28 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
   }, [deckId, collection]);
 
   const summary = useMemo(
-    () => (deck && deck.id === deckId ? summarizeDeck(deck, collection, locations) : null),
+    () =>
+      deck && deck.id === deckId
+        ? summarizeDeck(deck, collection, locations, { keepEmpty: true })
+        : null,
     [deck, deckId, collection, locations]
   );
 
+  function chooseView(next: View) {
+    setView(next);
+    try {
+      window.localStorage.setItem(viewKey, next);
+    } catch {
+      // Not remembered; it still switches.
+    }
+  }
+
   async function reload() {
     setDeck(await getDeck(deckId));
+  }
+
+  function reloadInBackground() {
+    reload().catch((loadError) => setError(getErrorMessage(loadError)));
   }
 
   /** Runs a change to one row, then shows the list as it is now. */
@@ -88,7 +132,16 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
     });
   }
 
+  function move(row: DeckRow, categoryId: number | null) {
+    void changeRow(row, async () => {
+      await updateDeckEntry(deckId, row.id, {
+        categories: moveToCategory(row.categories, categoryId),
+      });
+    });
+  }
+
   function remove(row: DeckRow) {
+    setOpenRow(null);
     void changeRow(row, async () => {
       await deleteDeckEntry(deckId, row.id);
       setNotice({
@@ -115,7 +168,23 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
     }
   }
 
+  async function startWithTemplate() {
+    if (!deck) {
+      return;
+    }
+    const template = templateFor(deck.format);
+    try {
+      await addDeckCategories(deckId, template.categories);
+      setNotice({ text: `Added the ${template.label} categories.` });
+      await reload();
+    } catch (templateError) {
+      setError(getErrorMessage(templateError));
+    }
+  }
+
   const listed = deck?.entries.reduce((total, entry) => total + entry.quantity, 0) ?? 0;
+  const template = templateFor(deck?.format);
+  const hasCards = (summary?.groups.some((group) => group.rows.length > 0) ?? false);
 
   return (
     <section className="deck-list-section" aria-labelledby="deck-page-list-title">
@@ -157,10 +226,13 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
             collection={collection}
             onAdded={(entry) => {
               setNotice({ text: `Added ${entry.card_name}.` });
-              reload().catch((loadError) => setError(getErrorMessage(loadError)));
+              reloadInBackground();
             }}
           />
           <div className="deck-editor-actions">
+            <button type="button" className="secondary-button" onClick={() => setDialog("categories")}>
+              Categories
+            </button>
             <button type="button" className="secondary-button" onClick={() => setDialog("import")}>
               ↑ Import list
             </button>
@@ -173,6 +245,34 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
               ↓ Export list
             </button>
           </div>
+        </div>
+      )}
+
+      {deck && (
+        <div className="deck-view-bar">
+          <div className="deck-view-switch" role="group" aria-label="View">
+            {VIEWS.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                aria-pressed={view === item.value}
+                onClick={() => chooseView(item.value)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          {view === "stacks" && hasCards && (
+            <p className="deck-stack-legend">
+              <span className="in-deck">in the deck</span>
+              <span className="available">free in your collection</span>
+              <span className="elsewhere">in another deck or lent</span>
+              <span className="missing">not owned</span>
+            </p>
+          )}
+          {view !== "text" && hasCards && (
+            <p className="deck-view-hint">Drag cards to another category; click one to edit it.</p>
+          )}
         </div>
       )}
 
@@ -200,82 +300,30 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
         </p>
       )}
 
-      {!summary ? (
+      {!summary || !deck ? (
         !error && <p className="search-status">Loading the deck list...</p>
-      ) : summary.groups.length === 0 ? (
-        <p className="deck-list-empty">
-          The deck list is empty. Search for cards above, or import a list from
-          Archidekt, Moxfield or MTG Arena.
-        </p>
-      ) : (
-        <div className="deck-list-groups">
-          {summary.groups.map((group) => (
-            <section
-              className={`deck-list-group${group.countsInDeck ? "" : " not-counted"}`}
-              key={group.key}
-              aria-label={group.name}
-            >
-              <h3>
-                {group.name} <span>{group.quantity.toLocaleString()}</span>
-              </h3>
-              <ul>
-                {group.rows.map((row) => {
-                  const busy = busyIds.has(row.id);
-                  return (
-                    <li key={row.id} className={busy ? "busy" : undefined}>
-                      <span className="deck-row-quantity">
-                        <button
-                          type="button"
-                          aria-label={`One ${row.card_name} less`}
-                          onClick={() => setQuantity(row, row.quantity - 1)}
-                          disabled={busy || row.quantity <= 1}
-                        >
-                          −
-                        </button>
-                        <span>{row.quantity}</span>
-                        <button
-                          type="button"
-                          aria-label={`One ${row.card_name} more`}
-                          onClick={() => setQuantity(row, row.quantity + 1)}
-                          disabled={busy || row.quantity >= 999}
-                        >
-                          +
-                        </button>
-                      </span>
-                      <span className="deck-row-name">
-                        {row.card_name}
-                        <button
-                          type="button"
-                          className="deck-row-printing"
-                          title="Choose the printing"
-                          onClick={() => setPrintingRow(row)}
-                          disabled={busy}
-                        >
-                          {row.set_code
-                            ? `${row.set_code.toUpperCase()} #${row.collector_number}`
-                            : "printing"}
-                        </button>
-                      </span>
-                      <span className={`deck-row-status ${row.status}`} title={statusTitle(row)}>
-                        {statusLabel(row)}
-                      </span>
-                      <button
-                        type="button"
-                        className="deck-row-remove"
-                        aria-label={`Remove ${row.card_name}`}
-                        title="Remove from the list"
-                        onClick={() => remove(row)}
-                        disabled={busy}
-                      >
-                        ×
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
+      ) : !hasCards && deck.categories.length === 0 ? (
+        <div className="deck-list-empty">
+          <p>
+            The deck list is empty. Search for cards above, or import a list
+            from Archidekt, Moxfield or MTG Arena.
+          </p>
+          <button type="button" className="secondary-button" onClick={() => void startWithTemplate()}>
+            Start with the {template.label} categories
+          </button>
         </div>
+      ) : view === "text" ? (
+        <pre className="deck-text-view">{deckTextByCategory(deck) || "No cards yet."}</pre>
+      ) : (
+        <DeckGroups
+          layout={view}
+          groups={summary.groups}
+          busyIds={busyIds}
+          onQuantity={setQuantity}
+          onRemove={remove}
+          onOpen={setOpenRow}
+          onMove={move}
+        />
       )}
 
       {dialog === "import" && deck && (
@@ -287,23 +335,33 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
           onImported={(message) => {
             setDialog(null);
             setNotice({ text: `${message}. You can undo it in History.` });
-            reload().catch((loadError) => setError(getErrorMessage(loadError)));
+            reloadInBackground();
           }}
         />
       )}
       {dialog === "export" && deck && (
         <DeckExportDialog deck={deck} onClose={() => setDialog(null)} />
       )}
-      {printingRow && (
-        <DeckPrintingDialog
+      {dialog === "categories" && deck && (
+        <DeckCategoriesDialog
+          deck={deck}
+          onClose={() => setDialog(null)}
+          onChanged={reload}
+          onDeleted={(message) => setNotice({ text: message })}
+        />
+      )}
+      {openRow && deck && (
+        <DeckEntryDialog
           deckId={deckId}
-          entry={printingRow}
+          row={openRow}
+          categories={deck.categories}
           collection={collection}
-          onClose={() => setPrintingRow(null)}
+          onClose={() => setOpenRow(null)}
           onSaved={() => {
-            setPrintingRow(null);
-            reload().catch((loadError) => setError(getErrorMessage(loadError)));
+            setOpenRow(null);
+            reloadInBackground();
           }}
+          onRemove={remove}
         />
       )}
     </section>

@@ -173,6 +173,27 @@ def find_entry(
     return candidates[0] if candidates and primary_id == ANY_CATEGORY else None
 
 
+def new_position(session: Session, deck_id: int, counts_in_deck: bool) -> int:
+    """Where a new category goes: at the end, but one that counts goes before
+    the categories at the end that do not (Sideboard, Maybeboard), so that
+    those stay last; they move one down."""
+    categories = deck_categories(session, deck_id)
+    position = categories[-1].position + 1 if categories else 0
+    if counts_in_deck:
+        boards = []
+        for category in reversed(categories):
+            if category.counts_in_deck:
+                break
+            boards.append(category)
+        if boards:
+            position = boards[-1].position
+            for category in boards:
+                category.position += 1
+                session.add(category)
+            session.flush()
+    return position
+
+
 def resolve_card(
     session: Session, data: DeckEntryCreate
 ) -> tuple[Card, Printing | None]:
@@ -513,10 +534,8 @@ def import_list(deck_id: int, data: DeckImport, session: Session = Depends(get_s
 
     definitions = {item.name.strip().casefold(): item for item in data.categories}
     categories = {item.name.casefold(): item for item in deck_categories(session, deck_id)}
-    next_position = max((item.position for item in categories.values()), default=-1) + 1
 
     def category(name: str) -> DeckCategory:
-        nonlocal next_position
         key = name.strip().casefold()
         if key not in categories:
             definition = definitions.get(key)
@@ -528,11 +547,10 @@ def import_list(deck_id: int, data: DeckImport, session: Session = Depends(get_s
             created = DeckCategory(
                 deck_id=deck_id,
                 name=name.strip(),
-                position=next_position,
+                position=new_position(session, deck_id, counts[0]),
                 counts_in_deck=counts[0],
                 counts_in_price=counts[1],
             )
-            next_position += 1
             session.add(created)
             session.flush()
             categories[key] = created
@@ -595,11 +613,10 @@ def add_category(
     deck_id: int, data: DeckCategoryCreate, session: Session = Depends(get_session)
 ):
     get_deck(session, deck_id)
-    existing = deck_categories(session, deck_id)
     category = DeckCategory(
         deck_id=deck_id,
         name=check_category_name(session, deck_id, data.name),
-        position=max((item.position for item in existing), default=-1) + 1,
+        position=new_position(session, deck_id, data.counts_in_deck),
         counts_in_deck=data.counts_in_deck,
         counts_in_price=data.counts_in_price,
     )
@@ -613,12 +630,11 @@ def add_category(
 def add_categories(
     deck_id: int, data: CategoryBatch, session: Session = Depends(get_session)
 ):
-    """Adds the categories the deck lacks, in the given order after its own:
-    a template such as Commander's. Returns all of the deck's categories."""
+    """Adds the categories the deck lacks, in the given order after its own
+    (counting ones before the boards at the end, see new_position): a
+    template such as Commander's. Returns all of the deck's categories."""
     get_deck(session, deck_id)
-    existing = deck_categories(session, deck_id)
-    taken = {category.name.casefold() for category in existing}
-    position = max((category.position for category in existing), default=-1) + 1
+    taken = {category.name.casefold() for category in deck_categories(session, deck_id)}
     for item in data.categories:
         name = item.name.strip()
         if not name or name.casefold() in taken:
@@ -628,12 +644,12 @@ def add_categories(
             DeckCategory(
                 deck_id=deck_id,
                 name=name,
-                position=position,
+                position=new_position(session, deck_id, item.counts_in_deck),
                 counts_in_deck=item.counts_in_deck,
                 counts_in_price=item.counts_in_price,
             )
         )
-        position += 1
+        session.flush()
     session.commit()
     return deck_categories(session, deck_id)
 

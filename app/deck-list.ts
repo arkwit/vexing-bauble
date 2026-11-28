@@ -83,6 +83,12 @@ const BOARDS = new Set([
   "stickers",
 ]);
 
+/** Sideboard, Maybeboard and the like: new categories of these names count
+ * neither towards the deck nor its price. */
+export function isBoardName(name: string) {
+  return BOARDS.has(name.trim().toLocaleLowerCase());
+}
+
 export function normalizeCardName(name: string) {
   return name
     .normalize("NFKD")

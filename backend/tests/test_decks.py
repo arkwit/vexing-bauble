@@ -241,6 +241,28 @@ class TemplateAndDeleteTests(DeckTestCase):
         empty = self.client.post(f"/decks/{self.deck}/categories/batch", json={"categories": []})
         self.assertEqual(empty.status_code, 422, empty.text)
 
+    def test_new_counting_categories_go_before_the_boards_at_the_end(self):
+        self.client.post(
+            f"/decks/{self.deck}/categories/batch",
+            json={"categories": [
+                {"name": "Ramp"},
+                {"name": "Sideboard", "counts_in_deck": False},
+                {"name": "Maybeboard", "counts_in_deck": False, "counts_in_price": False},
+            ]},
+        )
+
+        self.category("Combo")
+        self.category("Considering", counts_in_deck=False)
+        self.client.post(
+            f"/decks/{self.deck}/import",
+            json={"entries": [{"card_id": self.bolt, "quantity": 1, "categories": ["Burn"]}]},
+        )
+
+        self.assertEqual(
+            [category["name"] for category in self.deck_view()["categories"]],
+            ["Ramp", "Combo", "Burn", "Sideboard", "Maybeboard", "Considering"],
+        )
+
     def test_deleting_a_category_merges_twins_and_can_be_undone(self):
         burn, removal = self.category("Burn"), self.category("Removal")
         self.add_entry(printing_id=1, quantity=2,
