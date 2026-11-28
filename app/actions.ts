@@ -406,6 +406,32 @@ export async function getDeck(deckId: number): Promise<DeckView> {
   return backendFetch<DeckView>(`/decks/${deckId}`);
 }
 
+/** Copies of a card a deck's list asks for, in the categories building
+ * gathers (those that count towards the deck or its price). */
+export interface DeckNeed {
+  deck_id: number;
+  card_id: number;
+  quantity: number;
+}
+
+export async function getDeckNeeds(): Promise<DeckNeed[]> {
+  return backendFetch<DeckNeed[]>("/decks/needs");
+}
+
+/** Puts gathered copies into the deck; `swapOut` leave it for them and go
+ * home. One History entry. */
+export async function buildDeck(
+  deckId: number,
+  copyIds: number[],
+  swapOut: number[]
+): Promise<{ message: string }> {
+  return backendFetch(`/decks/${deckId}/build`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ copy_ids: copyIds, swap_out: swapOut }),
+  });
+}
+
 export interface DeckEntryInput {
   /** The card by its preferred printing, or by Oracle id without one. */
   scryfall_id?: string;
