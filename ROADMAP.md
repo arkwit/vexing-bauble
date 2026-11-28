@@ -45,7 +45,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | **3** | **Deckbuilding (Vorbild Archidekt)** | | | |
 | 3.1 | Deck-Editor | L | 2.3, 0.4 | ✓ |
 | 3.2 | Kategorien und Ansichten | M–L | 3.1 | ✓ |
-| 3.3 | Statistiken und Formatprüfung | M | 3.1 | |
+| 3.3 | Statistiken und Formatprüfung | M | 3.1 | ✓ |
 | **4** | **Decks physisch nutzen** | | | |
 | 4.1 | Deck bauen (Entnahmeliste) | M–L | 3.1, 1.3 | |
 | 4.2 | Deck zerlegen (Rückräumliste) | S–M | 4.1 | |
@@ -353,6 +353,24 @@ price_snapshot      Preisverlauf
   immer als im Besitz und nie zum Preis der fehlenden Karten.
 - **Fertig, wenn** ein Commander-Deck mit einer illegalen Karte und einer Karte außerhalb
   der Farbidentität beide Fehler anzeigt.
+- Umgesetzt: Formatprüfung (`app/deck-format.ts`, angezeigt von `app/deck-check.tsx` unter
+  den Kennzahlen der Deck-Seite) nach dem Format des Decks, auch „EDH“ oder „Pauper EDH“.
+  Commander-Formate: genau 100 (bzw. 60) Karten, Singleton, Farbidentität der Karte(n) in
+  der Kategorie „Commander“; Constructed: mindestens 60, höchstens 4 Kopien über Deck und
+  Sideboard, Sideboard höchstens 15. Dazu Legalität aus dem Katalog (gebannt, nicht legal,
+  restricted = 1). Ausnahmen nach Regeltext („any number of cards named …“, „up to seven“);
+  Standardländer sind frei. Maybeboard u. Ä. wird nicht geprüft. Ohne bekanntes Format
+  sagt die Seite, wie man eins setzt.
+- Statistik als vierte Ansicht „Statistics“ (`app/deck-stats.ts`, `app/deck-stats-view.tsx`):
+  Kacheln für Besitzquote, Preis des Fehlenden, Preis der Liste und durchschnittlichen
+  Manawert; Manakurve, Farben (Anteil der Manasymbole in den Kosten neben dem Anteil des
+  Manas, das die Länder erzeugen) und Typen. Werte stehen an den Balken, jedes Diagramm hat
+  eine Tabelle für Screenreader; die zwei Reihenfarben sind gegen den dunklen Hintergrund
+  auf Farbsehschwächen geprüft.
+- Preis je Karte: bevorzugter Druck (nonfoil, sonst foil/etched), ohne Druck der günstigste
+  der Karte. Über der Liste steht die Besitzquote, z. B. „97 % owned: 3 cards you do not
+  own (≈ 111,50 €)“. Standardländer zählen immer als im Besitz und nie zum Preis des
+  Fehlenden.
 
 ## Phase 4 – Decks physisch nutzen
 

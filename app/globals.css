@@ -5078,7 +5078,7 @@ a:focus-visible {
   white-space: pre-wrap;
 }
 
-/* Stacks: overlapping cards per category, like Archidekt. Status colours
+/* Stacks: overlapping cards per category, like Archidekt. Status colors
  * the frame (see .deck-stack-legend). */
 .deck-layout-stacks {
   display: grid;
@@ -5183,6 +5183,352 @@ a:focus-visible {
   font-size: 10px;
   font-weight: 700;
   line-height: 14px;
+}
+
+/* Format check (deck-check.tsx): an icon and words, never color alone. */
+.deck-list-sources strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.deck-check {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
+.deck-check.ok {
+  color: #9bd2a5;
+}
+
+.deck-check.unknown {
+  color: var(--muted);
+}
+
+.deck-check.problems {
+  padding: 10px 12px;
+  border: 1px solid #614039;
+  border-radius: 8px;
+  background: #1d1412;
+}
+
+.deck-check.problems > strong {
+  color: #efb5a5;
+  font-size: 13px;
+}
+
+.deck-check ul {
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+
+.deck-check li {
+  display: flex;
+  gap: 8px;
+  color: var(--ink);
+}
+
+.deck-check li small {
+  margin-top: 2px;
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.deck-check-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #0b110d;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.deck-check li.error .deck-check-icon {
+  background: var(--rust);
+}
+
+.deck-check li.warning .deck-check-icon {
+  background: #e2b86f;
+}
+
+/* Statistics (deck-stats-view.tsx). The two series colors are checked for
+ * this dark surface (color-vision separation, contrast). */
+.deck-stats {
+  --chart-surface: #0c120e;
+  --series-1: #0aac23;
+  --series-2: #338ced;
+  display: grid;
+  gap: 12px;
+}
+
+.deck-stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.deck-stat-tile,
+.deck-chart {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--chart-surface);
+}
+
+.deck-stat-tile {
+  padding: 14px 16px;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.deck-stat-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.deck-stat-value {
+  color: var(--ink);
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 26px;
+  font-weight: 600;
+}
+
+.deck-stat-tile small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.deck-meter {
+  height: 8px;
+  display: block;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(10 172 35 / 18%);
+}
+
+.deck-meter > span {
+  height: 100%;
+  display: block;
+  border-radius: 999px;
+  background: var(--series-1);
+}
+
+.deck-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.deck-chart {
+  padding: 14px 16px 16px;
+}
+
+.deck-chart h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.deck-chart-note {
+  margin: 2px 0 12px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* Columns: at most 24px, rounded at the data end, square on the baseline;
+ * the value sits on the cap. */
+.deck-columns {
+  height: 180px;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.deck-column {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.deck-column-track {
+  min-height: 0;
+  padding-top: 16px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  border-bottom: 1px solid #34443a;
+}
+
+.deck-column-value {
+  height: 16px;
+  flex: none;
+  color: var(--ink);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.deck-column-bar {
+  width: min(24px, 70%);
+  flex: none;
+  border-radius: 4px 4px 0 0;
+  background: var(--series-1);
+}
+
+.deck-column-label {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.deck-column:hover .deck-column-bar,
+.deck-hbar:hover .deck-hbar-track > span,
+.deck-type-row:hover .deck-hbar-track > span {
+  filter: brightness(1.25);
+}
+
+.deck-chart-legend {
+  margin: 0 0 12px;
+  display: flex;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.deck-chart-legend span::before {
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  display: inline-block;
+  border-radius: 2px;
+  background: var(--swatch);
+  vertical-align: -1px;
+  content: "";
+}
+
+.deck-stats .costs {
+  --swatch: var(--series-1);
+}
+
+.deck-stats .lands {
+  --swatch: var(--series-2);
+}
+
+.deck-color-rows,
+.deck-type-rows {
+  display: grid;
+  gap: 10px;
+}
+
+.deck-color-row {
+  display: grid;
+  grid-template-columns: 20px 74px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.deck-color-name,
+.deck-type-row > span:first-child {
+  color: var(--ink);
+}
+
+.deck-color-bars {
+  display: grid;
+  gap: 2px;
+}
+
+/* Horizontal bars: rounded at the data end; the value after the bar. */
+.deck-hbar {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 6px;
+}
+
+.deck-hbar-track {
+  min-width: 0;
+  display: block;
+}
+
+/* A value of zero draws nothing; its label still says 0 %. */
+.deck-hbar-track > span {
+  height: 8px;
+  display: block;
+  border-radius: 0 4px 4px 0;
+  background: var(--swatch);
+}
+
+.deck-type-row .deck-hbar-track > span {
+  height: 12px;
+}
+
+.deck-hbar small {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.deck-type-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+/* Mana symbols as row names: the letter carries the color. */
+.mana-glyph {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.mana-W {
+  color: #3b3424;
+  background: #f5efcf;
+}
+
+.mana-U {
+  color: #0e2f4a;
+  background: #a9d3f0;
+}
+
+.mana-B {
+  color: #f1ece7;
+  background: #5b5450;
+}
+
+.mana-R {
+  color: #4a1608;
+  background: #f1a58c;
+}
+
+.mana-G {
+  color: #0f3319;
+  background: #9fd3a8;
+}
+
+.mana-C {
+  color: #2f2b28;
+  background: #cfc9c4;
 }
 
 /* Card dialog (deck-entry-dialog.tsx) */

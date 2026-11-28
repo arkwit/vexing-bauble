@@ -12,13 +12,17 @@ import {
   type Location,
 } from "./actions";
 import DeckCardSearch from "./deck-card-search";
+import DeckCheck from "./deck-check";
 import DeckCategoriesDialog from "./deck-categories-dialog";
 import { moveToCategory, templateFor } from "./deck-categories";
 import DeckEntryDialog from "./deck-entry-dialog";
 import { deckTextByCategory } from "./deck-export";
 import DeckExportDialog from "./deck-export-dialog";
+import { checkFormat, rulesFor } from "./deck-format";
 import DeckGroups, { type DeckLayout } from "./deck-groups";
 import DeckImportDialog from "./deck-import-dialog";
+import { deckStats, formatEuro } from "./deck-stats";
+import DeckStatsView from "./deck-stats-view";
 import { summarizeDeck, type DeckRow } from "./deck-view";
 
 type DeckListViewProps = {
@@ -29,13 +33,14 @@ type DeckListViewProps = {
   locations: Location[];
 };
 
-type View = DeckLayout | "text";
+type View = DeckLayout | "text" | "stats";
 type Notice = { text: string; undo?: () => Promise<void> };
 
 const VIEWS: { value: View; label: string }[] = [
   { value: "stacks", label: "Stacks" },
   { value: "list", label: "List" },
   { value: "text", label: "Text" },
+  { value: "stats", label: "Statistics" },
 ];
 // Per browser, like other display choices.
 const viewKey = "vexing-bauble:deck-view";
@@ -89,6 +94,15 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
         ? summarizeDeck(deck, collection, locations, { keepEmpty: true })
         : null,
     [deck, deckId, collection, locations]
+  );
+  const stats = useMemo(
+    () => (summary && deck ? deckStats(summary, deck.categories) : null),
+    [summary, deck]
+  );
+  const rules = rulesFor(deck?.format);
+  const issues = useMemo(
+    () => (deck && rules ? checkFormat(deck, rules) : []),
+    [deck, rules]
   );
 
   function chooseView(next: View) {
@@ -209,13 +223,23 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
           </p>
         )}
       </div>
-      {summary && summary.missing > 0 && (
+      {summary && stats && summary.listed > 0 && (
         <p className="deck-list-sources">
-          Of the missing cards, {summary.available.toLocaleString()} are free in
-          your collection, {summary.elsewhere.toLocaleString()} in other decks or
-          lent out, and {summary.notOwned.toLocaleString()} not owned. Basic lands
-          never count as missing.
+          <strong>{Math.round(stats.ownership.share * 100)} % owned</strong>
+          {stats.ownership.notOwned > 0
+            ? `: ${stats.ownership.notOwned.toLocaleString()} ${
+                stats.ownership.notOwned === 1 ? "card" : "cards"
+              } you do not own (≈ ${formatEuro(stats.price.notOwned)}).`
+            : "."}
+          {summary.missing > 0 &&
+            ` Of the ${summary.missing.toLocaleString()} not in the deck yet, ${summary.available.toLocaleString()} ${
+              summary.available === 1 ? "is" : "are"
+            } free in your collection and ${summary.elsewhere.toLocaleString()} in other decks or lent out.`}{" "}
+          Basic lands always count as owned.
         </p>
+      )}
+      {deck && summary && summary.listed > 0 && (
+        <DeckCheck format={deck.format} rules={rules} issues={issues} />
       )}
 
       {deck && (
@@ -270,7 +294,7 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
               <span className="missing">not owned</span>
             </p>
           )}
-          {view !== "text" && hasCards && (
+          {(view === "stacks" || view === "list") && hasCards && (
             <p className="deck-view-hint">Drag cards to another category; click one to edit it.</p>
           )}
         </div>
@@ -314,6 +338,8 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
         </div>
       ) : view === "text" ? (
         <pre className="deck-text-view">{deckTextByCategory(deck) || "No cards yet."}</pre>
+      ) : view === "stats" ? (
+        stats && <DeckStatsView stats={stats} />
       ) : (
         <DeckGroups
           layout={view}
