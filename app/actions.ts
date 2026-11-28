@@ -414,7 +414,9 @@ export interface DeckEntryInput {
   categories?: { category_id: number; is_primary?: boolean }[];
 }
 
-/** Adds a card; the same card in the same printing raises its quantity. */
+/** Adds a card. The card's entry in the same printing and main category gets
+ * the copies (and the categories it lacks); without categories, the
+ * printing's entry, an uncategorized one first. Otherwise a new entry. */
 export async function addDeckEntry(
   deckId: number,
   input: DeckEntryInput
@@ -550,6 +552,8 @@ export interface DeckImportInput {
     quantity: number;
     /** Names, the primary category first. */
     categories: string[];
+    /** The list named no printing: an entry in another printing joins. */
+    match_any_printing: boolean;
   }[];
 }
 

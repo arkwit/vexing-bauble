@@ -13,12 +13,13 @@ real cards win a tie.
 import re
 import unicodedata
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from database import get_session
-from models import Card, OwnedCopy, Printing
+from models import Card, OwnedCopy, Printing, ScryfallCatalogState
+from services.scryfall_catalog import get_catalog_status
 from schemas import (
     CardMatch,
     CardNameQuery,
@@ -69,10 +70,17 @@ _index_cache: tuple[tuple, NameIndex] | None = None
 
 def name_index(session: Session) -> NameIndex:
     """Built once per database and catalog state: some 40,000 names take a
-    moment."""
+    moment. A catalog update can rename cards without changing their number,
+    so the state's date is part of the key."""
     global _index_cache
     count, max_id = session.exec(select(func.count(Card.id), func.max(Card.id))).one()
-    key = (str(session.get_bind().url), count, max_id)
+    state = session.get(ScryfallCatalogState, 1)
+    key = (
+        str(session.get_bind().url),
+        count,
+        max_id,
+        state.bulk_updated_at if state else None,
+    )
     if _index_cache is None or _index_cache[0] != key:
         rows = session.exec(select(Card.id, Card.name, Card.type_line)).all()
         _index_cache = (key, NameIndex(list(rows)))
@@ -165,4 +173,13 @@ def resolve(session: Session, lines: list[CardNameQuery]) -> list[CardMatch]:
 @router.post("/resolve", response_model=list[CardMatch])
 def resolve_cards(request: CardResolveRequest, session: Session = Depends(get_session)):
     """The card (and a printing) for each line of a list, in order."""
+    # While the catalog downloads, cards not loaded yet would count as
+    # unknown; a refresh of a ready catalog is fine.
+    status = get_catalog_status()
+    if status["status"] != "ready":
+        detail = status.get("error") or status.get("message")
+        raise HTTPException(
+            status_code=503,
+            detail=f"The local card catalog is not ready, so cards cannot be looked up yet. {detail}",
+        )
     return resolve(session, request.lines)

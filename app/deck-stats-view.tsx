@@ -65,8 +65,10 @@ export default function DeckStatsView({ stats }: { stats: DeckStats }) {
           <span className="deck-stat-label">Price of what you lack</span>
           <strong className="deck-stat-value">{formatEuro(price.notOwned)}</strong>
           <small>
-            The {cards(ownership.notOwned)} you do not own, basic lands aside, in
-            their chosen printing or else the cheapest.
+            The deck&apos;s {cards(ownership.notOwned)} you do not own, basic lands
+            aside, in their chosen printing or else the cheapest.
+            {price.notOwnedBesideCards > 0 &&
+              ` Beside the deck (e.g. sideboard): ${cards(price.notOwnedBesideCards)} more for ${formatEuro(price.notOwnedBeside)}.`}
           </small>
         </div>
         <div className="deck-stat-tile">

@@ -91,6 +91,28 @@ test("price and ownership: basic lands are owned and never in the price of what 
   assert.deepEqual(ownership, { listed: 16, owned: 12, notOwned: 4, share: 0.75 });
 });
 
+test("what you lack in the deck and what you lack beside it are priced apart", () => {
+  // A constructed sideboard: not in the deck, but in the price.
+  const deck: DeckView = {
+    ...DECK,
+    categories: [{ id: 3, name: "Sideboard", position: 0, counts_in_deck: false, counts_in_price: true }],
+    entries: [
+      entry(2, "Fire // Ice", 2, { cmc: 4, type_line: "Instant // Instant", price_eur: 2.5 }),
+      entry(6, "Opt", 3, {
+        type_line: "Instant", price_eur: 20, categories: [{ category_id: 3, is_primary: true }],
+      }),
+    ],
+  };
+
+  const { price, ownership } = deckStats(summarizeDeck(deck, COLLECTION), deck.categories);
+
+  assert.equal(ownership.notOwned, 2);
+  assert.deepEqual(
+    [price.notOwned, price.notOwnedBeside, price.notOwnedBesideCards],
+    [5, 60, 3]
+  );
+});
+
 test("mana symbols: hybrid counts for both colors, Phyrexian for its color", () => {
   assert.deepEqual(manaSymbols("{2}{W/U}{G/P}{C}{X}"), ["W", "U", "G", "C"]);
   assert.deepEqual(manaSymbols(null), []);

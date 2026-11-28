@@ -293,6 +293,25 @@ class TemplateAndDeleteTests(DeckTestCase):
         empty = self.client.post(f"/decks/{self.deck}/categories/batch", json={"categories": []})
         self.assertEqual(empty.status_code, 422, empty.text)
 
+    def test_category_names_keep_out_what_lists_use_as_separators(self):
+        # Archidekt's "[Removal,Draw{noDeck}]" would split them.
+        for name in ("Removal, Spot", "Draw [cheap]", "Ramp{x}"):
+            response = self.client.post(f"/decks/{self.deck}/categories", json={"name": name})
+            self.assertEqual(response.status_code, 422, name)
+        ramp = self.category("Ramp")
+        renamed = self.client.put(f"/decks/{self.deck}/categories/{ramp}", json={"name": "Ramp, mana"})
+        batch = self.client.post(
+            f"/decks/{self.deck}/categories/batch", json={"categories": [{"name": "A,B"}]}
+        )
+        imported = self.client.post(
+            f"/decks/{self.deck}/import",
+            json={"entries": [{"card_id": self.bolt, "quantity": 1, "categories": ["X]"]}]},
+        )
+
+        self.assertEqual(
+            [renamed.status_code, batch.status_code, imported.status_code], [422, 422, 422]
+        )
+
     def test_new_counting_categories_go_before_the_boards_at_the_end(self):
         self.client.post(
             f"/decks/{self.deck}/categories/batch",

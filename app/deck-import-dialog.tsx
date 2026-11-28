@@ -3,12 +3,15 @@
 import { useState } from "react";
 import { importDeckList, resolveCards } from "./actions";
 import Modal from "./components/modal";
-import { planDeckImport, type DeckImportPlan } from "./deck-editor";
+import { checkableLines, MAX_LINES, planDeckImport, type DeckImportPlan } from "./deck-editor";
 import { readDeckList } from "./deck-list";
 
 type DeckImportDialogProps = {
   deckId: number;
   deckName: string;
+  /** A Commander deck: in an MTGO list, one or two cards after the blank
+   * line are its commanders rather than a sideboard. */
+  commander: boolean;
   /** Cards in the list now. */
   listed: number;
   onClose: () => void;
@@ -33,6 +36,7 @@ function cards(count: number) {
 export default function DeckImportDialog({
   deckId,
   deckName,
+  commander,
   listed,
   onClose,
   onImported,
@@ -45,22 +49,32 @@ export default function DeckImportDialog({
 
   async function check(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const list = readDeckList(text);
+    const list = readDeckList(text, { commander });
     if (list.lines.length === 0) {
       setError("Paste at least one card, for example “4 Lightning Bolt”.");
       return;
     }
+    if (list.lines.length > MAX_LINES) {
+      setError(
+        `The list has ${list.lines.length.toLocaleString()} different lines; at most ${MAX_LINES.toLocaleString()} can be imported at once.`
+      );
+      return;
+    }
+    // Lines the backend would refuse are left out, not the whole list.
+    const { valid, invalid } = checkableLines(list.lines);
     setBusy(true);
     setError("");
     try {
-      const matches = await resolveCards(
-        list.lines.map((line) => ({
-          name: line.name,
-          set_code: line.setCode,
-          collector_number: line.collectorNumber,
-        }))
-      );
-      setPlan(planDeckImport(list, matches, replace));
+      const matches = valid.length
+        ? await resolveCards(
+            valid.map((line) => ({
+              name: line.name,
+              set_code: line.setCode,
+              collector_number: line.collectorNumber,
+            }))
+          )
+        : [];
+      setPlan(planDeckImport({ ...list, lines: valid }, matches, replace, invalid));
     } catch (checkError) {
       setError(getErrorMessage(checkError));
     } finally {
@@ -95,7 +109,10 @@ export default function DeckImportDialog({
         />
         <span>
           <strong>Add to it</strong>
-          <small>Cards it has already get more copies.</small>
+          <small>
+            Cards it has already get more copies, unless the list names
+            another printing or category for them.
+          </small>
         </span>
       </label>
       <label>
@@ -168,10 +185,10 @@ export default function DeckImportDialog({
                 towards the deck
               </span>
             )}
-            {plan.notFound.length > 0 && (
+            {plan.notFound.length + plan.invalid.length > 0 && (
               <span className="deck-import-warning">
-                <strong>{plan.notFound.length}</strong>{" "}
-                {plan.notFound.length === 1 ? "line" : "lines"} not found
+                <strong>{plan.notFound.length + plan.invalid.length}</strong>{" "}
+                {plan.notFound.length + plan.invalid.length === 1 ? "line" : "lines"} left out
               </span>
             )}
             {plan.input.categories.length > 0 && (
@@ -189,6 +206,19 @@ export default function DeckImportDialog({
                 {plan.notFound.map((line, index) => (
                   <li key={index}>
                     {line.quantity}× {line.name}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {plan.invalid.length > 0 && (
+            <div className="deck-list-missing">
+              <span>Lines that cannot be imported; left out</span>
+              <ul>
+                {plan.invalid.map(({ line, reason }, index) => (
+                  <li key={index}>
+                    {line.quantity.toLocaleString()}×{" "}
+                    {line.name.length > 60 ? `${line.name.slice(0, 60)}…` : line.name} ({reason})
                   </li>
                 ))}
               </ul>

@@ -106,6 +106,42 @@ describe("readDeckList", () => {
   });
 });
 
+describe("MTGO lists: the sideboard after a blank line, without a heading", () => {
+  const mtgo = ["4 Lightning Bolt", "56 Mountain", "", "3 Pyroblast", "1 Lightning Bolt"].join("\r\n");
+
+  test("a short second block is the sideboard, and stays apart from the deck", () => {
+    assert.deepEqual(
+      readDeckList(mtgo).lines.map((item) => [item.quantity, item.name, item.categories]),
+      [
+        [4, "Lightning Bolt", []],
+        [56, "Mountain", []],
+        [3, "Pyroblast", ["Sideboard"]],
+        [1, "Lightning Bolt", ["Sideboard"]],
+      ]
+    );
+  });
+
+  test("in a Commander deck, one or two cards after the blank line are the commanders", () => {
+    const { lines } = readDeckList("99 Plains\n\n1 Atraxa, Praetors' Voice", { commander: true });
+    assert.deepEqual(lines.map((item) => item.categories), [[], ["Commander"]]);
+  });
+
+  test("lists with headings, categories, more blocks or a long second block stay as they are", () => {
+    const plain = (text: string) =>
+      readDeckList(text).lines.every((item) => item.categories.length === 0);
+    assert.equal(plain("4 Bolt\n\n4 Shock\n\n4 Opt"), true);
+    assert.equal(plain(`4 Bolt\n\n${Array.from({ length: 16 }, (_, i) => `1 Card ${i}`).join("\n")}`), true);
+    assert.deepEqual(
+      readDeckList("Deck\n4 Bolt\n\n4 Shock").lines.map((item) => item.categories),
+      [[], []]
+    );
+    assert.deepEqual(
+      readDeckList("4 Bolt [Burn]\n\n1 Shock").lines.map((item) => item.categories),
+      [["Burn"], []]
+    );
+  });
+});
+
 test("boards are known by name, whatever the case", () => {
   assert.deepEqual(
     ["Sideboard", " maybeboard ", "Considering", "Ramp"].map(isBoardName),

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { ScryfallCard } from "@/types/scryfall";
 import type { CardMatch } from "./actions";
 import {
+  checkableLines,
   isDeckCard,
   ownedCounts,
   ownedPrintingScryfallId,
@@ -50,6 +51,25 @@ test("owned printings come first, the most copies first, then the newest", () =>
   );
   assert.equal(ownedPrintingScryfallId(COLLECTION, "oracle-1"), "scryfall-11");
   assert.equal(ownedPrintingScryfallId(COLLECTION, "oracle-unknown"), null);
+});
+
+test("lines the backend would refuse are left out with a reason, not the whole list", () => {
+  const { lines } = readDeckList(
+    [
+      "4 Lightning Bolt",
+      `This deck was built for a long night of games with friends and is meant to be ${"very ".repeat(30)}fun.`,
+      "1000 Island",
+      "1 Sol Ring (c21) 263-with-a-collector-number-far-too-long",
+    ].join("\n")
+  );
+
+  const { valid, invalid } = checkableLines(lines);
+
+  assert.deepEqual(valid.map((line) => line.name), ["Lightning Bolt"]);
+  assert.deepEqual(
+    invalid.map((item) => item.reason),
+    ["name longer than 200 characters", "more than 999 copies", "collector number too long"]
+  );
 });
 
 test("tokens, emblems and art cards stay out of deck lists", () => {
@@ -104,10 +124,12 @@ test("an import plan leaves out unknown cards and categories nobody uses", () =>
       { name: "Instants", counts_in_deck: true, counts_in_price: true },
       { name: "Sideboard", counts_in_deck: false, counts_in_price: false },
     ],
+    // Printings the list did not name (or the catalog lacks) may join the
+    // deck's entry of the card in another one.
     entries: [
-      { card_id: 7, printing_id: 70, quantity: 1, categories: ["Ramp"] },
-      { card_id: 1, printing_id: null, quantity: 2, categories: ["Burn", "Instants"] },
-      { card_id: 3, printing_id: null, quantity: 1, categories: ["Sideboard"] },
+      { card_id: 7, printing_id: 70, quantity: 1, categories: ["Ramp"], match_any_printing: true },
+      { card_id: 1, printing_id: null, quantity: 2, categories: ["Burn", "Instants"], match_any_printing: true },
+      { card_id: 3, printing_id: null, quantity: 1, categories: ["Sideboard"], match_any_printing: true },
     ],
   });
   assert.deepEqual([plan.cards, plan.counting], [4, 3]);

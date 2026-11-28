@@ -158,10 +158,16 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
     setOpenRow(null);
     void changeRow(row, async () => {
       await deleteDeckEntry(deckId, row.id);
+      // Once only, however fast the clicks come.
+      let undone = false;
       setNotice({
         text: `Removed ${row.quantity} ${row.card_name}.`,
         // Not in History: removing one card is put back right here.
         undo: async () => {
+          if (undone) {
+            return;
+          }
+          undone = true;
           await addDeckEntry(deckId, {
             ...(row.scryfall_id ? { scryfall_id: row.scryfall_id } : { oracle_id: row.oracle_id }),
             quantity: row.quantity,
@@ -175,6 +181,8 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
   }
 
   async function undoNotice(undo: () => Promise<void>) {
+    // Gone before the request, so that a second click cannot undo twice.
+    setNotice(null);
     try {
       await undo();
     } catch (undoError) {
@@ -356,6 +364,7 @@ export default function DeckListView({ deckId, collection, locations }: DeckList
         <DeckImportDialog
           deckId={deckId}
           deckName={deck.name}
+          commander={rules?.commander ?? false}
           listed={listed}
           onClose={() => setDialog(null)}
           onImported={(message) => {

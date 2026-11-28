@@ -242,7 +242,10 @@ class DeckEntryCreate(SQLModel):
     scryfall_id: str | None = None
     printing_id: int | None = None
     quantity: int = Field(default=1, ge=1, le=999)
-    # Replaces the entry's categories; None leaves them as they are.
+    # The main category (marked, else the first) picks the entry: the card's
+    # entry in this printing and main category gets the copies and the
+    # categories it lacks, else a new entry gets these. An empty list: the
+    # uncategorized entry; None: the printing's entry, uncategorized first.
     categories: list[EntryCategory] | None = None
 
 
@@ -333,6 +336,9 @@ class DeckImportEntry(SQLModel):
     quantity: int = Field(ge=1, le=999)
     # Category names, the primary one first.
     categories: list[str] = Field(default_factory=list)
+    # The list named no printing (printing_id is one found for it): the
+    # deck's entry of the card in another printing takes the copies too.
+    match_any_printing: bool = False
 
 
 class DeckImport(SQLModel):
@@ -340,7 +346,7 @@ class DeckImport(SQLModel):
     # False: it is added to it.
     replace: bool = False
     # Flags for categories the deck does not have yet; any other new category
-    # gets the defaults for its name (decks.default_flags).
+    # gets the defaults for its name (decks.BOARDS count towards neither).
     categories: list[DeckImportCategory] = Field(default_factory=list)
     entries: list[DeckImportEntry] = Field(min_length=1, max_length=2000)
 

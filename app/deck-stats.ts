@@ -33,9 +33,14 @@ export interface DeckStats {
   price: {
     /** One of each copy in the list, in euros. */
     total: number;
-    /** The copies you do not own, basic lands aside. */
+    /** The deck's copies you do not own, basic lands aside: the same cards
+     * as ownership.notOwned. */
     notOwned: number;
-    /** Cards without a known price, left out of both. */
+    /** Copies you do not own beside the deck that count in price, e.g. a
+     * constructed sideboard; and how many. */
+    notOwnedBeside: number;
+    notOwnedBesideCards: number;
+    /** Cards without a known price, left out of all. */
     unpriced: number;
   };
   ownership: {
@@ -89,20 +94,27 @@ export function deckStats(summary: DeckSummary, categories: DeckCategoryView[]):
   let lands = 0;
   let manaValues = 0;
   let nonland = 0;
-  const price = { total: 0, notOwned: 0, unpriced: 0 };
+  const price = { total: 0, notOwned: 0, notOwnedBeside: 0, notOwnedBesideCards: 0, unpriced: 0 };
   const ownership = { listed: 0, owned: 0, notOwned: 0, share: 1 };
 
   for (const row of rows) {
     const category = mainOf(row);
+    const inDeck = category?.counts_in_deck ?? true;
     if (category?.counts_in_price ?? true) {
       if (row.price_eur === null) {
         price.unpriced += row.quantity;
       } else {
         price.total += row.price_eur * row.quantity;
-        price.notOwned += row.isBasic ? 0 : row.price_eur * row.notOwned;
+        // notOwned is 0 for basic lands.
+        if (inDeck) {
+          price.notOwned += row.price_eur * row.notOwned;
+        } else {
+          price.notOwnedBeside += row.price_eur * row.notOwned;
+          price.notOwnedBesideCards += row.notOwned;
+        }
       }
     }
-    if (!(category?.counts_in_deck ?? true)) {
+    if (!inDeck) {
       continue;
     }
 

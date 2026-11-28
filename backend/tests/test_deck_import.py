@@ -1,12 +1,15 @@
 import unittest
 
-from models import Card, Printing
+import services.scryfall_catalog as scryfall_catalog
+from models import Card, Printing, ScryfallCatalogState
 from test_decks import DeckTestCase
 
 
 class ResolveTests(DeckTestCase):
     def setUp(self):
         super().setUp()
+        # support.ApiTestCase restores the status after each test.
+        scryfall_catalog._catalog_status["status"] = "ready"
         with self.session() as session:
             # The art card comes first, so that only the ranking keeps it out.
             art = Card(oracle_id="oracle-delver-art", name="Delver of Secrets // Delver of Secrets",
@@ -65,6 +68,34 @@ class ResolveTests(DeckTestCase):
         self.client.post("/printings/1/copies", json={
             "printing_id": 1, "condition": "Near Mint", "finish": "Nonfoil", "language": "English"})
         self.assertEqual(printing(self.resolve(bolt)[0]), ("lea", "owned", False))
+
+    def test_names_wait_for_the_catalog(self):
+        # A catalog still loading would call cards missing that are not.
+        scryfall_catalog._catalog_status["status"] = "downloading"
+
+        response = self.client.post("/cards/resolve", json={"lines": [{"name": "Lightning Bolt"}]})
+
+        self.assertEqual(response.status_code, 503, response.text)
+        self.assertIn("catalog", response.json()["detail"])
+
+    def test_the_index_follows_catalog_updates(self):
+        with self.session() as session:
+            session.add(ScryfallCatalogState(id=1, bulk_updated_at="2026-11-01"))
+            session.commit()
+        self.assertIsNotNone(self.resolve({"name": "Counterspell"})[0]["card"])
+
+        # An update renames a card: as many cards as before, the same ids.
+        with self.session() as session:
+            counter = session.get(Card, self.counter)
+            counter.name = "Counterspell Renamed"
+            state = session.get(ScryfallCatalogState, 1)
+            state.bulk_updated_at = "2026-11-28"
+            session.add_all([counter, state])
+            session.commit()
+
+        renamed, old = self.resolve({"name": "Counterspell Renamed"}, {"name": "Counterspell"})
+        self.assertEqual(renamed["card"]["id"], self.counter)
+        self.assertIsNone(old["card"])
 
 
 class ImportTests(DeckTestCase):
@@ -127,6 +158,47 @@ class ImportTests(DeckTestCase):
         self.assertEqual(self.rows(), [
             ("Lightning Bolt", "lea", 5, []),
             ("Lightning Bolt", "lea", 3, ["Sideboard*", "Burn"]),
+        ])
+
+    def test_in_one_list_a_line_without_category_never_joins_the_sideboard(self):
+        # Archidekt lists uncategorized cards last.
+        self.import_list([
+            {"card_id": self.bolt, "printing_id": 1, "quantity": 2, "categories": ["Sideboard"]},
+            {"card_id": self.bolt, "printing_id": 1, "quantity": 4},
+        ])
+
+        self.assertEqual(self.rows(), [
+            ("Lightning Bolt", "lea", 2, ["Sideboard*"]),
+            ("Lightning Bolt", "lea", 4, []),
+        ])
+
+    def test_adding_raises_the_cards_the_deck_has(self):
+        ramp = self.category("Ramp")
+        sideboard = self.category("Sideboard", counts_in_deck=False)
+        self.add_entry(printing_id=1, categories=[{"category_id": ramp}])
+        self.add_entry(card_id=self.counter, categories=[{"category_id": sideboard}])
+
+        # No category, a printing the list did not name: the deck's entry.
+        self.import_list([
+            {"card_id": self.bolt, "printing_id": 1, "quantity": 1, "match_any_printing": True},
+            {"card_id": self.bolt, "printing_id": 2, "quantity": 1, "match_any_printing": True},
+        ])
+        self.assertEqual(self.rows(), [
+            ("Counterspell", None, 1, ["Sideboard*"]),
+            ("Lightning Bolt", "lea", 3, ["Ramp*"]),
+        ])
+
+        # A printing the list names stays apart; the main deck's card does
+        # not join the sideboard's.
+        self.import_list([
+            {"card_id": self.bolt, "printing_id": 2, "quantity": 1},
+            {"card_id": self.counter, "quantity": 1, "match_any_printing": True},
+        ])
+        self.assertEqual(self.rows(), [
+            ("Counterspell", None, 1, ["Sideboard*"]),
+            ("Counterspell", None, 1, []),
+            ("Lightning Bolt", "lea", 3, ["Ramp*"]),
+            ("Lightning Bolt", "m10", 1, []),
         ])
 
     def test_adding_merges_and_replacing_replaces_both_undone_in_turn(self):

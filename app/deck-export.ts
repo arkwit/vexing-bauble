@@ -26,8 +26,33 @@ export const DECK_TEXT_FORMATS: {
   },
 ];
 
-type Section = "Commander" | "Deck" | "Sideboard" | "Maybeboard";
-const SECTION_ORDER: Section[] = ["Commander", "Deck", "Sideboard", "Maybeboard"];
+type Section =
+  | "Commander"
+  | "Companion"
+  | "Deck"
+  | "Sideboard"
+  | "Maybeboard"
+  | "Tokens"
+  | "Attractions"
+  | "Stickers";
+const SECTION_ORDER: Section[] = [
+  "Commander",
+  "Companion",
+  "Deck",
+  "Sideboard",
+  "Maybeboard",
+  "Tokens",
+  "Attractions",
+  "Stickers",
+];
+// Categories with these names get their own section, as Arena writes the
+// companion; readDeckList knows them all.
+const OWN_SECTIONS = new Map<string, Section>([
+  ["companion", "Companion"],
+  ["tokens", "Tokens"],
+  ["attractions", "Attractions"],
+  ["stickers", "Stickers"],
+]);
 
 function primaryOf(entry: DeckEntryView, categories: Map<number, DeckCategoryView>) {
   const primary = entry.categories.find((item) => item.is_primary);
@@ -45,13 +70,22 @@ function sectionOf(category: DeckCategoryView | undefined): Section {
   if (category.counts_in_deck) {
     return "Deck";
   }
-  return /maybe|consider/.test(name) ? "Maybeboard" : "Sideboard";
+  if (OWN_SECTIONS.has(name)) {
+    return OWN_SECTIONS.get(name)!;
+  }
+  if (name === "sideboard") {
+    return "Sideboard";
+  }
+  // Other boards: a sideboard is bought along, a maybeboard is not.
+  return /maybe|consider/.test(name) || !category.counts_in_price ? "Maybeboard" : "Sideboard";
 }
 
-/** Archidekt's flags after a category name, e.g. "Sideboard{noDeck}{noPrice}". */
+/** Archidekt's flags after a category name, e.g. "Sideboard{noDeck}{noPrice}".
+ * The backend refuses , [ ] { } in names; should one have them anyway, they
+ * go, so that the name does not split into several on reading back. */
 function archidektCategory(category: DeckCategoryView) {
   return (
-    category.name +
+    category.name.replace(/[,[\]{}]+/g, " ").replace(/\s+/g, " ").trim() +
     (category.name.toLocaleLowerCase() === "commander" ? "{top}" : "") +
     (category.counts_in_deck ? "" : "{noDeck}") +
     (category.counts_in_price ? "" : "{noPrice}")

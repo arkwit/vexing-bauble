@@ -70,11 +70,49 @@ export interface ImportRow {
   match: CardMatch;
 }
 
+/** A line the backend would refuse (POST /cards/resolve, /decks/{id}/import),
+ * and why: it is left out rather than failing the whole list. */
+export interface InvalidLine {
+  line: DeckListLine;
+  reason: string;
+}
+
+/** The backend's limits for one line (backend/schemas.py). */
+export const MAX_NAME = 200;
+export const MAX_COLLECTOR_NUMBER = 20;
+export const MAX_COPIES = 999;
+/** Most lines a list may have. */
+export const MAX_LINES = 2000;
+
+/** The lines to look up, and those left out with a reason. */
+export function checkableLines(lines: DeckListLine[]) {
+  const valid: DeckListLine[] = [];
+  const invalid: InvalidLine[] = [];
+  for (const line of lines) {
+    const reason =
+      line.name.length > MAX_NAME
+        ? `name longer than ${MAX_NAME} characters`
+        : line.quantity > MAX_COPIES
+          ? `more than ${MAX_COPIES} copies`
+          : (line.collectorNumber?.length ?? 0) > MAX_COLLECTOR_NUMBER
+            ? "collector number too long"
+            : null;
+    if (reason) {
+      invalid.push({ line, reason });
+    } else {
+      valid.push(line);
+    }
+  }
+  return { valid, invalid };
+}
+
 export interface DeckImportPlan {
   input: DeckImportInput;
   found: ImportRow[];
   /** Lines naming no card of the catalog; left out of the import. */
   notFound: DeckListLine[];
+  /** Lines left out before looking them up (see checkableLines). */
+  invalid: InvalidLine[];
   /** Found, but in another printing than the one listed. */
   otherPrinting: ImportRow[];
   /** Cards to import... */
@@ -84,11 +122,12 @@ export interface DeckImportPlan {
 }
 
 /** What importing `list` does, given what POST /cards/resolve found for its
- * lines (same order). */
+ * lines (same order); `invalid` are lines left out before (checkableLines). */
 export function planDeckImport(
   list: DeckListText,
   matches: CardMatch[],
-  replace: boolean
+  replace: boolean,
+  invalid: InvalidLine[] = []
 ): DeckImportPlan {
   const found: ImportRow[] = [];
   const notFound: DeckListLine[] = [];
@@ -123,10 +162,14 @@ export function planDeckImport(
         printing_id: match.printing?.id ?? null,
         quantity: line.quantity,
         categories: line.categories,
+        // A printing found for a line that named none (or one the catalog
+        // lacks): the deck's entry in another printing takes the copies too.
+        match_any_printing: match.printing_source !== "listed",
       })),
     },
     found,
     notFound,
+    invalid,
     otherPrinting: found.filter((row) => row.match.listed_printing_missing),
     cards: found.reduce((total, row) => total + row.line.quantity, 0),
     counting: found

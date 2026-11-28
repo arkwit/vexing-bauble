@@ -125,6 +125,58 @@ test("Archidekt's format keeps every category and reads back in", () => {
   );
 });
 
+test("tokens and the like get their own section, and come back as such", () => {
+  const deck: DeckView = {
+    ...DECK,
+    categories: [
+      { id: 1, name: "Tokens", position: 0, counts_in_deck: false, counts_in_price: false },
+      { id: 2, name: "Companion", position: 1, counts_in_deck: false, counts_in_price: true },
+      { id: 3, name: "Wishlist", position: 2, counts_in_deck: false, counts_in_price: false },
+      { id: 4, name: "Side", position: 3, counts_in_deck: false, counts_in_price: true },
+    ],
+    entries: [
+      entry(1, "Treasure", 5, null, [1]),
+      entry(2, "Lurrus of the Dream-Den", 1, null, [2]),
+      entry(3, "Black Lotus", 1, null, [3]),
+      entry(4, "Pyroblast", 2, null, [4]),
+      entry(5, "Lightning Bolt", 4, null),
+    ],
+  };
+
+  const text = deckListText(deck, "names");
+
+  assert.equal(
+    text,
+    [
+      "Companion", "1 Lurrus of the Dream-Den", "",
+      "Deck", "4 Lightning Bolt", "",
+      "Sideboard", "2 Pyroblast", "",
+      "Maybeboard", "1 Black Lotus", "",
+      "Tokens", "5 Treasure", "",
+    ].join("\n")
+  );
+  assert.deepEqual(
+    readDeckList(text).lines.map((line) => [line.name, line.categories]),
+    [
+      ["Lurrus of the Dream-Den", ["Companion"]],
+      ["Lightning Bolt", []],
+      ["Pyroblast", ["Sideboard"]],
+      ["Black Lotus", ["Maybeboard"]],
+      ["Treasure", ["Tokens"]],
+    ]
+  );
+});
+
+test("Archidekt's format never writes a category name that would split", () => {
+  const deck: DeckView = {
+    ...DECK,
+    categories: [{ id: 1, name: "Removal, Spot [cheap]", position: 0, counts_in_deck: true, counts_in_price: true }],
+    entries: [entry(1, "Murder", 1, ["m10", "104"], [1])],
+  };
+
+  assert.equal(deckListText(deck, "archidekt"), "1x Murder (m10) 104 [Removal Spot cheap]\n");
+});
+
 test("the Text view groups by main category in deck order", () => {
   assert.equal(
     deckTextByCategory(DECK),

@@ -2607,6 +2607,9 @@ export default function CollectionManager({
 
       {isCollectionView && activeLocation?.kind === "deck" && (
         <DeckListView
+          // A deck of its own per deck: nothing of the last one (a notice
+          // with its Undo, a reload on its way) carries over.
+          key={activeLocation.id}
           deckId={activeLocation.id}
           collection={collection}
           locations={locations}

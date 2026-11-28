@@ -325,12 +325,28 @@ def merge_twins(session: Session, entry: DeckEntry) -> None:
         merge_into(session, entry, twin)
 
 
-def check_category_name(
-    session: Session, deck_id: int, name: str, exclude_id: int | None = None
-) -> str:
+# Archidekt's lists write categories as "[Removal,Draw{noDeck}]"; a name with
+# these would come back as other categories.
+SEPARATORS = set(",[]{}")
+BAD_CATEGORY_NAME = "Category names cannot contain , [ ] { }."
+
+
+def valid_category_name(name: str) -> str:
+    """`name` trimmed, if it can be a category's name (else 422)."""
     name = name.strip()
     if not name:
         raise HTTPException(status_code=422, detail="Category name cannot be empty.")
+    if len(name) > 80:
+        raise HTTPException(status_code=422, detail="Category names have at most 80 characters.")
+    if SEPARATORS & set(name):
+        raise HTTPException(status_code=422, detail=BAD_CATEGORY_NAME)
+    return name
+
+
+def check_category_name(
+    session: Session, deck_id: int, name: str, exclude_id: int | None = None
+) -> str:
+    name = valid_category_name(name)
     folded = name.casefold()
     for category in deck_categories(session, deck_id):
         if category.id != exclude_id and category.name.casefold() == folded:
@@ -532,9 +548,10 @@ def cards_text(count: int) -> str:
 
 @router.post("/{deck_id}/import", response_model=DeckImportResult)
 def import_list(deck_id: int, data: DeckImport, session: Session = Depends(get_session)):
-    """Adds a list to the deck's list, or replaces it. Entries of the same
-    card and printing merge; categories are found by name, whatever the case,
-    or created. Logged, so that undo puts the list back as it was."""
+    """Adds a list to the deck's list, or replaces it. Lines of the same
+    card, printing and main category merge, and join the deck's entry as
+    target() says; categories are found by name, whatever the case, or
+    created. Logged, so that undo puts the list back as it was."""
     deck = get_deck(session, deck_id)
 
     # Everything is checked before anything changes.
@@ -555,10 +572,8 @@ def import_list(deck_id: int, data: DeckImport, session: Session = Depends(get_s
             or printings[item.printing_id].card_id != item.card_id
         ):
             raise HTTPException(status_code=422, detail="A printing is not of its card.")
-        if any(not name.strip() or len(name.strip()) > 80 for name in item.categories):
-            raise HTTPException(
-                status_code=422, detail="Category names have 1 to 80 characters."
-            )
+        for name in item.categories:
+            valid_category_name(name)
 
     before = list_rows(session, deck_id)
     snapshot = {name: [row.model_dump() for row in rows] for name, rows in before.items()}
@@ -592,28 +607,64 @@ def import_list(deck_id: int, data: DeckImport, session: Session = Depends(get_s
 
     # Lines of the same card, printing and main category become one entry;
     # the same card in the deck and in the sideboard stays apart.
-    merged: dict[tuple[int, int | None, str | None], tuple[int, list[str]]] = {}
+    merged: dict[tuple[int, int | None, str | None], tuple[int, list[str], bool]] = {}
     for item in data.entries:
         main = item.categories[0].strip().casefold() if item.categories else None
         key = (item.card_id, item.printing_id, main)
-        quantity, names = merged.get(key, (0, []))
+        quantity, names, any_printing = merged.get(key, (0, [], True))
         seen = {name.strip().casefold() for name in names}
         merged[key] = (
             quantity + item.quantity,
             names + [name for name in item.categories if name.strip().casefold() not in seen],
+            any_printing and item.match_any_printing,
         )
+    # Entries the list was added to (none when it replaces them).
+    earlier = set() if data.replace else {entry.id for entry in before["entries"]}
+
+    def target(
+        card_id: int, printing_id: int | None, main_id: int | None, any_printing: bool
+    ) -> DeckEntry | None:
+        """The entry a line's copies join. With a main category, the card's
+        entry in it; without, one that counts towards the deck (a line
+        without category is the main deck's), its uncategorized one first,
+        never the sideboard's. Entries this list put in a category take no
+        line without one. The printing must match unless the list named
+        none; the same printing comes first."""
+        candidates = session.exec(
+            select(DeckEntry)
+            .where(DeckEntry.deck_id == deck_id, DeckEntry.card_id == card_id)
+            .order_by(col(DeckEntry.id))
+        ).all()
+        mains = primary_categories(session, [entry.id for entry in candidates])
+        counting = {item.id: item.counts_in_deck for item in categories.values()}
+
+        def fits(entry: DeckEntry) -> bool:
+            main = mains.get(entry.id)
+            if main_id is not None or main is None:
+                return main == main_id
+            return entry.id in earlier and counting.get(main, True)
+
+        fitting = [
+            entry
+            for entry in candidates
+            if fits(entry) and (any_printing or entry.printing_id == printing_id)
+        ]
+        fitting.sort(
+            key=lambda entry: (entry.printing_id != printing_id, mains.get(entry.id) is not None)
+        )
+        return fitting[0] if fitting else None
     # New categories in the order the list defines them (e.g. Commander
     # first), the rest as the entries use them.
-    used = {name.strip().casefold() for _, names in merged.values() for name in names}
+    used = {name.strip().casefold() for _, names, _ in merged.values() for name in names}
     for definition in data.categories:
         if definition.name.strip().casefold() in used:
             category(definition.name)
 
-    for (card_id, printing_id, _), (quantity, names) in merged.items():
+    for (card_id, printing_id, _), (quantity, names, any_printing) in merged.items():
         # The first category of a line is its main one.
         category_ids = [category(name).id for name in names]
-        entry = find_entry(
-            session, deck_id, card_id, printing_id, category_ids[0] if category_ids else None
+        entry = target(
+            card_id, printing_id, category_ids[0] if category_ids else None, any_printing
         ) or DeckEntry(deck_id=deck_id, card_id=card_id, printing_id=printing_id, quantity=0)
         entry.quantity += quantity
         if entry.quantity > 999:
@@ -668,10 +719,10 @@ def add_categories(
     (counting ones before the boards at the end, see new_position): a
     template such as Commander's. Returns all of the deck's categories."""
     get_deck(session, deck_id)
+    names = [valid_category_name(item.name) for item in data.categories]
     taken = {category.name.casefold() for category in deck_categories(session, deck_id)}
-    for item in data.categories:
-        name = item.name.strip()
-        if not name or name.casefold() in taken:
+    for item, name in zip(data.categories, names):
+        if name.casefold() in taken:
             continue
         taken.add(name.casefold())
         session.add(

@@ -111,18 +111,70 @@ function readCategories(text: string) {
     .filter((category) => category.name);
 }
 
-/** Reads a list; see readDeckList. */
+/** Reads a list; see readDeckList. For "Assign copies from a list", which
+ * fills a location and needs no sections, the sideboard included. */
 export function parseDeckList(text: string): DeckListLine[] {
   return readDeckList(text).lines;
+}
+
+const isComment = (line: string) => line.startsWith("//") || line.startsWith("#");
+
+/**
+ * Where an MTGO list's sideboard starts: MTGO writes no heading, only a
+ * blank line between deck and sideboard. Only for lists that are two blocks
+ * of cards, without headings, "SB:", categories or "*CMDR*", whose second
+ * block has at most 15 cards. Returns the index of the second block's first
+ * line, or -1.
+ */
+function mtgoSideboardStart(lines: string[]) {
+  const blocks: { start: number; cards: number }[] = [];
+  let blank = true;
+  for (const [index, rawLine] of lines.entries()) {
+    const line = rawLine.trim();
+    if (!line) {
+      blank = true;
+      continue;
+    }
+    if (isComment(line)) {
+      continue;
+    }
+    if (
+      SECTIONS.has(line.replace(/:$/, "").trim().toLocaleLowerCase()) ||
+      /^SB:/i.test(line) ||
+      /\[[^\]]*\]|\*CMDR\*/i.test(line)
+    ) {
+      return -1;
+    }
+    if (blank) {
+      blocks.push({ start: index, cards: 0 });
+      blank = false;
+    }
+    blocks[blocks.length - 1].cards += Number(line.match(/^(\d+)\s*x?\s/i)?.[1] ?? 1);
+  }
+  return blocks.length === 2 && blocks[1].cards <= 15 ? blocks[1].start : -1;
 }
 
 /**
  * Reads plain, MTGO, Arena, Moxfield and Archidekt style lists, e.g.
  * "4 Lightning Bolt", "1x Sol Ring (C21) 263 *F*" or
  * "1x Opt (xln) 65 [Draw,Instants] ^Have^". Repeated cards of the same
- * printing and categories are merged.
+ * printing and categories are merged. In an MTGO list, the cards after the
+ * blank line are the sideboard; for a Commander deck (`commander`), one or
+ * two cards there are its commanders, as MTGO keeps them in the sideboard.
  */
-export function readDeckList(text: string): DeckListText {
+export function readDeckList(
+  text: string,
+  { commander = false }: { commander?: boolean } = {}
+): DeckListText {
+  const rawLines = text.split(/\r?\n/);
+  const sideboardStart = mtgoSideboardStart(rawLines);
+  const sideboardCards =
+    sideboardStart < 0
+      ? 0
+      : rawLines
+          .slice(sideboardStart)
+          .filter((line) => line.trim() && !isComment(line.trim()))
+          .reduce((total, line) => total + Number(line.trim().match(/^(\d+)\s*x?\s/i)?.[1] ?? 1), 0);
   const merged = new Map<string, DeckListLine>();
   const categories = new Map<
     string,
@@ -155,9 +207,12 @@ export function readDeckList(text: string): DeckListText {
     return category.name;
   }
 
-  for (const rawLine of text.split(/\r?\n/)) {
+  for (const [index, rawLine] of rawLines.entries()) {
     let line = rawLine.trim();
-    if (!line || line.startsWith("//") || line.startsWith("#")) {
+    if (index === sideboardStart) {
+      section = commander && sideboardCards <= 2 ? "Commander" : "Sideboard";
+    }
+    if (!line || isComment(line)) {
       continue;
     }
 
