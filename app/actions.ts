@@ -412,6 +412,9 @@ export interface DeckNeed {
   deck_id: number;
   card_id: number;
   quantity: number;
+  card_name: string;
+  /** A basic land: never missing, never a conflict. */
+  basic: boolean;
 }
 
 export async function getDeckNeeds(): Promise<DeckNeed[]> {

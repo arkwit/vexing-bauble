@@ -14,6 +14,7 @@ and deleting a category (AP 3.2). Undoing one puts the whole list back as it
 was. Editing single entries or categories is not logged.
 """
 
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -452,8 +453,21 @@ def deck_needs(session: Session = Depends(get_session)):
         if category is not None and not (category.counts_in_deck or category.counts_in_price):
             continue
         needs[(deck_id, card_id)] = needs.get((deck_id, card_id), 0) + quantity
+    cards = {
+        card.id: card
+        for card in session.exec(
+            select(Card).where(col(Card.id).in_({card_id for _, card_id in needs}))
+        ).all()
+    }
     return [
-        DeckNeed(deck_id=deck_id, card_id=card_id, quantity=quantity)
+        DeckNeed(
+            deck_id=deck_id,
+            card_id=card_id,
+            quantity=quantity,
+            card_name=cards[card_id].name,
+            # The Basic supertype, snow and Wastes included (app/deck-view.ts).
+            basic=re.search(r"\bBasic\b", cards[card_id].type_line or "") is not None,
+        )
         for (deck_id, card_id), quantity in sorted(needs.items())
     ]
 

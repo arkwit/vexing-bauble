@@ -69,8 +69,8 @@ const DECK: DeckView = {
 // Hobbit's list asks for one Sol Ring and one Counterspell; it has two
 // Counterspells, so it can spare one.
 const NEEDS = [
-  { deck_id: HOBBIT, card_id: 1, quantity: 1 },
-  { deck_id: HOBBIT, card_id: 2, quantity: 1 },
+  { deck_id: HOBBIT, card_id: 1, quantity: 1, card_name: "Sol Ring", basic: false },
+  { deck_id: HOBBIT, card_id: 2, quantity: 1, card_name: "Counterspell", basic: false },
 ];
 
 const defaults = (plan: ReturnType<typeof planBuild>) =>

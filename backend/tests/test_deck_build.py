@@ -131,7 +131,9 @@ class NeedsTests(LocationTestCase):
     def test_what_each_deck_gathers_per_card(self):
         with self.session() as session:
             counter = Card(oracle_id="oracle-counter", name="Counterspell")
-            session.add(counter)
+            forest = Card(oracle_id="oracle-forest", name="Snow-Covered Forest",
+                          type_line="Basic Snow Land — Forest")
+            session.add_all([counter, forest])
             session.flush()
             maybe = DeckCategory(deck_id=self.deck, name="Maybeboard", position=0,
                                  counts_in_deck=False, counts_in_price=False)
@@ -142,6 +144,7 @@ class NeedsTests(LocationTestCase):
                 DeckEntry(deck_id=self.deck, card_id=self.card_id, printing_id=1, quantity=1),
                 DeckEntry(deck_id=self.deck, card_id=counter.id, quantity=1),
                 DeckEntry(deck_id=self.other_deck, card_id=self.card_id, quantity=4),
+                DeckEntry(deck_id=self.other_deck, card_id=forest.id, quantity=12),
             ]
             session.add_all([maybe, side, *entries])
             session.flush()
@@ -150,16 +153,23 @@ class NeedsTests(LocationTestCase):
                 DeckEntryCategory(entry_id=entries[2].id, category_id=side.id, is_primary=True),
             ])
             session.commit()
-            counter_id = counter.id
+            counter_id, forest_id = counter.id, forest.id
 
         response = self.client.get("/decks/needs")
 
         self.assertEqual(response.status_code, 200, response.text)
         # The maybeboard gathers nothing; a sideboard that counts in price does.
         self.assertEqual(
-            sorted((need["deck_id"], need["card_id"], need["quantity"]) for need in response.json()),
-            sorted([(self.deck, self.card_id, 2), (self.deck, counter_id, 1),
-                    (self.other_deck, self.card_id, 4)]),
+            sorted(
+                (need["deck_id"], need["card_id"], need["quantity"], need["card_name"], need["basic"])
+                for need in response.json()
+            ),
+            sorted([
+                (self.deck, self.card_id, 2, "Lightning Bolt", False),
+                (self.deck, counter_id, 1, "Counterspell", False),
+                (self.other_deck, self.card_id, 4, "Lightning Bolt", False),
+                (self.other_deck, forest_id, 12, "Snow-Covered Forest", True),
+            ]),
         )
 
 

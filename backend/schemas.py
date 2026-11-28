@@ -363,6 +363,10 @@ class DeckNeed(SQLModel):
     deck_id: int
     card_id: int
     quantity: int
+    # For overviews of cards you may not own.
+    card_name: str
+    # A basic land: never missing, never a conflict (ROADMAP, Leitprinzip 6).
+    basic: bool = False
 
 
 class TakeApartCopy(SQLModel):
