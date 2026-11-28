@@ -49,7 +49,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | **4** | **Decks physisch nutzen** | | | |
 | 4.1 | Deck bauen (Entnahmeliste) | M–L | 3.1, 1.3 | ✓ |
 | 4.2 | Deck zerlegen (Rückräumliste) | S–M | 4.1 | ✓ |
-| 4.3 | Deck-Status und Konfliktübersicht | M | 4.1 | |
+| 4.3 | Deck-Status und Konfliktübersicht | M | 4.1 | ✓ |
 | **5** | **Proxies drucken** | | | |
 | 5.1 | Druckansicht | M | – (jederzeit vorziehbar) | |
 | 5.2 | Druckaufträge aus der App | S–M | 5.1, 4.3 | |
@@ -432,6 +432,19 @@ price_snapshot      Preisverlauf
   Kaufliste. Standardländer sind ausgenommen.
 - **Fertig, wenn** die Übersicht für deine echten Decks stimmt (Stichprobe von Hand) und
   kein Standardland als fehlend oder Konflikt erscheint.
+- Umgesetzt: Status je Deck im Seitenmenü (`app/deck-status.ts`): ✓ gebaut (keine Kopie
+  fehlt), Zahl = fehlende Kopien (unvollständig), ○ nicht gebaut (keine Karte der Liste
+  im Deck: zerlegt oder nie gebaut). Gezählt wird, was „Build deck“ sammelt (Kategorien,
+  die zum Deck oder Preis zählen); Standardländer nie. Der Status folgt jeder Änderung an
+  Kopien, Orten und Decklisten.
+- Seite „Deck conflicts“ (`/conflicts`, `app/deck-conflicts-view.tsx`): Karten in mehreren
+  Decklisten mit „im Deck / gelistet“ je Deck, deinen nutzbaren Kopien (verliehene extra)
+  und was fehlt, um alle Decks zugleich gebaut zu haben; Fehlendes zuerst. Alle fehlenden
+  Kopien über alle Decks lassen sich als Liste kopieren (Kaufliste, Proxy-Drucker); der
+  Proxy-Druck in der App kommt mit Phase 5. `GET /decks/needs` liefert dafür auch Name und
+  Standardland-Kennung jeder Karte.
+- Die Stichprobe mit deinen echten Decks steht noch aus (im Browser auf einer Kopie mit
+  Testdecks geprüft).
 
 ## Phase 5 – Proxies drucken
 

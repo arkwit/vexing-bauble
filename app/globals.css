@@ -5674,6 +5674,116 @@ a:focus-visible {
   font-size: 12px;
 }
 
+/* Deck status in the side menu (AP 4.3): a symbol, with words for screen
+ * readers and in the title. */
+.deck-status-badge {
+  min-width: 18px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0 5px;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.deck-status-badge.built {
+  color: #0b110d;
+  background: #6fae80;
+}
+
+.deck-status-badge.incomplete {
+  color: #1c1810;
+  background: #e2b86f;
+}
+
+.deck-status-badge.not-built {
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+/* Deck conflicts (deck-conflicts-view.tsx) */
+.deck-conflicts {
+  margin-bottom: 32px;
+}
+
+.deck-conflicts .deck-stat-tile .secondary-button {
+  justify-self: start;
+}
+
+.deck-conflicts-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--chart-surface);
+}
+
+.deck-conflicts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.deck-conflicts-table th,
+.deck-conflicts-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.deck-conflicts-table thead th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.deck-conflicts-table tbody th {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.deck-conflicts-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.deck-conflicts-table td:nth-child(n + 3) {
+  font-variant-numeric: tabular-nums;
+}
+
+.deck-conflicts-table ul {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  list-style: none;
+}
+
+.deck-conflicts-table a {
+  color: var(--ink);
+}
+
+.deck-conflicts-table li > span {
+  color: #e2b86f;
+  font-variant-numeric: tabular-nums;
+}
+
+.deck-conflicts-table li > span.complete {
+  color: var(--muted);
+}
+
+.deck-conflicts-table small {
+  color: var(--muted);
+}
+
+.deck-conflicts-short {
+  color: var(--rust);
+  font-weight: 700;
+}
+
 /* Card dialog (deck-entry-dialog.tsx) */
 .deck-entry-modal {
   width: min(100%, 720px);

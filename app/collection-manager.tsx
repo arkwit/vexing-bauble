@@ -13,6 +13,7 @@ import {
   getLocations,
   getCardCatalogStatus,
   getCollection,
+  getDeckNeeds,
   importScryfallPrinting,
   searchCardCatalog,
   startCardCatalogSync,
@@ -22,6 +23,7 @@ import {
   type Location,
   type BulkCopyUpdateInput,
   type CardCatalogStatus,
+  type DeckNeed,
   type OwnedCopyInput,
 } from "./actions";
 import type { Card, OwnedCopy, Printing } from "@/types/card";
@@ -65,7 +67,9 @@ import LoanBanner from "./loan-banner";
 import { describeLoan, formatLoanDate, lendNotice } from "./loans";
 import LocationOptions from "./components/location-options";
 import ConvertToDeck from "./convert-to-deck";
+import DeckConflictsView from "./deck-conflicts-view";
 import DeckListView from "./deck-list-view";
+import { deckStatuses, type DeckStatus } from "./deck-status";
 import ExportDialog from "./export-dialog";
 import HistoryView from "./history-view";
 import ManaBoxImportDialog from "./manabox-import-dialog";
@@ -954,6 +958,30 @@ export default function CollectionManager({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [lendOpen, setLendOpen] = useState(false);
+  // What every deck's list asks for: the decks' status in the side menu and
+  // the conflict overview. Reloaded when copies, locations or a list change.
+  const [deckNeeds, setDeckNeeds] = useState<DeckNeed[]>([]);
+  const [needsVersion, setNeedsVersion] = useState(0);
+  const deckStatusById = useMemo(
+    () => deckStatuses(deckNeeds, collection),
+    [deckNeeds, collection]
+  );
+
+  useEffect(() => {
+    let active = true;
+    getDeckNeeds().then(
+      (needs) => {
+        if (active) {
+          setDeckNeeds(needs);
+        }
+      },
+      // Without them the side menu shows no status; nothing else depends on it.
+      () => undefined
+    );
+    return () => {
+      active = false;
+    };
+  }, [collection, locations, needsVersion]);
 
   useEffect(() => {
     let active = true;
@@ -1119,7 +1147,8 @@ export default function CollectionManager({
       : activeLocation?.name ?? "Cards on the shelf";
   const isDashboard = selectedLocationView === "dashboard";
   const isHistory = selectedLocationView === "history";
-  const isCollectionView = !isDashboard && !isHistory;
+  const isConflicts = selectedLocationView === "conflicts";
+  const isCollectionView = !isDashboard && !isHistory && !isConflicts;
   const visiblePrintings = useMemo(() => {
     const terms = printingQuery
       .trim()
@@ -2254,6 +2283,27 @@ export default function CollectionManager({
     );
   }
 
+  /** ✓ built · the number of copies missing · ○ not built (AP 4.3). */
+  function renderDeckStatus(status: DeckStatus | undefined) {
+    if (!status) {
+      return null;
+    }
+    const text =
+      status.kind === "built"
+        ? "built"
+        : status.kind === "incomplete"
+          ? `${status.missing} ${status.missing === 1 ? "card" : "cards"} missing`
+          : "not built";
+    return (
+      <span className={`deck-status-badge ${status.kind}`} title={`Deck ${text}`}>
+        <span aria-hidden="true">
+          {status.kind === "built" ? "✓" : status.kind === "incomplete" ? status.missing : "○"}
+        </span>
+        <span className="visually-hidden">, {text}</span>
+      </span>
+    );
+  }
+
   function renderLocationLink(location: Location) {
     const isSelected = selectedLocationView === `location:${location.id}`;
     return (
@@ -2274,6 +2324,7 @@ export default function CollectionManager({
           color={location.color}
         />
         <span className="side-navigation-name">{location.name}</span>
+        {location.kind === "deck" && renderDeckStatus(deckStatusById.get(location.id))}
       </Link>
     );
   }
@@ -2331,6 +2382,14 @@ export default function CollectionManager({
               <span aria-hidden="true">↺</span>
               History
             </Link>
+            <Link
+              className={`side-navigation-link${isConflicts ? " selected" : ""}`}
+              href="/conflicts"
+              aria-current={isConflicts ? "page" : undefined}
+            >
+              <span aria-hidden="true">⇄</span>
+              Deck conflicts
+            </Link>
             <p className="side-navigation-label side-navigation-locations">
               LOCATIONS
             </p>
@@ -2381,14 +2440,18 @@ export default function CollectionManager({
               ? "Collection overview"
               : isHistory
                 ? "History"
-                : activeLocation?.name ?? activeLocationName}
+                : isConflicts
+                  ? "Deck conflicts"
+                  : activeLocation?.name ?? activeLocationName}
           </h1>
           <p className="hero-description">
             {isDashboard
               ? "Your collection at a glance."
               : isHistory
                 ? "Every change to your copies and locations, and the way back."
-                : activeLocation?.kind === "deck"
+                : isConflicts
+                  ? "Cards several decks want, and what is missing to have them all built at once."
+                  : activeLocation?.kind === "deck"
                   ? "The deck list, and the copies that are in the deck."
                   : activeLocation?.kind === "lent"
                     ? `${describeLoan(activeLocation)}.`
@@ -2605,6 +2668,10 @@ export default function CollectionManager({
         <HistoryView onChanged={refreshCollectionAndLocations} />
       )}
 
+      {isConflicts && (
+        <DeckConflictsView needs={deckNeeds} collection={collection} locations={locations} />
+      )}
+
       {isCollectionView && activeLocation?.kind === "deck" && (
         <DeckListView
           // A deck of its own per deck: nothing of the last one (a notice
@@ -2614,6 +2681,7 @@ export default function CollectionManager({
           collection={collection}
           locations={locations}
           onCopiesMoved={refreshCollection}
+          onListChanged={() => setNeedsVersion((version) => version + 1)}
         />
       )}
 

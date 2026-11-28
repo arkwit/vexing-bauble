@@ -35,6 +35,8 @@ type DeckListViewProps = {
   locations: Location[];
   /** Reloads the collection after building moved copies. */
   onCopiesMoved: () => Promise<unknown>;
+  /** The list changed: the side menu's deck status may have. */
+  onListChanged: () => void;
 };
 
 type View = DeckLayout | "text" | "stats";
@@ -59,6 +61,7 @@ export default function DeckListView({
   collection,
   locations,
   onCopiesMoved,
+  onListChanged,
 }: DeckListViewProps) {
   const [deck, setDeck] = useState<DeckView | null>(null);
   const [error, setError] = useState("");
@@ -125,8 +128,10 @@ export default function DeckListView({
     }
   }
 
+  /** After a change to the list (every change calls it). */
   async function reload() {
     setDeck(await getDeck(deckId));
+    onListChanged();
   }
 
   function reloadInBackground() {
