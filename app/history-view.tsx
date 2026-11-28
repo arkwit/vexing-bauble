@@ -12,6 +12,7 @@ const ACTION_ICONS: Record<string, string> = {
   add: "+",
   category_delete: "≡",
   deck_build: "⇢",
+  deck_take_apart: "⇠",
   deck_import: "≡",
   edit: "✎",
   delete: "×",

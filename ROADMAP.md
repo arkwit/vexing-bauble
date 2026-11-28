@@ -48,7 +48,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 3.3 | Statistiken und Formatprüfung | M | 3.1 | ✓ |
 | **4** | **Decks physisch nutzen** | | | |
 | 4.1 | Deck bauen (Entnahmeliste) | M–L | 3.1, 1.3 | ✓ |
-| 4.2 | Deck zerlegen (Rückräumliste) | S–M | 4.1 | |
+| 4.2 | Deck zerlegen (Rückräumliste) | S–M | 4.1 | ✓ |
 | 4.3 | Deck-Status und Konfliktübersicht | M | 4.1 | |
 | **5** | **Proxies drucken** | | | |
 | 5.1 | Druckansicht | M | – (jederzeit vorziehbar) | |
@@ -414,6 +414,15 @@ price_snapshot      Preisverlauf
   Länderkiste: …“), da es für sie keine Kopien zum Umbuchen gibt.
 - **Fertig, wenn** nach Bauen und Zerlegen jede Kopie wieder an ihrem ursprünglichen
   Lagerort ist.
+- Umgesetzt: „Take apart“ auf der Deck-Seite (`app/deck-take-apart-dialog.tsx`, Logik in
+  `app/deck-take-apart.ts`, `POST /decks/{id}/take-apart`). Wahl zwischen „ganz zerlegen“
+  und „aufräumen“ (nur was die Liste nicht mehr braucht; dabei gehen Proxies und nicht
+  bevorzugte Drucke zuerst, das Maybeboard zählt nicht als gebraucht). Rückräumliste nach
+  Heimat-Lagerort zum Abhaken; nur Abgehaktes wird umgebucht, ein History-Eintrag. Kopien
+  ohne Heimat (oder deren Heimat kein Lagerort mehr ist) bekommen je Posten oder für alle
+  ein Ziel, sonst „ohne Ort“. Deck und Liste bleiben bestehen.
+- Nicht eingescannte Standardländer der Liste erscheinen nur als Hinweis „Back into your
+  land box“.
 
 ### AP 4.3 Deck-Status und Konfliktübersicht · M
 - Status je Deck im Seitenmenü: gebaut ✓ · unvollständig (n) · zerlegt. Nicht

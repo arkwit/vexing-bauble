@@ -5639,6 +5639,41 @@ a:focus-visible {
   margin-top: 6px;
 }
 
+/* Taking a deck apart (deck-take-apart-dialog.tsx): where copies without a
+ * home go. */
+.deck-pick-group li:has(> select) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+.deck-pick-group select,
+.deck-return-all select {
+  max-width: 150px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--ink);
+  background: var(--white);
+  font-size: 12px;
+}
+
+/* .import-description pulls itself up by 7px, towards a dialog title. */
+.deck-build-modal .choice-list {
+  margin-bottom: 22px;
+}
+
+.deck-return-all {
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 /* Card dialog (deck-entry-dialog.tsx) */
 .deck-entry-modal {
   width: min(100%, 720px);

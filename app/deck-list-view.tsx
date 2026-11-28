@@ -24,6 +24,7 @@ import DeckGroups, { type DeckLayout } from "./deck-groups";
 import DeckImportDialog from "./deck-import-dialog";
 import { deckStats, formatEuro } from "./deck-stats";
 import DeckStatsView from "./deck-stats-view";
+import DeckTakeApartDialog from "./deck-take-apart-dialog";
 import { summarizeDeck, type DeckRow } from "./deck-view";
 
 type DeckListViewProps = {
@@ -63,9 +64,9 @@ export default function DeckListView({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<number>>(new Set());
-  const [dialog, setDialog] = useState<"import" | "export" | "categories" | "build" | null>(
-    null
-  );
+  const [dialog, setDialog] = useState<
+    "import" | "export" | "categories" | "build" | "take-apart" | null
+  >(null);
   const [openRow, setOpenRow] = useState<DeckRow | null>(null);
   const [view, setView] = useState<View>("stacks");
 
@@ -281,6 +282,15 @@ export default function DeckListView({
             >
               Build deck
             </button>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setDialog("take-apart")}
+              disabled={!summary || summary.copiesInDeck === 0}
+              title="Put the deck's copies back where they came from"
+            >
+              Take apart
+            </button>
             <button type="button" className="secondary-button" onClick={() => setDialog("categories")}>
               Categories
             </button>
@@ -395,6 +405,19 @@ export default function DeckListView({
       )}
       {dialog === "export" && deck && (
         <DeckExportDialog deck={deck} onClose={() => setDialog(null)} />
+      )}
+      {dialog === "take-apart" && deck && (
+        <DeckTakeApartDialog
+          deck={deck}
+          collection={collection}
+          locations={locations}
+          onClose={() => setDialog(null)}
+          onDone={(message) => {
+            setDialog(null);
+            setNotice({ text: `${message}. You can undo it in History.` });
+            onCopiesMoved().catch((loadError) => setError(getErrorMessage(loadError)));
+          }}
+        />
       )}
       {dialog === "build" && deck && (
         <DeckBuildDialog

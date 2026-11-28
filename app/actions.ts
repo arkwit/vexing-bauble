@@ -432,6 +432,20 @@ export async function buildDeck(
   });
 }
 
+/** Puts copies from the deck back into storage (or unassigned); the deck and
+ * its list stay. One History entry. */
+export async function takeDeckApart(
+  deckId: number,
+  copies: { copy_id: number; location_id: number | null }[],
+  tidy: boolean
+): Promise<{ message: string }> {
+  return backendFetch(`/decks/${deckId}/take-apart`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ copies, tidy }),
+  });
+}
+
 export interface DeckEntryInput {
   /** The card by its preferred printing, or by Oracle id without one. */
   scryfall_id?: string;

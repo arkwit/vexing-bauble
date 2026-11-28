@@ -57,7 +57,13 @@ export interface BuildPlan {
   spare: Map<number, Map<number, number>>;
 }
 
-function gathers(row: DeckRow, categories: Map<number, DeckCategoryView>) {
+/** Whether building gathers an entry's copies: its main category counts
+ * towards the deck or its price (a Maybeboard does not). Taking a deck
+ * apart tidies up by the same rule. */
+export function gathers(
+  row: Pick<DeckRow, "categories">,
+  categories: Map<number, DeckCategoryView>
+) {
   const primary = row.categories.find((item) => item.is_primary);
   const category = primary ? categories.get(primary.category_id) : undefined;
   return category ? category.counts_in_deck || category.counts_in_price : true;
