@@ -43,7 +43,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 2.3 | Deck-Seiten und Umwandlung | M | 2.2 | ✓ |
 | 2.4 | Verleihen | S | 2.2 | ✓ |
 | **3** | **Deckbuilding (Vorbild Archidekt)** | | | |
-| 3.1 | Deck-Editor | L | 2.3, 0.4 | |
+| 3.1 | Deck-Editor | L | 2.3, 0.4 | ✓ |
 | 3.2 | Kategorien und Ansichten | M–L | 3.1 | |
 | 3.3 | Statistiken und Formatprüfung | M | 3.1 | |
 | **4** | **Decks physisch nutzen** | | | |
@@ -293,6 +293,29 @@ price_snapshot      Preisverlauf
   Besitz · Standardland (immer verfügbar).
 - **Fertig, wenn** sich ein 100-Karten-Commander-Deck per Import anlegen und im Editor
   bearbeiten lässt.
+- Umgesetzt: Die Deck-Seite ist der Editor (`app/deck-list-view.tsx`). Karten kommen über die
+  Katalogsuche dazu (`app/deck-card-search.tsx`; eigene Karten im Druck mit den meisten
+  Kopien, Tokens und Art-Karten bleiben draußen), je Zeile gibt es Anzahl −/+, Entfernen
+  (mit „Undo“) und die Druckwahl (`app/deck-printing-dialog.tsx`, eigene Drucke zuerst).
+- Import (`app/deck-import-dialog.tsx`): Der Parser (`app/deck-list.ts`, `readDeckList`)
+  übernimmt Archidekts Kategorien samt `{noDeck}`/`{noPrice}`/`{top}`, die Abschnitte von
+  Moxfield und MTG Arena und MTGOs „SB:“. `POST /cards/resolve` (`backend/card_names.py`)
+  findet die Karten im Katalog, auch nur über die Vorderseite oder ohne Akzente; fehlt ein
+  gelisteter Druck, springt der eigene oder neueste ein. Vor dem Import zeigt eine Vorschau,
+  was gefunden wurde, was nicht und wie viele Karten zum Deck zählen. `POST /decks/{id}/import`
+  ergänzt die Liste oder ersetzt sie und steht in der History: Rückgängig stellt die Liste
+  wieder her. Einzelne Änderungen im Editor stehen weiterhin nicht in der History.
+- Export (`app/deck-export.ts`, `app/deck-export-dialog.tsx`): mit Drucken in Abschnitten
+  (Moxfield, MTG Arena), im Archidekt-Format mit allen Kategorien, oder nur Kartennamen;
+  kopieren oder als .txt laden. Alle drei Formate lassen sich wieder importieren.
+- Besitzstatus je Zeile (`app/deck-view.ts`): im Deck · frei in Lagerort X oder ohne Ort ·
+  in Deck Y · verliehen · nicht im Besitz · Standardland. Über der Liste steht, wie viele
+  fehlende Karten frei, anderswo verbaut oder nicht im Besitz sind.
+- Ein Eintrag ist eindeutig über Karte, Druck **und Hauptkategorie**: dieselbe Karte darf im
+  Deck und im Sideboard stehen (vorher verschmolz ein Arena-Import beides zu einem Eintrag).
+- Abweichung: Der Dialog „Assign deck list“ bleibt bis AP 4.1 und heißt jetzt „Assign copies
+  from a list“, denn bis zur Entnahmeliste ist er der einzige Weg, Kopien nach einer Liste
+  umzubuchen. Die Deckliste selbst importiert jetzt der Editor.
 
 ### AP 3.2 Kategorien und Ansichten · M–L
 - Kategorien anlegen, umbenennen und sortieren. Jede Karte hat eine Hauptkategorie und
@@ -400,7 +423,6 @@ price_snapshot      Preisverlauf
 
 | Frage | Empfehlung | Spätestens vor |
 |---|---|---|
-| Zählen Snow-Covered-Länder und Wastes auch als Standardland? | Ja, alles mit dem Supertyp „Basic“. Nach dieser Regel dürfen sie auch beliebig oft ins Deck. | AP 3.1 |
 | Welche Kategorie-Vorlagen je Format? | Mit Commander und 60-Karten-Constructed starten. | AP 3.2 |
 | Sollen Proxies im Deck beim Bauen automatisch gegen echte Karten getauscht werden, sobald eine frei ist? | Als Vorschlag in der Entnahmeliste anbieten, nicht automatisch. | AP 4.1 |
 | Behalte-Grenze für die Tauschliste | Einstellbar, Standard 1 je Karte. | AP 6.3 |
@@ -411,6 +433,7 @@ price_snapshot      Preisverlauf
 |---|---|---|
 | Auch im Code `binder` → `location` umbenennen oder nur in der Oberfläche? | Auch im Code und in der Datenbank (umgesetzt in AP 2.1). | 27.11.2026 |
 | Bleibt „ohne Ort“ erlaubt? | Ja, z. B. für frisch importierte Karten („Unassigned“). | 27.11.2026 |
+| Zählen Snow-Covered-Länder und Wastes auch als Standardland? | Ja, alles mit dem Supertyp „Basic“; sie dürfen auch beliebig oft ins Deck (umgesetzt in AP 3.1, ohne Einwände). | 28.11.2026 |
 
 ## Bewusst nicht geplant
 

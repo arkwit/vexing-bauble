@@ -166,7 +166,7 @@ export default function DeckListDialog({
       className="deck-list-modal"
       titleId="deck-list-title"
       eyebrow="FILL A LOCATION FROM A LIST"
-      title="Assign deck list"
+      title="Assign copies from a list"
       busy={busy}
       onClose={onClose}
     >

@@ -234,6 +234,40 @@ export function summarizeDeck(
   };
 }
 
+/** The short status of a row, e.g. "in deck", "in Binder", "2 not owned". */
+export function statusLabel(row: DeckRow) {
+  const first = row.sources.find((source) =>
+    row.status === "elsewhere" ? source.kind === "deck" || source.kind === "lent" : true
+  );
+  switch (row.status) {
+    case "basic":
+      return row.inDeck > 0 ? `${row.inDeck} in deck` : "basic land";
+    case "in-deck":
+      return "in deck";
+    case "missing":
+      return row.notOwned === row.quantity ? "not owned" : `${row.notOwned} not owned`;
+    default:
+      if (!first) {
+        return "";
+      }
+      return first.kind === "unassigned"
+        ? "unassigned"
+        : first.kind === "lent"
+          ? first.name.replace(/^Lent/, "lent")
+          : `in ${first.name}`;
+  }
+}
+
+/** The status in full, for a tooltip. */
+export function statusTitle(row: DeckRow) {
+  if (row.isBasic) {
+    return "Basic lands are always available.";
+  }
+  const inDeck = `${row.inDeck} of ${row.quantity} in the deck`;
+  const sources = describeSources(row);
+  return sources ? `${inDeck} · ${sources}` : inDeck;
+}
+
 /** "2 in Binder · 1 in deck Hobbit": where a row's lacking copies are. */
 export function describeSources(row: Pick<DeckRow, "sources" | "notOwned">) {
   const parts = row.sources.map((source) => {

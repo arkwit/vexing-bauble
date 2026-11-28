@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import type { DeckEntryView, DeckView, Location } from "./actions";
-import { describeSources, isBasicLand, summarizeDeck } from "./deck-view";
+import {
+  describeSources,
+  isBasicLand,
+  statusLabel,
+  statusTitle,
+  summarizeDeck,
+} from "./deck-view";
 import { makeCard, makeCopy, makePrinting } from "./test-fixtures";
 
 function entry(id: number, cardId: number, quantity: number, extra: Partial<DeckEntryView> = {}): DeckEntryView {
@@ -179,15 +185,17 @@ describe("where lacking copies could come from", () => {
     );
 
     assert.deepEqual(
-      Object.values(rows).map((row) => [row.id, row.status, describeSources(row)]),
+      Object.values(rows).map((row) => [row.id, row.status, describeSources(row), statusLabel(row)]),
       [
-        [1, "missing", "1 not owned"],
-        [2, "available", "1 in Binder · 1 unassigned"],
-        [3, "in-deck", ""],
-        [4, "elsewhere", "1 in Binder · 1 in deck Hobbit"],
-        [5, "basic", ""],
+        [1, "missing", "1 not owned", "not owned"],
+        [2, "available", "1 in Binder · 1 unassigned", "in Binder"],
+        [3, "in-deck", "", "in deck"],
+        [4, "elsewhere", "1 in Binder · 1 in deck Hobbit", "in Hobbit"],
+        [5, "basic", "", "basic land"],
       ]
     );
+    assert.equal(statusTitle(rows[4]), "0 of 2 in the deck · 1 in Binder · 1 in deck Hobbit");
+    assert.equal(statusTitle(rows[5]), "Basic lands are always available.");
   });
 });
 

@@ -9,24 +9,13 @@ import {
   type LocationName,
 } from "./collection-export";
 import Modal from "./components/modal";
+import { saveFile } from "./save-file";
 
 type ExportDialogProps = {
   collection: Card[];
   locations: LocationName[];
   onClose: () => void;
 };
-
-function saveFile(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  // Revoking right away can cancel a large download in some browsers.
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 
 function fileNameFrom(disposition: string | null) {
   return /filename="?([^";]+)"?/i.exec(disposition ?? "")?.[1];

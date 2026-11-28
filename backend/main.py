@@ -889,6 +889,7 @@ def scryfall_search(
                 "id": card.latest_scryfall_id or card.oracle_id,
                 "oracle_id": card.oracle_id,
                 "name": card.name,
+                "type_line": card.type_line,
                 "set": card.latest_set_code or "",
                 "set_name": card.latest_set_name or "",
                 "collector_number": card.latest_collector_number or "",

@@ -10,6 +10,7 @@ type HistoryViewProps = {
 
 const ACTION_ICONS: Record<string, string> = {
   add: "+",
+  deck_import: "≡",
   edit: "✎",
   delete: "×",
   import: "↑",

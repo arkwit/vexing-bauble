@@ -5,6 +5,13 @@ import type { ScryfallCard } from "@/types/scryfall";
 import type { CardMatch, DeckImportInput } from "./actions";
 import type { DeckListLine, DeckListText } from "./deck-list";
 
+/** Not a token, emblem or art-series card ("Card // Card"): what belongs in
+ * a deck list. As backend/card_names.py, _is_real_card. */
+export function isDeckCard(typeLine: string | null | undefined) {
+  const types = (typeLine ?? "").split(" — ")[0].split(/\s+/);
+  return !(types.includes("Token") || types.includes("Emblem") || types[0] === "Card");
+}
+
 /** Owned copies per printing id of the card with this Oracle id. */
 export function ownedCounts(collection: Card[], oracleId: string | null | undefined) {
   const counts = new Map<number, number>();
@@ -70,8 +77,10 @@ export interface DeckImportPlan {
   notFound: DeckListLine[];
   /** Found, but in another printing than the one listed. */
   otherPrinting: ImportRow[];
-  /** Cards to import. */
+  /** Cards to import... */
   cards: number;
+  /** ...of which this many count towards the deck (not Sideboard etc.). */
+  counting: number;
 }
 
 /** What importing `list` does, given what POST /cards/resolve found for its
@@ -94,6 +103,11 @@ export function planDeckImport(
   const used = new Set(
     found.flatMap((row) => row.line.categories.map((name) => name.toLocaleLowerCase()))
   );
+  const counts = new Map(
+    list.categories.map((category) => [category.name.toLocaleLowerCase(), category.countsInDeck])
+  );
+  const countsInDeck = (line: DeckListLine) =>
+    line.categories.length === 0 || (counts.get(line.categories[0].toLocaleLowerCase()) ?? true);
   return {
     input: {
       replace,
@@ -115,5 +129,8 @@ export function planDeckImport(
     notFound,
     otherPrinting: found.filter((row) => row.match.listed_printing_missing),
     cards: found.reduce((total, row) => total + row.line.quantity, 0),
+    counting: found
+      .filter((row) => countsInDeck(row.line))
+      .reduce((total, row) => total + row.line.quantity, 0),
   };
 }

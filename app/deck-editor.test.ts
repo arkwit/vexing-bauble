@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { ScryfallCard } from "@/types/scryfall";
 import type { CardMatch } from "./actions";
 import {
+  isDeckCard,
   ownedCounts,
   ownedPrintingScryfallId,
   planDeckImport,
@@ -51,12 +52,27 @@ test("owned printings come first, the most copies first, then the newest", () =>
   assert.equal(ownedPrintingScryfallId(COLLECTION, "oracle-unknown"), null);
 });
 
+test("tokens, emblems and art cards stay out of deck lists", () => {
+  assert.deepEqual(
+    [
+      "Legendary Creature — Phyrexian Angel Horror",
+      "Instant // Instant",
+      "Card // Card",
+      "Token Creature — Elemental",
+      "Emblem — Ajani",
+      null,
+    ].map(isDeckCard),
+    [true, true, false, false, false, true]
+  );
+});
+
 test("an import plan leaves out unknown cards and categories nobody uses", () => {
   const list = readDeckList(
     [
       "1x Sol Ring (c99) 1 [Ramp]",
       "2x Lightning Bolt [Burn,Instants]",
       "1x Not A Card [Maybeboard{noDeck}{noPrice}]",
+      "1x Opt [Sideboard]",
     ].join("\n")
   );
   const card = (id: number, name: string) => ({
@@ -75,6 +91,7 @@ test("an import plan leaves out unknown cards and categories nobody uses", () =>
     },
     { card: card(1, "Lightning Bolt"), printing: null, printing_source: null, listed_printing_missing: false },
     { card: null, printing: null, printing_source: null, listed_printing_missing: false },
+    { card: card(3, "Opt"), printing: null, printing_source: null, listed_printing_missing: false },
   ];
 
   const plan = planDeckImport(list, matches, true);
@@ -85,13 +102,15 @@ test("an import plan leaves out unknown cards and categories nobody uses", () =>
       { name: "Ramp", counts_in_deck: true, counts_in_price: true },
       { name: "Burn", counts_in_deck: true, counts_in_price: true },
       { name: "Instants", counts_in_deck: true, counts_in_price: true },
+      { name: "Sideboard", counts_in_deck: false, counts_in_price: false },
     ],
     entries: [
       { card_id: 7, printing_id: 70, quantity: 1, categories: ["Ramp"] },
       { card_id: 1, printing_id: null, quantity: 2, categories: ["Burn", "Instants"] },
+      { card_id: 3, printing_id: null, quantity: 1, categories: ["Sideboard"] },
     ],
   });
-  assert.equal(plan.cards, 3);
+  assert.deepEqual([plan.cards, plan.counting], [4, 3]);
   assert.deepEqual(plan.notFound.map((line) => line.name), ["Not A Card"]);
   assert.deepEqual(plan.otherPrinting.map((row) => row.line.name), ["Sol Ring"]);
 });

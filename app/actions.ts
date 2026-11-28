@@ -152,6 +152,10 @@ async function backendFetch<T>(
     throw new Error(`${operation} failed (HTTP ${response.status}): ${message}`);
   }
 
+  // 204 No Content (e.g. deleting a deck entry) has no body to parse.
+  if (response.status === 204) {
+    return undefined as T;
+  }
   return response.json();
 }
 

@@ -2421,8 +2421,9 @@ export default function CollectionManager({
             className="secondary-button deck-list-button"
             onClick={() => setDeckListOpen(true)}
             disabled={busy}
+            title="Move copies you own into a location, following a card list"
           >
-            Assign deck list
+            Assign copies from a list
           </button>
           <button
             className="primary-button add-button"
@@ -2605,7 +2606,11 @@ export default function CollectionManager({
       )}
 
       {isCollectionView && activeLocation?.kind === "deck" && (
-        <DeckListView deckId={activeLocation.id} collection={collection} />
+        <DeckListView
+          deckId={activeLocation.id}
+          collection={collection}
+          locations={locations}
+        />
       )}
 
       {isCollectionView && activeLocation?.kind === "lent" && (
