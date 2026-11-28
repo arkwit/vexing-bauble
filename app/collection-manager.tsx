@@ -68,6 +68,7 @@ import { describeLoan, formatLoanDate, lendNotice } from "./loans";
 import LocationOptions from "./components/location-options";
 import ConvertToDeck from "./convert-to-deck";
 import DeckConflictsView from "./deck-conflicts-view";
+import PrintView from "./print-view";
 import DeckListView from "./deck-list-view";
 import { deckStatuses, type DeckStatus } from "./deck-status";
 import ExportDialog from "./export-dialog";
@@ -1155,7 +1156,8 @@ export default function CollectionManager({
   const isDashboard = selectedLocationView === "dashboard";
   const isHistory = selectedLocationView === "history";
   const isConflicts = selectedLocationView === "conflicts";
-  const isCollectionView = !isDashboard && !isHistory && !isConflicts;
+  const isPrint = selectedLocationView === "print";
+  const isCollectionView = !isDashboard && !isHistory && !isConflicts && !isPrint;
   const visiblePrintings = useMemo(() => {
     const terms = printingQuery
       .trim()
@@ -2397,6 +2399,14 @@ export default function CollectionManager({
               <span aria-hidden="true">⇄</span>
               Deck conflicts
             </Link>
+            <Link
+              className={`side-navigation-link${isPrint ? " selected" : ""}`}
+              href="/print"
+              aria-current={isPrint ? "page" : undefined}
+            >
+              <span aria-hidden="true">⎙</span>
+              Print proxies
+            </Link>
             <p className="side-navigation-label side-navigation-locations">
               LOCATIONS
             </p>
@@ -2449,7 +2459,9 @@ export default function CollectionManager({
                 ? "History"
                 : isConflicts
                   ? "Deck conflicts"
-                  : activeLocation?.name ?? activeLocationName}
+                  : isPrint
+                    ? "Print proxies"
+                    : activeLocation?.name ?? activeLocationName}
           </h1>
           <p className="hero-description">
             {isDashboard
@@ -2458,6 +2470,8 @@ export default function CollectionManager({
                 ? "Every change to your copies and locations, and the way back."
                 : isConflicts
                   ? "Cards several decks want, and what is missing to have them all built at once."
+                  : isPrint
+                    ? "Cards at their real size, nine to a page, to cut out and sleeve."
                   : activeLocation?.kind === "deck"
                   ? "The deck list, and the copies that are in the deck."
                   : activeLocation?.kind === "lent"
@@ -2684,6 +2698,8 @@ export default function CollectionManager({
           locations={locations}
         />
       )}
+
+      {isPrint && <PrintView collection={collection} />}
 
       {isCollectionView && activeLocation?.kind === "deck" && (
         <DeckListView

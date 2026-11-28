@@ -51,7 +51,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 4.2 | Deck zerlegen (Rückräumliste) | S–M | 4.1 | ✓ |
 | 4.3 | Deck-Status und Konfliktübersicht | M | 4.1 | ✓ |
 | **5** | **Proxies drucken** | | | |
-| 5.1 | Druckansicht | M | – (jederzeit vorziehbar) | |
+| 5.1 | Druckansicht | M | – (jederzeit vorziehbar) | ✓ |
 | 5.2 | Druckaufträge aus der App | S–M | 5.1, 4.3 | |
 | **6** | **Wert und Handel** | | | |
 | 6.1 | Preisverlauf | M | 0.2 | |
@@ -462,6 +462,24 @@ price_snapshot      Preisverlauf
   Drucker die Größe exakt einhält.
 - Hat keine Voraussetzungen und kann jederzeit vorgezogen werden.
 - **Fertig, wenn** ein ausgedrucktes Blatt deckungsgleich mit einer echten Karte ist.
+- Umgesetzt: Seite „Print proxies“ (`/print`, `app/print-view.tsx`, Logik in
+  `app/print-sheet.ts`). Karten kommen per Katalogsuche (der Druck, von dem du die meisten
+  Kopien hast, sonst der neueste) oder als eingefügte Liste dazu („4 Lightning Bolt“, auch
+  mit Set und Nummer); je Karte Anzahl und anderer Druck. Liste und Einstellungen bleiben
+  in diesem Browser (AP 5.2 füllt dieselbe Liste).
+- Papier A4 oder Letter, Abstand 0 bis zu dem Wert, der 5 mm Rand lässt (A4 5,5 mm,
+  Letter 2,5 mm), Schnittmarken an jeder Kartenkante im Rand. Vorschau der Seiten.
+- Bilder: Scryfalls `png` (etwa 745 × 1040, rund 300 dpi), abgeleitet aus der gespeicherten
+  `normal`-URL (`POST /proxies/cards`); die runden, durchsichtigen Ecken werden schwarz
+  gefüllt. Doppelseitige Karten (transform, modal_dfc, reversible_card, Art Series,
+  doppelseitige Tokens) kommen als Vorder- und Rückseite; das Katalog-Update merkt sich
+  dafür, wie viele Seiten ein eigenes Bild haben.
+- „Print...“ lädt erst alle Bilder, dann öffnet sich der Druckdialog des Browsers (auch
+  „Als PDF speichern“). „Print a test page“: ein Rahmen von 63 × 88 mm und zwei Lineale
+  von 100 mm.
+- Im Browser geprüft (Chrome, als PDF): A4, die erste Karte bei 10,5/16,5 mm und genau
+  63 × 88 mm groß, eine Seite ohne leeres Zusatzblatt. Der Ausdruck auf deinem Drucker
+  mit einer echten Karte steht noch aus.
 
 ### AP 5.2 Druckaufträge aus der App · S–M
 - „Drucken“ aus: fehlenden Karten eines Decks (ohne Standardländer), der

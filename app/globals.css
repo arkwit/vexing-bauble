@@ -6245,3 +6245,294 @@ a:focus-visible {
     flex-direction: column;
   }
 }
+
+/* Print proxies (AP 5.1): the page, its preview and the printout. */
+.print-view {
+  display: grid;
+  gap: 24px;
+}
+
+.print-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+  gap: 16px;
+  align-items: start;
+}
+
+.print-list-panel,
+.print-settings-panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0c120e;
+}
+
+.print-list-panel h2,
+.print-settings-panel h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.print-list-panel > .text-button {
+  justify-self: start;
+}
+
+.print-list-paste {
+  display: grid;
+  gap: 8px;
+}
+
+.print-list-paste label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.print-list-paste textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--paper);
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  resize: vertical;
+}
+
+.print-list-paste-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.print-items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.print-items li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto 64px auto;
+  grid-template-areas: "art name printing quantity remove";
+  gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.print-items li:last-child {
+  border-bottom: 0;
+}
+
+.print-items li.missing {
+  color: var(--muted);
+}
+
+.print-item-art {
+  grid-area: art;
+}
+
+.print-item-name {
+  grid-area: name;
+}
+
+.print-item-printing {
+  grid-area: printing;
+  min-width: 0;
+}
+
+.print-items li > input {
+  grid-area: quantity;
+}
+
+.print-items li > .icon-button {
+  grid-area: remove;
+}
+
+.print-item-art img,
+.print-item-art .card-placeholder {
+  width: 36px;
+  height: auto;
+  aspect-ratio: 63 / 88;
+  display: block;
+  border-radius: 3px;
+}
+
+.print-item-name {
+  display: grid;
+  min-width: 0;
+}
+
+.print-item-name strong,
+.print-item-name small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.print-item-name small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.print-items select {
+  max-width: 220px;
+}
+
+.print-items input[type="number"],
+.print-setting input[type="number"] {
+  width: 64px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.print-setting {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.print-setting select {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.print-setting-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+
+.print-summary {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.print-summary strong {
+  color: var(--ink);
+}
+
+.print-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.print-settings-panel .import-description {
+  margin: 0;
+}
+
+/* The preview: real pages, at a fraction of their size. */
+.print-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.print-preview figure {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.print-preview .print-page {
+  zoom: 0.42;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.5);
+}
+
+.print-preview figcaption {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.print-page {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+}
+
+/* Scryfall's images have transparent round corners; black fills them, as
+   most cards have a black border. */
+.print-card {
+  position: absolute;
+  width: 63mm;
+  height: 88mm;
+  display: block;
+  background: #000;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.print-marks,
+.print-test {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+}
+
+.print-marks line,
+.print-test line,
+.print-test rect {
+  fill: none;
+  stroke: #000;
+  stroke-width: 0.2;
+}
+
+.print-test text {
+  fill: #000;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Only on the way to the printer. */
+.print-output {
+  display: none;
+}
+
+@media print {
+  html:has(body > .print-output),
+  body:has(> .print-output) {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  body:has(> .print-output) > :not(.print-output) {
+    display: none !important;
+  }
+
+  .print-output {
+    display: block;
+  }
+
+  .print-output .print-page + .print-page {
+    break-before: page;
+  }
+}
+
+@media (max-width: 820px) {
+  .print-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .print-items li {
+    grid-template-columns: 36px minmax(0, 1fr) 64px auto;
+    grid-template-areas:
+      "art name quantity remove"
+      "art printing printing printing";
+  }
+}
