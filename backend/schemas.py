@@ -427,3 +427,28 @@ class CardMatch(SQLModel):
     printing_source: Literal["listed", "owned", "latest"] | None = None
     # The line names a printing the catalog lacks; another one stands in.
     listed_printing_missing: bool = False
+
+
+class ProxyCardsRequest(SQLModel):
+    printing_ids: list[int] = Field(min_length=1, max_length=2000)
+
+
+class ProxyFace(SQLModel):
+    name: str
+    # Scryfall's png size, some 300 dpi at the card's real size.
+    image_uri: str
+    # Scryfall's normal size, for showing on screen.
+    preview_uri: str
+
+
+class ProxyCard(SQLModel):
+    printing_id: int
+    card_id: int
+    oracle_id: str
+    card_name: str
+    set_code: str
+    set_name: str | None = None
+    collector_number: str
+    # One per face to print: two for a double-faced card, none without an
+    # image.
+    faces: list[ProxyFace]

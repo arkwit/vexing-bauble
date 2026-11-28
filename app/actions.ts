@@ -629,3 +629,32 @@ export async function lendCopies(
 export async function returnLoan(locationId: number): Promise<{ message: string }> {
   return backendFetch(`/locations/${locationId}/return`, { method: "POST" });
 }
+
+export interface ProxyFace {
+  name: string;
+  /** Scryfall's png size, some 300 dpi at the card's real size. */
+  image_uri: string;
+  /** Scryfall's normal size, for the screen. */
+  preview_uri: string;
+}
+
+export interface ProxyCard {
+  printing_id: number;
+  card_id: number;
+  oracle_id: string;
+  card_name: string;
+  set_code: string;
+  set_name: string | null;
+  collector_number: string;
+  /** Two for a double-faced card; none without an image. */
+  faces: ProxyFace[];
+}
+
+/** What to print for each printing; those the catalog lacks are left out. */
+export async function getProxyCards(printingIds: number[]): Promise<ProxyCard[]> {
+  return backendFetch("/proxies/cards", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ printing_ids: printingIds }),
+  });
+}

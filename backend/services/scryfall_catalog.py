@@ -107,7 +107,16 @@ def card_filter_data(card_data: dict[str, Any]) -> dict[str, Any]:
 
 
 def printing_filter_data(card_data: dict[str, Any]) -> dict[str, Any]:
-    return _pick_filter_fields(card_data, PRINTING_FILTER_FIELDS)
+    filter_data = _pick_filter_fields(card_data, PRINTING_FILTER_FIELDS)
+    # Double-faced cards have an image per face instead of one for the card;
+    # printing proxies needs to know (proxies.py).
+    if not card_data.get("image_uris"):
+        face_images = sum(
+            1 for face in card_data.get("card_faces") or [] if face.get("image_uris")
+        )
+        if face_images:
+            filter_data["face_images"] = face_images
+    return filter_data
 
 
 def oracle_identity(card_data: dict[str, Any]) -> dict[str, Any] | None:

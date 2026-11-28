@@ -488,6 +488,8 @@ class ScryfallFilterMetadataTests(unittest.TestCase):
                 "set_name": "Test Set",
                 "finishes": ["nonfoil", "foil"],
                 "prices": {"eur": "1.25"},
+                # The image is the face's, not the card's.
+                "face_images": 1,
             },
         )
 

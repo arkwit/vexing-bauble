@@ -18,6 +18,7 @@ import activity
 import card_names
 import decks
 import locations
+import proxies
 from backup import create_backup_archive
 from database import create_db_and_tables, get_session
 from models import (
@@ -196,6 +197,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 app.include_router(decks.router)
 app.include_router(card_names.router)
+app.include_router(proxies.router)
 
 
 # app.get(adress) -> handle GET request to adress
