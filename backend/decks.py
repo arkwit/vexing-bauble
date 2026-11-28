@@ -15,6 +15,7 @@ was. Editing single entries or categories is not logged.
 """
 
 import re
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -49,7 +50,11 @@ from schemas import (
     DeckImportResult,
     DeckRead,
     EntryCategory,
+    ProxyCopies,
 )
+
+# The finish of printed proxies (as in services/pricing.py: worth nothing).
+PROXY_FINISH = "Paper/Proxy"
 
 # New categories of these names count neither towards the deck nor its price,
 # as in Archidekt (and app/deck-list.ts, BOARDS).
@@ -657,6 +662,41 @@ def build_deck(deck_id: int, data: DeckBuild, session: Session = Depends(get_ses
     if swap_out:
         summary += f"; {copies_text(len(swap_out))} it replaces went back"
     activity.record(session, "deck_build", summary, updated=changes)
+    session.commit()
+    return {"message": summary}
+
+
+@router.post("/{deck_id}/proxies")
+def add_proxies(deck_id: int, data: ProxyCopies, session: Session = Depends(get_session)):
+    """Puts printed proxies into the deck (AP 5.2): new copies with the
+    finish "Paper/Proxy", worth nothing, without a storage location to go
+    back to. One History entry; undo deletes them."""
+    deck = get_deck(session, deck_id)
+    printing_ids = {item.printing_id for item in data.items}
+    known = set(session.exec(select(Printing.id).where(col(Printing.id).in_(printing_ids))).all())
+    if known != printing_ids:
+        raise HTTPException(status_code=404, detail="One or more printings were not found.")
+    created = [
+        OwnedCopy(
+            printing_id=item.printing_id,
+            location_id=deck.id,
+            condition="Near Mint",
+            finish=PROXY_FINISH,
+            language="English",
+            purchase_price=Decimal("0"),
+        )
+        for item in data.items
+        for _ in range(item.quantity)
+    ]
+    session.add_all(created)
+    session.flush()
+    summary = activity.summarize(
+        session,
+        [copy.printing_id for copy in created],
+        "Put",
+        f" into {deck.name} as {'a proxy' if len(created) == 1 else 'proxies'}",
+    )
+    activity.record(session, "add", summary, created=created)
     session.commit()
     return {"message": summary}
 

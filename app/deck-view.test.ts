@@ -138,6 +138,32 @@ describe("summarizeDeck", () => {
     );
   });
 
+  test("real copies go to the main deck first; proxies show as such", () => {
+    const withProxy: DeckView = {
+      ...deck([
+        entry(1, 1, 1, { categories: primary(40) }),
+        entry(2, 1, 1),
+      ]),
+      categories: [{ id: 40, name: "Sideboard", position: 1, counts_in_deck: false, counts_in_price: true }],
+      copy_ids: [1, 2],
+    };
+    const collection = [
+      makeCard(1, "Card 1", [
+        makePrinting(1, "tst", "1", [makeCopy(1, 9, { finish: "Paper/Proxy" }), makeCopy(2, 9)]),
+      ]),
+    ];
+
+    const rows = summarizeDeck(withProxy, collection).groups.flatMap((group) => group.rows);
+
+    assert.deepEqual(
+      rows.map((row) => [row.id, row.inDeck, row.proxies, statusLabel(row), statusTitle(row)]),
+      [
+        [1, 1, 1, "proxy in deck", "1 of 1 in the deck, a proxy"],
+        [2, 1, 0, "in deck", "1 of 1 in the deck"],
+      ]
+    );
+  });
+
   test("the sideboard counts neither as listed nor as missing", () => {
     const summary = summarizeDeck(deck([entry(1, 2, 4, { categories: primary(20) })]), COLLECTION);
 

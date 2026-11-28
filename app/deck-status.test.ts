@@ -79,8 +79,8 @@ test("conflicts: cards several decks want, and what is missing to build them all
   // To buy or print: shared or not, never a basic land, nor a card you only
   // lent out: that one you ask back for.
   assert.deepEqual(overview.shortages, [
-    { name: "Black Lotus", quantity: 1 },
-    { name: "Counterspell", quantity: 1 },
+    { cardId: 9, name: "Black Lotus", quantity: 1 },
+    { cardId: 4, name: "Counterspell", quantity: 1 },
   ]);
   assert.deepEqual(overview.getBack, [{ name: "Arcane Signet", quantity: 1, borrowers: ["Max"] }]);
   assert.equal(overview.missing, 3);
@@ -93,6 +93,6 @@ test("only what the lent copies cannot cover is to buy", () => {
 
   // Four wanted, one usable, one lent: get one back, buy two.
   assert.deepEqual(overview.getBack, [{ name: "Arcane Signet", quantity: 1, borrowers: ["Max"] }]);
-  assert.deepEqual(overview.shortages, [{ name: "Arcane Signet", quantity: 2 }]);
+  assert.deepEqual(overview.shortages, [{ cardId: 2, name: "Arcane Signet", quantity: 2 }]);
   assert.equal(overview.missing, 3);
 });

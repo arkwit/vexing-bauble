@@ -117,6 +117,45 @@ def _listed_printing(
     )
 
 
+# Printings not to play with: gold-bordered, anniversary and oversized cards,
+# tokens and the like, and online-only ones.
+NOT_FOR_PLAY = {"memorabilia", "token", "minigame", "alchemy", "treasure_chest"}
+
+
+def for_play(printing: Printing) -> bool:
+    data = printing.filter_data or {}
+    games = data.get("games")
+    return not (
+        data.get("oversized")
+        or data.get("digital")
+        or (isinstance(games, list) and "paper" not in games)
+        or data.get("set_type") in NOT_FOR_PLAY
+    )
+
+
+def latest_printings(session: Session, cards: list[Card]) -> dict[int, Printing]:
+    """Each card's latest printing to play with (paper, card-sized, not a
+    collector's piece), else its latest one at all."""
+    printings: dict[int, list[Printing]] = {}
+    for printing in session.exec(
+        select(Printing)
+        .where(col(Printing.card_id).in_([card.id for card in cards]))
+        .order_by(col(Printing.released_at).desc(), Printing.id)
+    ).all():
+        printings.setdefault(printing.card_id, []).append(printing)
+    result = {}
+    for card in cards:
+        candidates = printings.get(card.id, [])
+        latest = next((p for p in candidates if p.scryfall_id == card.latest_scryfall_id), None)
+        if latest is not None and for_play(latest):
+            result[card.id] = latest
+            continue
+        chosen = next((p for p in candidates if for_play(p)), latest)
+        if chosen is not None:
+            result[card.id] = chosen
+    return result
+
+
 def resolve(session: Session, lines: list[CardNameQuery]) -> list[CardMatch]:
     index = name_index(session)
     card_ids = {line_index: index.find(line.name) for line_index, line in enumerate(lines)}
@@ -135,6 +174,7 @@ def resolve(session: Session, lines: list[CardNameQuery]) -> list[CardMatch]:
         .order_by(func.count(OwnedCopy.id).desc(), Printing.id)
     ).all():
         owned.setdefault(card_id, printing_id)
+    latest = latest_printings(session, [card for card in cards.values() if card.id not in owned])
 
     results = []
     for line_index, line in enumerate(lines):
@@ -148,11 +188,8 @@ def resolve(session: Session, lines: list[CardNameQuery]) -> list[CardMatch]:
             source, missing = ("listed", False) if printing else (None, True)
         if printing is None and card.id in owned:
             printing, source = session.get(Printing, owned[card.id]), "owned"
-        if printing is None and card.latest_scryfall_id:
-            printing = session.exec(
-                select(Printing).where(Printing.scryfall_id == card.latest_scryfall_id)
-            ).first()
-            source = "latest" if printing else None
+        if printing is None and card.id in latest:
+            printing, source = latest[card.id], "latest"
         results.append(
             CardMatch(
                 card=ResolvedCard(

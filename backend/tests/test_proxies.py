@@ -3,6 +3,7 @@ import unittest
 from models import Card, Printing
 from services.scryfall_catalog import printing_filter_data
 from support import ApiTestCase
+from test_locations import LocationTestCase
 
 SCRYFALL = "https://cards.scryfall.io/normal/front/0/0/{}.jpg?1783906558"
 
@@ -124,6 +125,47 @@ class FaceImageTests(unittest.TestCase):
 
         self.assertEqual(printing_filter_data(two_faces)["face_images"], 2)
         self.assertNotIn("face_images", printing_filter_data(one_image))
+
+
+class ProxiesIntoDeckTests(LocationTestCase):
+    def put(self, deck_id: int, items: list[dict], status: int = 200) -> dict:
+        response = self.client.post(f"/decks/{deck_id}/proxies", json={"items": items})
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def test_printed_proxies_go_into_the_deck_and_can_be_undone(self):
+        before = self.state()
+
+        result = self.put(self.deck, [{"printing_id": 1, "quantity": 2}])
+
+        self.assertEqual(result["message"], "Put 2 copies into Sauron as proxies: Lightning Bolt")
+        self.assertEqual(
+            [
+                (copy["finish"], copy["home_location_id"], float(copy["purchase_price"]))
+                for copy in self.client.get("/copies").json()
+                if copy["location_id"] == self.deck
+            ],
+            # Worth nothing, and no storage location to go back to.
+            [("Paper/Proxy", None, 0.0)] * 2,
+        )
+        latest = self.client.get("/activity").json()[0]
+        self.assertEqual(
+            (latest["action"], latest["summary"], latest["undo_effect"]),
+            ("add", result["message"], "Deletes the 2 copies it created."),
+        )
+        self.undo_latest()
+        self.assertEqual(self.state(), before)
+
+    def test_one_proxy(self):
+        result = self.put(self.deck, [{"printing_id": 1, "quantity": 1}])
+        self.assertEqual(result["message"], "Put Lightning Bolt (LEA #161) into Sauron as a proxy")
+
+    def test_only_into_a_deck_and_only_known_printings(self):
+        self.put(self.box, [{"printing_id": 1, "quantity": 1}], status=404)
+        self.put(self.deck, [{"printing_id": 999, "quantity": 1}], status=404)
+        self.put(self.deck, [], status=422)
+        self.put(self.deck, [{"printing_id": 1, "quantity": 0}], status=422)
+        self.assertEqual(self.client.get("/copies").json(), [])
 
 
 if __name__ == "__main__":

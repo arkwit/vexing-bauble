@@ -5,9 +5,9 @@
 // that can spare it first), else nothing: not owned, or lent out.
 import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { DeckCategoryView, DeckNeed, DeckView, Location } from "./actions";
-import { summarizeDeck, type DeckRow } from "./deck-view";
+import { PROXY_FINISH, summarizeDeck, type DeckRow } from "./deck-view";
 
-export const PROXY_FINISH = "Paper/Proxy";
+export { PROXY_FINISH };
 
 /** Copies of one version of a card in one place, free to take. */
 export interface BuildSource {

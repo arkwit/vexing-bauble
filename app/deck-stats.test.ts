@@ -88,7 +88,28 @@ test("price and ownership: basic lands are owned and never in the price of what 
     { total: Number(price.total.toFixed(2)), notOwned: Number(price.notOwned.toFixed(2)), unpriced: price.unpriced },
     { total: 4, notOwned: 1.2, unpriced: 1 }
   );
-  assert.deepEqual(ownership, { listed: 16, owned: 12, notOwned: 4, share: 0.75 });
+  assert.deepEqual(ownership, { listed: 16, owned: 12, proxies: 0, notOwned: 4, share: 0.75 });
+});
+
+test("proxies in the deck are not owned, and priced apart", () => {
+  const deck: DeckView = {
+    ...DECK,
+    entries: [
+      entry(1, "Sol Ring", 1, { type_line: "Artifact", price_eur: 1.5 }),
+      entry(7, "Myr Retriever", 1, { type_line: "Artifact Creature", price_eur: 0.3 }),
+      entry(8, "Opt", 1, { type_line: "Instant", price_eur: 0.2 }),
+    ],
+    copy_ids: [1, 2],
+  };
+  const collection = [
+    makeCard(1, "Sol Ring", [makePrinting(1, "tst", "1", [makeCopy(1, 9)])]),
+    makeCard(7, "Myr Retriever", [makePrinting(7, "tst", "7", [makeCopy(2, 9, { finish: "Paper/Proxy" })])]),
+  ];
+
+  const { price, ownership } = deckStats(summarizeDeck(deck, collection), deck.categories);
+
+  assert.deepEqual(ownership, { listed: 3, owned: 1, proxies: 1, notOwned: 1, share: 1 / 3 });
+  assert.deepEqual([price.proxies, price.notOwned], [0.3, 0.2]);
 });
 
 test("what you lack in the deck and what you lack beside it are priced apart", () => {

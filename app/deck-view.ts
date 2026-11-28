@@ -3,6 +3,9 @@
 import type { Card } from "@/types/card";
 import type { DeckEntryView, DeckView, Location } from "./actions";
 
+/** The finish of printed proxies (AP 5.2). */
+export const PROXY_FINISH = "Paper/Proxy";
+
 /** Where copies of a card are, outside this deck. */
 export interface CopySource {
   kind: "storage" | "unassigned" | "deck" | "lent";
@@ -23,6 +26,8 @@ export interface DeckRow extends DeckEntryView {
   /** Copies of this card in the deck: given to the entries that count towards
    * the deck first, then to Sideboard and the like, each in list order. */
   inDeck: number;
+  /** Of those, how many are proxies: real copies go first. */
+  proxies: number;
   /** Basic lands never count as missing (ROADMAP, Leitprinzip 6). */
   isBasic: boolean;
   /** Where the copies this entry lacks could come from, shared out between
@@ -119,12 +124,15 @@ export function summarizeDeck(
   { keepEmpty = false }: { keepEmpty?: boolean } = {}
 ): DeckSummary {
   const inDeck = new Set(deck.copy_ids);
-  const copiesByCard = new Map<number, number>();
+  // Copies of each card in the deck, real ones and proxies.
+  const copiesByCard = new Map<number, { real: number; proxies: number }>();
   for (const card of collection) {
     for (const printing of card.printings) {
       for (const copy of printing.copies) {
         if (inDeck.has(copy.id)) {
-          copiesByCard.set(card.id, (copiesByCard.get(card.id) ?? 0) + 1);
+          const copies = copiesByCard.get(card.id) ?? { real: 0, proxies: 0 };
+          copies[copy.finish === PROXY_FINISH ? "proxies" : "real"] += 1;
+          copiesByCard.set(card.id, copies);
         }
       }
     }
@@ -150,9 +158,11 @@ export function summarizeDeck(
       if (priority(entry) !== pass) {
         continue;
       }
-      const available = copiesByCard.get(entry.card_id) ?? 0;
-      const given = Math.min(available, entry.quantity);
-      copiesByCard.set(entry.card_id, available - given);
+      const copies = copiesByCard.get(entry.card_id) ?? { real: 0, proxies: 0 };
+      const real = Math.min(copies.real, entry.quantity);
+      const proxies = Math.min(copies.proxies, entry.quantity - real);
+      const given = real + proxies;
+      copiesByCard.set(entry.card_id, { real: copies.real - real, proxies: copies.proxies - proxies });
 
       const isBasic = isBasicLand(entry.type_line);
       let lacking = isBasic ? 0 : entry.quantity - given;
@@ -180,6 +190,7 @@ export function summarizeDeck(
       rows.set(entry.id, {
         ...entry,
         inDeck: given,
+        proxies,
         isBasic,
         sources,
         notOwned: lacking,
@@ -253,7 +264,11 @@ export function statusLabel(row: DeckRow) {
     case "basic":
       return row.inDeck > 0 ? `${row.inDeck} in deck` : "basic land";
     case "in-deck":
-      return "in deck";
+      return row.proxies === 0
+        ? "in deck"
+        : row.proxies === row.inDeck
+          ? `${row.proxies === 1 ? "proxy" : "proxies"} in deck`
+          : `in deck, ${row.proxies} ${row.proxies === 1 ? "proxy" : "proxies"}`;
     case "missing":
       return row.notOwned === row.quantity ? "not owned" : `${row.notOwned} not owned`;
     default:
@@ -273,7 +288,15 @@ export function statusTitle(row: DeckRow) {
   if (row.isBasic) {
     return "Basic lands are always available.";
   }
-  const inDeck = `${row.inDeck} of ${row.quantity} in the deck`;
+  const proxies =
+    row.proxies === 0
+      ? ""
+      : row.proxies === row.inDeck
+        ? row.proxies === 1
+          ? ", a proxy"
+          : ", all proxies"
+        : `, ${row.proxies} of them ${row.proxies === 1 ? "a proxy" : "proxies"}`;
+  const inDeck = `${row.inDeck} of ${row.quantity} in the deck${proxies}`;
   const sources = describeSources(row);
   return sources ? `${inDeck} · ${sources}` : inDeck;
 }

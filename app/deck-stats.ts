@@ -40,13 +40,18 @@ export interface DeckStats {
      * constructed sideboard; and how many. */
     notOwnedBeside: number;
     notOwnedBesideCards: number;
+    /** What the deck's proxies would cost as real cards. */
+    proxies: number;
     /** Cards without a known price, left out of all. */
     unpriced: number;
   };
   ownership: {
     listed: number;
-    /** Owned anywhere (also in other decks or lent); basic lands always. */
+    /** Owned anywhere (also in other decks or lent); basic lands always.
+     * Proxies in the deck are not. */
     owned: number;
+    /** Proxies in the deck standing in for cards (AP 5.2). */
+    proxies: number;
     notOwned: number;
     /** owned / listed, 0 to 1. */
     share: number;
@@ -94,8 +99,15 @@ export function deckStats(summary: DeckSummary, categories: DeckCategoryView[]):
   let lands = 0;
   let manaValues = 0;
   let nonland = 0;
-  const price = { total: 0, notOwned: 0, notOwnedBeside: 0, notOwnedBesideCards: 0, unpriced: 0 };
-  const ownership = { listed: 0, owned: 0, notOwned: 0, share: 1 };
+  const price = {
+    total: 0,
+    notOwned: 0,
+    notOwnedBeside: 0,
+    notOwnedBesideCards: 0,
+    proxies: 0,
+    unpriced: 0,
+  };
+  const ownership = { listed: 0, owned: 0, proxies: 0, notOwned: 0, share: 1 };
 
   for (const row of rows) {
     const category = mainOf(row);
@@ -108,6 +120,7 @@ export function deckStats(summary: DeckSummary, categories: DeckCategoryView[]):
         // notOwned is 0 for basic lands.
         if (inDeck) {
           price.notOwned += row.price_eur * row.notOwned;
+          price.proxies += row.price_eur * row.proxies;
         } else {
           price.notOwnedBeside += row.price_eur * row.notOwned;
           price.notOwnedBesideCards += row.notOwned;
@@ -120,6 +133,7 @@ export function deckStats(summary: DeckSummary, categories: DeckCategoryView[]):
 
     ownership.listed += row.quantity;
     ownership.notOwned += row.notOwned;
+    ownership.proxies += row.isBasic ? 0 : row.proxies;
     const cardTypes = frontTypes(row.type_line);
     for (const type of CARD_TYPES) {
       if (cardTypes.includes(type)) {
@@ -144,7 +158,7 @@ export function deckStats(summary: DeckSummary, categories: DeckCategoryView[]):
       pips[symbol] += row.quantity;
     }
   }
-  ownership.owned = ownership.listed - ownership.notOwned;
+  ownership.owned = ownership.listed - ownership.notOwned - ownership.proxies;
   ownership.share = ownership.listed ? ownership.owned / ownership.listed : 1;
 
   return {

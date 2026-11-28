@@ -452,3 +452,12 @@ class ProxyCard(SQLModel):
     # One per face to print: two for a double-faced card, none without an
     # image.
     faces: list[ProxyFace]
+
+
+class ProxyCopy(SQLModel):
+    printing_id: int
+    quantity: int = Field(ge=1, le=99)
+
+
+class ProxyCopies(SQLModel):
+    items: list[ProxyCopy] = Field(min_length=1, max_length=500)

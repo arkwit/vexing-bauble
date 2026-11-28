@@ -69,6 +69,36 @@ class ResolveTests(DeckTestCase):
             "printing_id": 1, "condition": "Near Mint", "finish": "Nonfoil", "language": "English"})
         self.assertEqual(printing(self.resolve(bolt)[0]), ("lea", "owned", False))
 
+    def test_the_latest_printing_to_play_with_not_an_oversized_or_gold_bordered_one(self):
+        with self.session() as session:
+            lotus = Card(oracle_id="oracle-lotus", name="Black Lotus", type_line="Artifact",
+                         latest_scryfall_id="Black Lotus-ovnt")
+            only_odd = Card(oracle_id="oracle-odd", name="Odd Card", type_line="Artifact",
+                            latest_scryfall_id="Odd Card-ovnt")
+            session.add_all([lotus, only_odd])
+            session.flush()
+            printing = lambda card, set_code, released, **data: Printing(  # noqa: E731
+                card_id=card.id, scryfall_id=f"{card.name}-{set_code}", set_code=set_code,
+                collector_number="1", released_at=released,
+                filter_data={"games": ["paper"], "set_type": "core", **data},
+            )
+            session.add_all([
+                printing(lotus, "lea", "1993-08-05"),
+                # A gold-bordered or anniversary card, an online one, an
+                # oversized one: newer, but not to play with.
+                printing(lotus, "30a", "2022-11-28", set_type="memorabilia"),
+                printing(lotus, "vma", "2014-06-16", digital=True, games=["mtgo"]),
+                printing(lotus, "ovnt", "2023-12-08", set_type="memorabilia", oversized=True),
+                printing(only_odd, "ovnt", "2023-12-08", oversized=True),
+            ])
+            session.commit()
+
+        lotus, odd = self.resolve({"name": "Black Lotus"}, {"name": "Odd Card"})
+
+        self.assertEqual((lotus["printing"]["set_code"], lotus["printing_source"]), ("lea", "latest"))
+        # Without a printing to play with, the latest one still.
+        self.assertEqual(odd["printing"]["set_code"], "ovnt")
+
     def test_names_wait_for_the_catalog(self):
         # A catalog still loading would call cards missing that are not.
         scryfall_catalog._catalog_status["status"] = "downloading"

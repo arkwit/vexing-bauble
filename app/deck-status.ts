@@ -73,7 +73,7 @@ export interface ConflictOverview {
   shared: ConflictRow[];
   /** Everything missing to build all decks at once, shared or not, that no
    * lent copy covers: a list to buy or print. */
-  shortages: { name: string; quantity: number }[];
+  shortages: { cardId: number; name: string; quantity: number }[];
   /** Missing copies you only lent out: ask for them back. */
   getBack: { name: string; quantity: number; borrowers: string[] }[];
   missing: number;
@@ -139,7 +139,7 @@ export function deckConflicts(
       .sort((a, b) => b.short - a.short || a.name.localeCompare(b.name)),
     shortages: all
       .filter((row) => row.short - onLoan(row) > 0)
-      .map((row) => ({ name: row.name, quantity: row.short - onLoan(row) })),
+      .map((row) => ({ cardId: row.cardId, name: row.name, quantity: row.short - onLoan(row) })),
     getBack: all
       .filter((row) => onLoan(row) > 0)
       .map((row) => ({ name: row.name, quantity: onLoan(row), borrowers: row.borrowers })),

@@ -650,6 +650,19 @@ export interface ProxyCard {
   faces: ProxyFace[];
 }
 
+/** Puts printed proxies into a deck as copies ("Paper/Proxy", 0 €); one
+ * History entry. */
+export async function addProxiesToDeck(
+  deckId: number,
+  items: { printing_id: number; quantity: number }[]
+): Promise<{ message: string }> {
+  return backendFetch(`/decks/${deckId}/proxies`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items }),
+  });
+}
+
 /** What to print for each printing; those the catalog lacks are left out. */
 export async function getProxyCards(printingIds: number[]): Promise<ProxyCard[]> {
   return backendFetch("/proxies/cards", {
