@@ -365,6 +365,18 @@ class DeckNeed(SQLModel):
     quantity: int
 
 
+class TakeApartCopy(SQLModel):
+    copy_id: int
+    # A storage location (usually the copy's home), or None: unassigned.
+    location_id: int | None = None
+
+
+class DeckTakeApart(SQLModel):
+    copies: list[TakeApartCopy] = Field(min_length=1, max_length=2000)
+    # Only what the list no longer needs ("Tidy up"); for the History's words.
+    tidy: bool = False
+
+
 class DeckBuild(SQLModel):
     # Copies to put into the deck, from storage, unassigned or other decks.
     copy_ids: list[int] = Field(default_factory=list, max_length=2000)

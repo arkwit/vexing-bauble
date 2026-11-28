@@ -37,6 +37,7 @@ from schemas import (
     CategoryOrder,
     DeckBuild,
     DeckNeed,
+    DeckTakeApart,
     DeckCategoryCreate,
     DeckCategoryRead,
     DeckCategoryUpdate,
@@ -642,6 +643,52 @@ def build_deck(deck_id: int, data: DeckBuild, session: Session = Depends(get_ses
     if swap_out:
         summary += f"; {copies_text(len(swap_out))} it replaces went back"
     activity.record(session, "deck_build", summary, updated=changes)
+    session.commit()
+    return {"message": summary}
+
+
+@router.post("/{deck_id}/take-apart")
+def take_apart(deck_id: int, data: DeckTakeApart, session: Session = Depends(get_session)):
+    """Puts copies from the deck back (AP 4.2): each into the storage location
+    given, usually its home, or unassigned. The deck and its list stay. One
+    History entry; undo puts them back into the deck, homes and all."""
+    deck = get_deck(session, deck_id)
+    copy_ids = [item.copy_id for item in data.copies]
+    if len(set(copy_ids)) != len(copy_ids):
+        raise HTTPException(status_code=422, detail="A copy is listed twice.")
+    copies = {
+        copy.id: copy
+        for copy in session.exec(select(OwnedCopy).where(col(OwnedCopy.id).in_(copy_ids))).all()
+    }
+    if len(copies) != len(copy_ids):
+        raise HTTPException(status_code=404, detail="One or more copies were not found.")
+    if any(copy.location_id != deck_id for copy in copies.values()):
+        raise HTTPException(status_code=422, detail="Only copies in the deck can be put back.")
+    target_ids = {item.location_id for item in data.copies} - {None}
+    targets = {
+        location.id: location
+        for location in session.exec(select(Location).where(col(Location.id).in_(target_ids))).all()
+    }
+    if len(targets) != len(target_ids):
+        raise HTTPException(status_code=404, detail="Location not found.")
+    if any(location.kind != locations.STORAGE for location in targets.values()):
+        raise HTTPException(
+            status_code=422, detail="Copies go back into storage locations, or unassigned."
+        )
+
+    changes = []
+    for item in data.copies:
+        copy = copies[item.copy_id]
+        changes.append(
+            (copy, activity.apply_changes(copy, locations.placement(session, copy, item.location_id)))
+        )
+        session.add(copy)
+    unassigned = sum(1 for item in data.copies if item.location_id is None)
+    verb = f"Tidied up {deck.name}" if data.tidy else f"Took {deck.name} apart"
+    summary = f"{verb}: {copies_text(len(changes))} put back"
+    if unassigned:
+        summary += f" ({unassigned:,} unassigned)"
+    activity.record(session, "deck_take_apart", summary, updated=changes)
     session.commit()
     return {"message": summary}
 
