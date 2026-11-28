@@ -1,11 +1,13 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Card } from "@/types/card";
 import type { ScryfallCard } from "@/types/scryfall";
 import {
+  addProxiesToDeck,
   getCardPrintings,
   getProxyCards,
   resolveCards,
@@ -13,6 +15,8 @@ import {
   type ProxyFace,
 } from "./actions";
 import { store, useStored } from "./browser-store";
+import { readPrintSource } from "./print-jobs";
+import { PREVIOUS_LIST_KEY, PRINT_LIST_KEY, PRINT_SOURCE_KEY } from "./print-list";
 import CatalogCardPicker from "./catalog-card-picker";
 import { CardImage, CardPlaceholder } from "./components/card-image";
 import { readDeckList } from "./deck-list";
@@ -31,7 +35,6 @@ import {
   type SheetLayout,
 } from "./print-sheet";
 
-export const PRINT_LIST_KEY = "vexing-bauble:print-list";
 const SETTINGS_KEY = "vexing-bauble:print-settings";
 
 interface PrintSettings {
@@ -195,14 +198,23 @@ function TestSheet({ paper, layout }: { paper: Paper; layout: SheetLayout }) {
 
 type PrintViewProps = {
   collection: Card[];
+  /** Reloads copies and locations once proxies went into a deck. */
+  onCopiesChanged: () => Promise<unknown>;
 };
 
-/** Proxies to print at their real size (AP 5.1). The list and settings stay
- * in this browser. */
-export default function PrintView({ collection }: PrintViewProps) {
+/** Proxies to print at their real size (AP 5.1), sent from a deck, the
+ * conflicts page or the collection (AP 5.2). The list and settings stay in
+ * this browser. */
+export default function PrintView({ collection, onCopiesChanged }: PrintViewProps) {
   const storedList = useStored(PRINT_LIST_KEY);
+  const storedPrevious = useStored(PREVIOUS_LIST_KEY);
+  const storedSource = useStored(PRINT_SOURCE_KEY);
   const storedSettings = useStored(SETTINGS_KEY);
   const items = useMemo(() => readPrintList(storedList), [storedList]);
+  const previous = useMemo(() => readPrintList(storedPrevious), [storedPrevious]);
+  const source = useMemo(() => readPrintSource(storedSource), [storedSource]);
+  const [proxyBusy, setProxyBusy] = useState(false);
+  const [proxyError, setProxyError] = useState("");
   const settings = useMemo(() => readSettings(storedSettings), [storedSettings]);
   const paper = PAPERS[settings.paper];
   const gap = Math.min(settings.gap, maxGap(paper));
@@ -380,6 +392,30 @@ export default function PrintView({ collection }: PrintViewProps) {
   function clear() {
     if (window.confirm(`Take all ${plural(copies, "card")} off the print list?`)) {
       save([]);
+      store(PRINT_SOURCE_KEY, "");
+    }
+  }
+
+  function addPrevious() {
+    save(addToPrintList(items, previous));
+    store(PREVIOUS_LIST_KEY, "");
+  }
+
+  async function putIntoDeck() {
+    if (source?.kind !== "deck") {
+      return;
+    }
+    setProxyBusy(true);
+    setProxyError("");
+    try {
+      const result = await addProxiesToDeck(source.deckId, items);
+      store(PRINT_SOURCE_KEY, JSON.stringify({ ...source, added: true }));
+      setNotice(`${result.message}. You can undo this in History.`);
+      await onCopiesChanged();
+    } catch (error) {
+      setProxyError(getErrorMessage(error));
+    } finally {
+      setProxyBusy(false);
     }
   }
 
@@ -416,6 +452,67 @@ export default function PrintView({ collection }: PrintViewProps) {
       <div className="print-columns">
         <div className="print-list-panel">
           <h2>Cards to print</h2>
+          {source && items.length > 0 && (
+            <div className="print-source">
+              <p>
+                {source.kind === "deck" ? (
+                  <>
+                    Sent from deck{" "}
+                    <Link href={`/locations/${source.deckId}`}>{source.deckName}</Link>.
+                  </>
+                ) : source.kind === "conflicts" ? (
+                  "Sent from the deck conflicts: what is missing to have every deck built at once."
+                ) : (
+                  "Sent from your selection in the collection."
+                )}
+                {source.skipped.length > 0 &&
+                  ` No printing in the catalog, so left out: ${source.skipped.join(", ")}.`}
+              </p>
+              {source.kind === "deck" &&
+                (source.added ? (
+                  <p>The printed cards are in {source.deckName} as proxies.</p>
+                ) : (
+                  <div className="print-source-action">
+                    <span>
+                      Printed {copies === 1 ? "it" : "them"}? Put the {plural(copies, "card")} into{" "}
+                      {source.deckName} as {copies === 1 ? "a proxy" : "proxies"}: copies with the
+                      finish Paper/Proxy, worth nothing.
+                    </span>
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => void putIntoDeck()}
+                      disabled={proxyBusy}
+                    >
+                      {proxyBusy
+                        ? "Putting them in..."
+                        : `Put ${copies === 1 ? "it" : "them"} into ${source.deckName}`}
+                    </button>
+                  </div>
+                ))}
+              {proxyError && (
+                <p className="inline-error" role="alert">
+                  {proxyError}
+                </p>
+              )}
+            </div>
+          )}
+          {previous.length > 0 && (
+            <div className="print-previous">
+              <span>
+                The list you had before ({plural(
+                  previous.reduce((total, item) => total + item.quantity, 0),
+                  "card"
+                )}) was put aside.
+              </span>
+              <button type="button" className="text-button" onClick={addPrevious}>
+                Add it back
+              </button>
+              <button type="button" className="text-button" onClick={() => store(PREVIOUS_LIST_KEY, "")}>
+                Discard it
+              </button>
+            </div>
+          )}
           <CatalogCardPicker
             id="print-search-results"
             label="Add a card to print"

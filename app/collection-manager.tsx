@@ -69,6 +69,8 @@ import LocationOptions from "./components/location-options";
 import ConvertToDeck from "./convert-to-deck";
 import DeckConflictsView from "./deck-conflicts-view";
 import PrintView from "./print-view";
+import { selectionPrintItems } from "./print-jobs";
+import { sendToPrint } from "./print-list";
 import DeckListView from "./deck-list-view";
 import { deckStatuses, type DeckStatus } from "./deck-status";
 import ExportDialog from "./export-dialog";
@@ -2699,7 +2701,9 @@ export default function CollectionManager({
         />
       )}
 
-      {isPrint && <PrintView collection={collection} />}
+      {isPrint && (
+        <PrintView collection={collection} onCopiesChanged={refreshCollectionAndLocations} />
+      )}
 
       {isCollectionView && activeLocation?.kind === "deck" && (
         <DeckListView
@@ -3558,6 +3562,20 @@ export default function CollectionManager({
                 disabled={busy || selectedCopyIds.length === 0}
               >
                 Lend...
+              </button>
+              <button
+                className="secondary-button"
+                onClick={() => {
+                  // A card for each selected copy, on a print list of its own.
+                  sendToPrint(selectionPrintItems(selectedEntries), {
+                    kind: "collection",
+                    skipped: [],
+                  });
+                  router.push("/print");
+                }}
+                disabled={busy || selectedEntries.length === 0}
+              >
+                Print proxies
               </button>
               <button
                 className="bulk-delete-button"

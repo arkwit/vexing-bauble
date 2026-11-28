@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { Card } from "@/types/card";
 import type { DeckNeed, Location } from "./actions";
 import { deckConflicts } from "./deck-status";
+import { sendLinesToPrint } from "./print-list";
 
 type DeckConflictsViewProps = {
   /** null while the decks' lists are loading. */
@@ -30,6 +32,8 @@ export default function DeckConflictsView({
     [needs, collection, locations]
   );
   const [status, setStatus] = useState("");
+  const [printing, setPrinting] = useState(false);
+  const router = useRouter();
 
   // Without the lists, nothing would look missing: say why instead.
   if (error || !overview) {
@@ -64,6 +68,25 @@ export default function DeckConflictsView({
     }
   }
 
+  async function print() {
+    setPrinting(true);
+    try {
+      await sendLinesToPrint(
+        overview!.shortages.map((item) => ({
+          cardId: item.cardId,
+          name: item.name,
+          printingId: null,
+          quantity: item.quantity,
+        })),
+        { kind: "conflicts" }
+      );
+      router.push("/print");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+      setPrinting(false);
+    }
+  }
+
   return (
     <section className="deck-stats deck-conflicts" aria-label="Deck conflicts">
       <div className="deck-stat-tiles">
@@ -87,14 +110,24 @@ export default function DeckConflictsView({
         </div>
         <div className="deck-stat-tile">
           <span className="deck-stat-label">To buy or print</span>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => void copyList()}
-            disabled={overview.shortages.length === 0}
-          >
-            Copy the missing cards as a list
-          </button>
+          <div className="deck-conflicts-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => void copyList()}
+              disabled={overview.shortages.length === 0}
+            >
+              Copy the missing cards as a list
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => void print()}
+              disabled={overview.shortages.length === 0 || printing}
+            >
+              {printing ? "Opening..." : "Print them as proxies"}
+            </button>
+          </div>
           <small role="status">
             {status ||
               (overview.shortages.length > 0

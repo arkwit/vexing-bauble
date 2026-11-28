@@ -52,7 +52,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 4.3 | Deck-Status und Konfliktübersicht | M | 4.1 | ✓ |
 | **5** | **Proxies drucken** | | | |
 | 5.1 | Druckansicht | M | – (jederzeit vorziehbar) | ✓ |
-| 5.2 | Druckaufträge aus der App | S–M | 5.1, 4.3 | |
+| 5.2 | Druckaufträge aus der App | S–M | 5.1, 4.3 | ✓ |
 | **6** | **Wert und Handel** | | | |
 | 6.1 | Preisverlauf | M | 0.2 | |
 | 6.2 | Preisalarme | S | 6.1 | |
@@ -489,6 +489,25 @@ price_snapshot      Preisverlauf
 - Proxies sind für Testspiele und Casual-Runden gedacht, nicht für Turniere.
 - **Fertig, wenn** „fehlende Karten drucken“ aus einem Deck die Druckansicht mit genau
   diesen Karten öffnet.
+- Umgesetzt: „Print proxies“ auf der Deck-Seite (`app/deck-print-dialog.tsx`, Logik in
+  `app/print-jobs.ts`): wahlweise die Karten, die du nirgends besitzt, oder alles, was dem
+  Deck fehlt (auch was in Lagerorten, anderen Decks oder verliehen ist). Gezählt wird, was
+  „Build deck“ sammelt; Standardländer und das Maybeboard nie.
+- „Print them as proxies“ auf der Konfliktseite (die Kaufliste, ohne Verliehenes) und
+  „Print proxies“ für eine Auswahl in der Sammlung (eine Karte je Kopie). Die Katalogsuche
+  hat die Druckseite selbst (AP 5.1).
+- Die Druckseite öffnet mit genau diesen Karten; eine Liste, die dort war, wird beiseite
+  gelegt und lässt sich wieder dazunehmen. Ein Hinweis sagt, woher die Liste kommt.
+- Gedruckt wird der Druck der Deckliste, sonst der, von dem du die meisten Kopien hast,
+  sonst der neueste spielbare: Papier, Kartengröße, kein Sammlerstück (gold- oder
+  übergroße Karten, Jubiläums-Sets). Das gilt auch beim Einlesen von Decklisten ohne Set.
+- Aus einem Deck geschickt: „Put them into …“ legt die gedruckten Karten als Kopien mit
+  Finish „Paper/Proxy“ (0 €, ohne Heimat-Lagerort) ins Deck, ein History-Eintrag zum
+  Rückgängigmachen (`POST /decks/{id}/proxies`). Danach steht im Deck „proxy in deck“,
+  und die Besitzquote zählt Proxies extra: „93 % owned: 1 proxy (≈ … as real cards)“.
+- Im Browser auf einer Kopie der echten Datenbank geprüft: aus einem Deck genau die
+  fehlende Karte, als Proxy ins Deck gelegt und wieder rückgängig gemacht; Konfliktseite
+  und Auswahl in der Sammlung öffnen die Druckseite mit ihren Karten.
 
 ## Phase 6 – Wert und Handel
 

@@ -35,6 +35,11 @@ function subscribe(key: string, onChange: () => void) {
   };
 }
 
+/** The stored text now, outside of rendering (e.g. in an event handler). */
+export function readStored(key: string) {
+  return read(key);
+}
+
 /** The stored text, or null: none yet, or rendering on the server. */
 export function useStored(key: string) {
   return useSyncExternalStore(

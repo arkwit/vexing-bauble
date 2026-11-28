@@ -6284,6 +6284,59 @@ a:focus-visible {
   gap: 8px;
 }
 
+/* Where the print list came from (AP 5.2), and a list put aside. */
+.print-source,
+.print-previous {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--green-pale);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.print-source p {
+  margin: 0;
+}
+
+.print-source a {
+  color: var(--green);
+}
+
+.print-source-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.print-source-action span {
+  flex: 1 1 260px;
+  color: var(--muted);
+}
+
+.print-previous {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.choice-list + .import-description {
+  margin-top: 14px;
+}
+
+.deck-conflicts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .print-list-paste label {
   display: grid;
   gap: 6px;

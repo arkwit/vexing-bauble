@@ -22,6 +22,7 @@ import DeckExportDialog from "./deck-export-dialog";
 import { checkFormat, rulesFor } from "./deck-format";
 import DeckGroups, { type DeckLayout } from "./deck-groups";
 import DeckImportDialog from "./deck-import-dialog";
+import DeckPrintDialog from "./deck-print-dialog";
 import { deckStats, formatEuro } from "./deck-stats";
 import DeckStatsView from "./deck-stats-view";
 import DeckTakeApartDialog from "./deck-take-apart-dialog";
@@ -55,6 +56,26 @@ function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** ": 2 proxies (≈ 30,00 € as real cards), 1 card you do not own (≈ 5,00 €)." */
+function ownershipDetails({ ownership, price }: ReturnType<typeof deckStats>) {
+  const parts = [];
+  if (ownership.proxies > 0) {
+    parts.push(
+      `${ownership.proxies.toLocaleString()} ${ownership.proxies === 1 ? "proxy" : "proxies"} (≈ ${formatEuro(
+        price.proxies
+      )} as real cards)`
+    );
+  }
+  if (ownership.notOwned > 0) {
+    parts.push(
+      `${ownership.notOwned.toLocaleString()} ${
+        ownership.notOwned === 1 ? "card" : "cards"
+      } you do not own (≈ ${formatEuro(price.notOwned)})`
+    );
+  }
+  return parts.length > 0 ? `: ${parts.join(", ")}.` : ".";
+}
+
 /** The deck list on a deck's page, and the editor for it (AP 3.1, 3.2). */
 export default function DeckListView({
   deckId,
@@ -68,7 +89,7 @@ export default function DeckListView({
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<number>>(new Set());
   const [dialog, setDialog] = useState<
-    "import" | "export" | "categories" | "build" | "take-apart" | null
+    "import" | "export" | "categories" | "build" | "take-apart" | "print" | null
   >(null);
   const [openRow, setOpenRow] = useState<DeckRow | null>(null);
   const [view, setView] = useState<View>("stacks");
@@ -250,11 +271,7 @@ export default function DeckListView({
       {summary && stats && summary.listed > 0 && (
         <p className="deck-list-sources">
           <strong>{Math.round(stats.ownership.share * 100)} % owned</strong>
-          {stats.ownership.notOwned > 0
-            ? `: ${stats.ownership.notOwned.toLocaleString()} ${
-                stats.ownership.notOwned === 1 ? "card" : "cards"
-              } you do not own (≈ ${formatEuro(stats.price.notOwned)}).`
-            : "."}
+          {ownershipDetails(stats)}
           {summary.missing > 0 &&
             ` Of the ${summary.missing.toLocaleString()} not in the deck yet, ${summary.available.toLocaleString()} ${
               summary.available === 1 ? "is" : "are"
@@ -295,6 +312,15 @@ export default function DeckListView({
               title="Put the deck's copies back where they came from"
             >
               Take apart
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setDialog("print")}
+              disabled={!summary || summary.listed === 0}
+              title="Print proxies of the cards the deck lacks"
+            >
+              Print proxies
             </button>
             <button type="button" className="secondary-button" onClick={() => setDialog("categories")}>
               Categories
@@ -436,6 +462,9 @@ export default function DeckListView({
             onCopiesMoved().catch((loadError) => setError(getErrorMessage(loadError)));
           }}
         />
+      )}
+      {dialog === "print" && deck && summary && (
+        <DeckPrintDialog deck={deck} summary={summary} onClose={() => setDialog(null)} />
       )}
       {dialog === "categories" && deck && (
         <DeckCategoriesDialog

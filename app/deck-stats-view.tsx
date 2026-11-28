@@ -58,6 +58,8 @@ export default function DeckStatsView({ stats }: { stats: DeckStats }) {
           </span>
           <small>
             {ownership.owned.toLocaleString()} of {cards(ownership.listed)};{" "}
+            {ownership.proxies > 0 &&
+              `${ownership.proxies.toLocaleString()} ${ownership.proxies === 1 ? "proxy" : "proxies"} (≈ ${formatEuro(price.proxies)} as real cards), `}
             {ownership.notOwned.toLocaleString()} not owned. Basic lands count as owned.
           </small>
         </div>
