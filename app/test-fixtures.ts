@@ -61,3 +61,14 @@ export function makeCard(
     ...overrides,
   };
 }
+
+/** The card data of a deck entry (statistics, format checks) that most tests
+ * do not care about. */
+export const NO_CARD_DATA = {
+  cmc: null,
+  color_identity: [],
+  produced_mana: [],
+  legalities: {},
+  oracle_text: null,
+  price_eur: null,
+};

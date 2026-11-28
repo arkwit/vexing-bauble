@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { DeckEntryView, DeckView } from "./actions";
 import { deckFileName, deckListText, deckTextByCategory } from "./deck-export";
 import { readDeckList } from "./deck-list";
+import { NO_CARD_DATA } from "./test-fixtures";
 
 function entry(
   id: number,
@@ -29,6 +30,7 @@ function entry(
       category_id: categoryId,
       is_primary: index === 0,
     })),
+    ...NO_CARD_DATA,
   };
 }
 

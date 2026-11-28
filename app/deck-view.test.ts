@@ -9,7 +9,7 @@ import {
   statusTitle,
   summarizeDeck,
 } from "./deck-view";
-import { makeCard, makeCopy, makePrinting } from "./test-fixtures";
+import { makeCard, makeCopy, makePrinting, NO_CARD_DATA } from "./test-fixtures";
 
 function entry(id: number, cardId: number, quantity: number, extra: Partial<DeckEntryView> = {}): DeckEntryView {
   return {
@@ -26,6 +26,7 @@ function entry(id: number, cardId: number, quantity: number, extra: Partial<Deck
     image_uri: null,
     quantity,
     categories: [],
+    ...NO_CARD_DATA,
     ...extra,
   };
 }

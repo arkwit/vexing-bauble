@@ -378,6 +378,16 @@ export interface DeckEntryView {
   quantity: number;
   /** The primary category first. */
   categories: { category_id: number; is_primary: boolean }[];
+  /** For statistics and format checks, from the card catalog. */
+  cmc: number | null;
+  color_identity: string[];
+  /** Colors a land makes, e.g. ["B", "G"]. */
+  produced_mana: string[];
+  /** Format → "legal", "not_legal", "banned" or "restricted". */
+  legalities: Record<string, string>;
+  oracle_text: string | null;
+  /** One copy in euros; null if unknown. */
+  price_eur: number | null;
 }
 
 export interface DeckView {
