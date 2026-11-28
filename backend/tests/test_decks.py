@@ -219,6 +219,51 @@ class CategoryTests(DeckTestCase):
         )
 
 
+class TemplateAndDeleteTests(DeckTestCase):
+    def test_a_template_adds_the_categories_the_deck_lacks_in_order(self):
+        self.category("ramp")
+
+        response = self.client.post(
+            f"/decks/{self.deck}/categories/batch",
+            json={"categories": [
+                {"name": "Commander"}, {"name": "Ramp"}, {"name": "Draw"}, {"name": "draw"},
+                {"name": "Sideboard", "counts_in_deck": False, "counts_in_price": False},
+            ]},
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            [(c["name"], c["position"], c["counts_in_deck"], c["counts_in_price"])
+             for c in response.json()],
+            [("ramp", 0, True, True), ("Commander", 1, True, True), ("Draw", 2, True, True),
+             ("Sideboard", 3, False, False)],
+        )
+        empty = self.client.post(f"/decks/{self.deck}/categories/batch", json={"categories": []})
+        self.assertEqual(empty.status_code, 422, empty.text)
+
+    def test_deleting_a_category_merges_twins_and_can_be_undone(self):
+        burn, removal = self.category("Burn"), self.category("Removal")
+        self.add_entry(printing_id=1, quantity=2,
+                       categories=[{"category_id": burn}, {"category_id": removal}])
+        self.add_entry(printing_id=1, quantity=1, categories=[{"category_id": removal}])
+        before = self.deck_view()
+
+        response = self.client.delete(f"/decks/{self.deck}/categories/{burn}")
+
+        self.assertEqual(response.status_code, 204, response.text)
+        [entry] = self.deck_view()["entries"]
+        self.assertEqual(
+            (entry["quantity"], entry["categories"]),
+            (3, [{"category_id": removal, "is_primary": True}]),
+        )
+        latest = self.client.get("/activity").json()[0]
+        self.assertEqual(latest["action"], "category_delete")
+        self.assertEqual(latest["summary"], "Deleted the category Burn from Izzet (2 cards in it)")
+
+        self.assertEqual(self.client.post(f"/activity/{latest['id']}/undo").status_code, 200)
+        self.assertEqual(self.deck_view(), before)
+
+
 class DeckLifeTests(DeckTestCase):
     def add_copy(self, location_id: int | None) -> int:
         response = self.client.post(

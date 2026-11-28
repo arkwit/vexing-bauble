@@ -9,9 +9,9 @@ deck's card count and price (Sideboard and Maybeboard do not).
 Which copies physically sit in the deck is a separate question, answered by
 the copies' location (moved with PUT /copies/bulk).
 
-Importing a list (AP 3.1) is the one change to a list that goes into the
-History: undoing it puts the whole list back as it was. Editing single entries
-is not logged.
+Changes to many entries at once go into the History: importing a list (AP 3.1)
+and deleting a category (AP 3.2). Undoing one puts the whole list back as it
+was. Editing single entries or categories is not logged.
 """
 
 from typing import Any
@@ -32,6 +32,7 @@ from models import (
     Printing,
 )
 from schemas import (
+    CategoryBatch,
     CategoryOrder,
     DeckCategoryCreate,
     DeckCategoryRead,
@@ -608,6 +609,35 @@ def add_category(
     return category
 
 
+@router.post("/{deck_id}/categories/batch", response_model=list[DeckCategoryRead])
+def add_categories(
+    deck_id: int, data: CategoryBatch, session: Session = Depends(get_session)
+):
+    """Adds the categories the deck lacks, in the given order after its own:
+    a template such as Commander's. Returns all of the deck's categories."""
+    get_deck(session, deck_id)
+    existing = deck_categories(session, deck_id)
+    taken = {category.name.casefold() for category in existing}
+    position = max((category.position for category in existing), default=-1) + 1
+    for item in data.categories:
+        name = item.name.strip()
+        if not name or name.casefold() in taken:
+            continue
+        taken.add(name.casefold())
+        session.add(
+            DeckCategory(
+                deck_id=deck_id,
+                name=name,
+                position=position,
+                counts_in_deck=item.counts_in_deck,
+                counts_in_price=item.counts_in_price,
+            )
+        )
+        position += 1
+    session.commit()
+    return deck_categories(session, deck_id)
+
+
 @router.put("/{deck_id}/categories/order", response_model=list[DeckCategoryRead])
 def order_categories(
     deck_id: int, data: CategoryOrder, session: Session = Depends(get_session)
@@ -652,13 +682,21 @@ def delete_category(
     deck_id: int, category_id: int, session: Session = Depends(get_session)
 ):
     """Deletes a category; its entries stay. Where it was an entry's primary
-    category, the entry's next category (in deck order) becomes primary."""
-    get_deck(session, deck_id)
+    category, the entry's next category (in deck order) becomes primary; an
+    entry that now duplicates another (same card, printing and main category)
+    merges into it. Logged, as it changes many entries at once: undo puts the
+    list back as it was."""
+    deck = get_deck(session, deck_id)
     category = get_category(session, deck_id, category_id)
+    snapshot = {
+        name: [row.model_dump() for row in rows]
+        for name, rows in list_rows(session, deck_id).items()
+    }
     positions = {item.id: item.position for item in deck_categories(session, deck_id)}
     links = session.exec(
         select(DeckEntryCategory).where(DeckEntryCategory.category_id == category_id)
     ).all()
+    entry_ids = [link.entry_id for link in links]
     for link in links:
         if link.is_primary:
             others = session.exec(
@@ -674,5 +712,23 @@ def delete_category(
         session.delete(link)
     session.flush()
     session.delete(category)
+    session.flush()
+    for entry_id in entry_ids:
+        # Merged into an earlier one already?
+        entry = session.get(DeckEntry, entry_id)
+        if entry is not None:
+            merge_twins(session, entry)
+
+    in_it = set(entry_ids)
+    cards = sum(row["quantity"] for row in snapshot["entries"] if row["id"] in in_it)
+    summary = f"Deleted the category {category.name} from {deck.name}"
+    if cards:
+        summary += f" ({cards_text(cards)} in it)"
+    activity.record(
+        session,
+        "category_delete",
+        summary,
+        deck_list={"deck_id": deck_id, "name": deck.name, "before": snapshot},
+    )
     session.commit()
     return Response(status_code=204)

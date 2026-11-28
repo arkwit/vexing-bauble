@@ -293,6 +293,11 @@ class CategoryOrder(SQLModel):
     category_ids: list[int]
 
 
+class CategoryBatch(SQLModel):
+    # E.g. a template; those the deck has (whatever the case) are left out.
+    categories: list[DeckCategoryCreate] = Field(min_length=1, max_length=50)
+
+
 class DeckRead(SQLModel):
     id: int
     name: str
