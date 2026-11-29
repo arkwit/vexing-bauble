@@ -47,7 +47,11 @@ def create_db_and_tables():
     Pending migrations are preceded by a backup in a "backups" folder next to
     the database.
     """
-    migrate(Path(engine.url.database))
+    database_path = Path(engine.url.database)
+    # SQLite creates a missing file but not a missing folder, and the backend
+    # would fail to start (e.g. a fresh Raspberry Pi without its data folder).
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+    migrate(database_path)
 
 
 def get_session():

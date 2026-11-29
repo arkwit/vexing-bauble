@@ -1,7 +1,26 @@
 import sqlite3
+import tempfile
+import unittest
 from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
 
+import database
 from support import DatabaseTestCase
+
+
+class MissingFolderTest(unittest.TestCase):
+    def test_the_database_folder_is_created_when_missing(self):
+        directory = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(directory.cleanup)
+        database_path = Path(directory.name) / "data" / "collection.db"
+        engine = database.create_database_engine(f"sqlite:///{database_path}")
+        self.addCleanup(engine.dispose)
+
+        with patch.object(database, "engine", engine):
+            database.create_db_and_tables()
+
+        self.assertTrue(database_path.exists())
 
 
 class WriteAheadLogTest(DatabaseTestCase):
