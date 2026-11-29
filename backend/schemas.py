@@ -161,6 +161,8 @@ class OwnedCopyRead(SQLModel):
     notes: str | None = None
     # While in a deck: the storage location it goes back to.
     home_location_id: int | None = None
+    # Marked by you for the trade list (AP 6.3).
+    for_trade: bool = False
 
 
 class OwnedCopyUpdate(SQLModel):
@@ -179,6 +181,7 @@ class BulkCopyUpdate(SQLModel):
     condition: str | None = None
     finish: str | None = None
     language: str | None = None
+    for_trade: bool | None = None
 
 
 class BulkCopyDelete(SQLModel):

@@ -511,6 +511,18 @@ def _price_alerts(connection: sqlite3.Connection) -> None:
     connection.execute("CREATE INDEX ix_price_alert_printing_id ON price_alert (printing_id)")
 
 
+# --- Version 8: trade marks ---------------------------------------------------
+#
+# AP 6.3: copies you marked for trade or sale, on the trade list whatever
+# your decks need.
+
+
+def _trade_marks(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "ALTER TABLE ownedcopy ADD COLUMN for_trade BOOLEAN NOT NULL DEFAULT 0"
+    )
+
+
 # --- Registry ---------------------------------------------------------------
 
 Migration = Callable[[sqlite3.Connection], None]
@@ -524,6 +536,7 @@ MIGRATIONS: list[Migration] = [
     _loans,
     _price_history,
     _price_alerts,
+    _trade_marks,
 ]
 
 

@@ -663,6 +663,22 @@ def delete_copies(
     return {"deleted": len(copies)}
 
 
+@app.post("/copies/sell")
+def sell_copies(request: BulkCopyDelete, session: Session = Depends(get_session)):
+    """Sold or traded away (AP 6.3): the copies leave the collection, with a
+    History entry that brings them back."""
+    copy_ids = list(dict.fromkeys(request.copy_ids))
+    copies = session.exec(select(OwnedCopy).where(OwnedCopy.id.in_(copy_ids))).all()
+    if len(copies) != len(copy_ids):
+        raise HTTPException(status_code=404, detail="One or more copies were not found.")
+    summary = activity.summarize(session, [copy.printing_id for copy in copies], "Sold")
+    activity.record(session, "sell", summary, deleted=copies)
+    for copy in copies:
+        session.delete(copy)
+    session.commit()
+    return {"message": summary}
+
+
 @app.put("/copies/bulk", response_model=list[OwnedCopyRead])
 def update_copies(
     request: BulkCopyUpdate, session: Session = Depends(get_session)
@@ -713,6 +729,10 @@ def update_copies(
                 else None
             )
             verb, suffix = ("Moved", f" to {location.name}") if location else ("Unassigned", "")
+        elif set(update_data) == {"for_trade"}:
+            verb, suffix = (
+                ("Marked", " for trade") if update_data["for_trade"] else ("Took", " off the trade list")
+            )
         else:
             fields = sorted(
                 {field for _, before in changes for field in before}

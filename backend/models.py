@@ -95,6 +95,8 @@ class OwnedCopy(SQLModel, table=True):
     home_location_id: int | None = Field(
         default=None, foreign_key="location.id", index=True
     )
+    # Marked by you for the trade list (AP 6.3).
+    for_trade: bool = False
 
 
 class ActivityLog(SQLModel, table=True):

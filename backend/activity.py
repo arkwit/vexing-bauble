@@ -50,6 +50,7 @@ COPY_FIELDS = (
     "purchase_date",
     "notes",
     "home_location_id",
+    "for_trade",
 )
 
 LOCATION_FIELDS = (
@@ -77,6 +78,7 @@ FIELD_LABELS = {
     "purchase_date": "purchase date",
     "notes": "notes",
     "printing_id": "printing",
+    "for_trade": "trade mark",
 }
 
 
@@ -449,6 +451,7 @@ def undo(session: Session, activity_id: int) -> ActivityLog:
             raise inconsistent("a printing of these copies is gone.")
         # Rows logged before a field existed lack it.
         values = {field: from_json(field, row.get(field)) for field in COPY_FIELDS}
+        values["for_trade"] = bool(values["for_trade"])
         for field in ("location_id", "home_location_id"):
             if values[field] is not None and session.get(Location, values[field]) is None:
                 values[field] = None
