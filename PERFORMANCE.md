@@ -1,0 +1,193 @@
+# Performance-Plan
+
+Stand: 29.11.2026. Ein Plan, die App schneller zu machen, in Arbeitspaketen (P0–P8) wie die
+[ROADMAP](ROADMAP.md): jedes einzeln umsetzbar, mit Messwert vorher und Ziel nachher.
+Gedacht für eine neue Sitzung, die ihn Schritt für Schritt umsetzt.
+
+## Ausgangslage (gemessen)
+
+Gemessen auf einer Kopie der echten Datenbank (3.019 Karten, 3.185 Drucke, 4.218 Kopien;
+Katalog 39.412 Karten und 120.187 Drucke; Datei 224 MB), Backend wie im Alltag, Frontend
+als **Produktions-Build** (`next build` + `next start`).
+
+| Was | Messwert |
+|---|---|
+| `GET /collection` | **650 ms, 7,6 MB**; davon 4,8 MB `filter_data` (2,2 MB Karten, 2,6 MB Drucke) |
+| … davon | ORM-Abfrage samt JSON-Parsen 360–430 ms, Validierung gegen das Antwortmodell 110 ms, JSON 45 ms |
+| Alle anderen Endpunkte | unter 100 ms (`/cards/resolve` für 100 Zeilen 73 ms, `/copies` 91 ms) |
+| Übersicht `/`, erster Aufruf | 3,7 s bis bereit; erste Antwort nach 600 ms (das Laden der Sammlung) |
+| Übersicht `/`, zweiter Aufruf | 1,6 s |
+| Jede Seite | 1,2–1,4 MB HTML, weil die ganze Sammlung eingebettet ist |
+| `/collection` | **4,1–4,6 s** bis bereit, **77.000 DOM-Knoten** (alle 3.185 Kacheln auf einmal) |
+| Nach 6 Seitenwechseln | 158.000 DOM-Knoten, 153 MB JS-Heap: verborgene Seiten bleiben samt eigener Kopie der Sammlung erhalten (`cacheComponents`/Activity) |
+| Eine Kopie „For trade“ markieren | **2,0 s** bis zur Anzeige (Änderung + ganze Sammlung neu laden + alles neu zeichnen) |
+| Suche im Raster tippen | 1. Zeichen 0,5 s; Suchfeld leeren 1,7 s |
+| Alltag: `run_server.ps1` | startet **`next dev`**: jede Route wird beim ersten Aufruf übersetzt (früher 3–4 s beobachtet), React läuft im langsameren Entwicklungsmodus. Nicht gemessen, da parallel zu deinem Dev-Server kein zweiter laufen kann |
+
+Größte Hebel, in dieser Reihenfolge: Produktionsmodus im Alltag (P1), eine schlankere und
+schnellere Sammlung im Backend (P2), keine Komplett-Neuladungen nach Änderungen (P4), ein
+Raster, das nur zeichnet, was sichtbar ist (P5).
+
+## Regeln für die Umsetzung
+
+- Nie gegen die echte `backend/collection.db` messen oder testen, immer gegen eine Kopie.
+- Messen gegen den Produktions-Build. Läuft dein `next dev` auf Port 3000, das Test-Frontend
+  mit `next build` und `next start -p 3001` gegen ein Test-Backend auf Port 8001 starten
+  (`VEXING_BAUBLE_DATABASE` auf die Kopie).
+- Jedes Paket: Messwert vorher, Änderung, Messwert nachher, Tests grün (`npm test`),
+  Verhalten unverändert; ein Commit je Paket, die Zahlen in die Commit-Nachricht.
+- Die Zahlen nach jedem Paket in die Tabelle unten („Fortschritt“) eintragen.
+
+## Übersicht
+
+| AP | Arbeitspaket | Größe | Erwarteter Gewinn | Stand |
+|---|---|---|---|---|
+| P0 | Messbasis | S | Vergleichbare Zahlen für alle weiteren Pakete | |
+| P1 | Produktionsmodus im Alltag | S | Kein Übersetzen beim Seitenaufruf, schnelleres Zeichnen | |
+| P2 | Sammlung schlanker und schneller laden | M | `/collection` von 650 ms auf < 150 ms, von 7,6 MB auf < 3 MB | |
+| P3 | Seitenwechsel ohne erneutes Laden | M | Seitenwechsel ohne 650 ms Wartezeit und ohne 7,6 MB | |
+| P4 | Änderungen ohne Komplett-Neuladen | M | Markieren, Bearbeiten, Verschieben von 2 s auf < 0,3 s | |
+| P5 | Raster zeichnet nur, was sichtbar ist | M | `/collection` von 4 s auf < 1,5 s, Tippen < 100 ms | |
+| P6 | SQLite: WAL und fehlender Index | S | Kein Blockieren beim Katalog-Abgleich | |
+| P7 | Katalog-Abgleich günstiger | M | Abgleich deutlich kürzer, App bleibt währenddessen flüssig | |
+| P8 | Feinschliff | S–M | Weniger Neuzeichnen, weniger Speicher | |
+
+## P0 Messbasis · S
+
+- Zwei Skripte nach `scripts/perf/`:
+  - `backend.py`: misst die Lesezugriffe (`/collection`, `/locations`, `/decks/needs`,
+    `/copies`, `/prices/*`, `/alerts`, `/scryfall/search`, `/cards/resolve` mit 100 Zeilen,
+    `/proxies/*`), jeweils die beste von drei Messungen, mit Größe der Antwort.
+  - `frontend.mjs` (puppeteer-core als devDependency, Chrome-Pfad per Umgebungsvariable):
+    lädt `/`, `/collection`, `/trade`, `/print` und misst „bereit“, erste Antwort,
+    HTML-Größe, DOM-Knoten und JS-Heap; dazu die Dauer von „For trade“ im Karten-Dialog bis
+    zur Anzeige und das Tippen in der Suche des Rasters.
+- **Fertig, wenn** beide Skripte die Tabelle oben auf einer Kopie reproduzieren.
+
+## P1 Produktionsmodus im Alltag · S
+
+- `run_server.ps1` startet heute `next dev`. Für den Alltag `next start`; vorher `next build`,
+  aber nur, wenn sich seit dem letzten Build etwas geändert hat (`.next/BUILD_ID` älter als
+  Dateien in `app/`, `types/`, `next.config.ts`, `package-lock.json`).
+- Schalter `-Dev` für die Entwicklung (dann wie heute `next dev`, mit Agent-Feedback).
+- Das Backend weiter mit `fastapi run` (kein `--reload`).
+- **Fertig, wenn** `.\run_server.ps1` ohne Schalter die App ohne Übersetzungspausen
+  startet, `-Dev` wie bisher funktioniert und ein geänderter Quelltext vor dem Start einen
+  neuen Build auslöst.
+
+## P2 Sammlung schlanker und schneller laden · M
+
+Ein Problem, zwei Seiten: Das Frontend lädt die Sammlung bei jedem Seitenaufruf und nach
+jeder Änderung, und jedes Mal kostet das 650 ms und 7,6 MB.
+
+- **Nur gebrauchte Felder von `filter_data`:** Das Frontend nutzt sie für Filter und die
+  Scryfall-Syntax-Suche (`app/card-filters.ts`, `app/scryfall-search.ts`, dazu
+  `collection-manager.tsx` für `finishes`, `deck-list-dialog.tsx` für `set_name`). Beim
+  Umsetzen die tatsächlich gelesenen Schlüssel sammeln und `/collection` nur diese senden
+  (Ausnahmeliste im Backend, kommentiert mit den Fundstellen). Große Kandidaten zum
+  Weglassen: `prices` (doppelt zu den Preisspalten), `flavor_text`, `artist_ids`,
+  `illustration_id`, `promo_types`, `games`, Karten-`oracle_text` in `card_faces`, sofern
+  die Suche sie nicht braucht.
+- **Schneller aufbauen:** Statt ORM-Objekten (Card, Printing, OwnedCopy je Zeile) nur die
+  nötigen Spalten abfragen (`select(Card.id, Card.name, …)`) und die Antwort direkt als
+  JSON liefern, ohne Validierung gegen `response_model` (die bleibt im Test).
+- **Zwischenspeicher im Backend:** Die fertige Antwort im Speicher halten und verwerfen,
+  sobald sich Kopien, Orte oder der Katalog ändern (ein Zähler, den jede schreibende Route
+  und der Katalog-Abgleich hochsetzt).
+- Tests: Filter und Scryfall-Suche liefern auf denselben Daten dieselben Treffer wie vorher
+  (Vergleichstest mit vollem und schlankem `filter_data`).
+- **Fertig, wenn** `/collection` unter 150 ms (kalt) bzw. 10 ms (zwischengespeichert)
+  braucht, unter 3 MB groß ist und alle Filter und Suchen unverändert arbeiten.
+
+## P3 Seitenwechsel ohne erneutes Laden · M
+
+- Heute lädt jede Seite (`collection-workspace.tsx`) die ganze Sammlung im Server, bettet
+  sie ins HTML ein, und jede Seite hält eine eigene Kopie. Wird eine verborgene Seite wieder
+  gezeigt, lädt sie alles neu (Kommentar in `collection-manager.tsx`, „With
+  cacheComponents …“).
+- Backend: `GET /collection/version`, eine billige Kennung des Datenstands (Zähler aus P2).
+- Frontend: Wird eine Seite wieder gezeigt, erst die Kennung fragen und nur bei Änderung neu
+  laden.
+- Größerer Schritt, wenn die Zahlen es danach noch rechtfertigen: Sammlung und Orte einmal
+  in einem gemeinsamen Datenspeicher im Layout halten (React-Context), den alle Seiten
+  teilen, statt sie je Seite in `CollectionManager` zu laden. Das senkt auch den Speicher
+  (158.000 Knoten, 153 MB nach sechs Seitenwechseln).
+- **Fertig, wenn** ein Wechsel zwischen zwei schon besuchten Seiten ohne Aufruf von
+  `/collection` auskommt, solange sich nichts geändert hat.
+
+## P4 Änderungen ohne Komplett-Neuladen · M
+
+- Nach einer Änderung lädt die App heute die ganze Sammlung neu (19 Stellen in
+  `collection-manager.tsx`, dazu Deck-Seite, ManaBox-Import, Druck- und Tauschseite).
+- Die schreibenden Routen geben die geänderten Kopien schon zurück (`PUT /copies/bulk`,
+  `PUT /copies/{id}`, `POST /printings/{id}/copies`) oder lassen sich leicht erweitern
+  (`POST /copies/sell`, Verleihen, Deck bauen und zerlegen: IDs und neue Orte zurückgeben).
+- Im Frontend eine kleine Funktion, die die Sammlung mit den geänderten Kopien
+  fortschreibt (rein, mit Tests), statt neu zu laden. Komplett neu laden bleibt für Import,
+  Rückgängig und Katalog-Abgleich.
+- **Fertig, wenn** „For trade“, Bearbeiten, Verschieben und Löschen einer Kopie unter
+  300 ms sichtbar sind und ein Test belegt, dass das Fortschreiben dieselbe Sammlung ergibt
+  wie ein Neuladen.
+
+## P5 Raster zeichnet nur, was sichtbar ist · M
+
+- `/collection` zeichnet alle 3.185 Kacheln (77.000 DOM-Knoten). Bereit nach über 4 s,
+  Leeren der Suche 1,7 s.
+- Erster, kleiner Schritt: `content-visibility: auto` mit `contain-intrinsic-size` auf den
+  Kacheln (spart Layout und Zeichnen, nicht aber Reacts Arbeit).
+- Eigentlicher Schritt: Fenster-Technik (z. B. `@tanstack/react-virtual`) oder „weitere
+  laden“ beim Scrollen (IntersectionObserver, je 120 Kacheln). Auswahl („Select all
+  filtered“) und Tastaturbedienung müssen weiter über alle Treffer gehen.
+- Kachel als eigene, memoisierte Komponente; Sucheingabe mit `useDeferredValue`, damit das
+  Tippen nie auf das Raster wartet.
+- **Fertig, wenn** `/collection` unter 1,5 s bereit ist, unter 10.000 DOM-Knoten hat und
+  jedes Zeichen in der Suche unter 100 ms erscheint.
+
+## P6 SQLite: WAL und fehlender Index · S
+
+- Journal-Modus ist „delete“: Während der Katalog-Abgleich schreibt, warten Lesezugriffe.
+  WAL einschalten (`PRAGMA journal_mode=WAL`, dazu `synchronous=NORMAL`), beim Öffnen der
+  Verbindung in `backend/database.py`. Prüfen, dass Backup (`VACUUM INTO`, Backup-API) und
+  Migrationen damit funktionieren; die `-wal`/`-shm`-Dateien in `.gitignore`.
+- `ownedcopy.printing_id` hat keinen Index (Abfrageplan: „SCAN ownedcopy“). Migration 9 mit
+  `ix_ownedcopy_printing_id`; dabei prüfen, ob `deck_entry.card_id` einen braucht
+  (`/decks/needs`, Konflikte).
+- **Fertig, wenn** die App während eines Katalog-Abgleichs ohne Wartezeiten bedienbar ist
+  und die Abfragepläne die Indizes nutzen.
+
+## P7 Katalog-Abgleich günstiger · M
+
+- Bei jedem neuen Scryfall-Stand (etwa täglich, seit AP 6.1 auch alle 6 Stunden geprüft)
+  lädt das Backend den ganzen Katalog und schreibt alle ~120.000 Drucke neu, auch wenn sich
+  nur Preise geändert haben. Die Dauer ist noch nicht gemessen: zuerst messen (Download,
+  Einlesen, Schreiben getrennt).
+- Ideen, nach der Messung zu wählen: unveränderte Drucke überspringen (Prüfsumme der
+  übernommenen Felder je Druck speichern); `filter_data` nur schreiben, wenn es sich
+  geändert hat (heute wird es bei jedem Lauf neu zugewiesen und damit immer geschrieben);
+  größere Transaktionen; der Namensindex (`card_names.name_index`) nur neu, wenn sich Namen
+  geändert haben.
+- **Fertig, wenn** ein Abgleich ohne inhaltliche Änderungen mindestens halb so lange dauert
+  wie heute und die Preisaufzeichnung aus AP 6.1 unverändert funktioniert.
+
+## P8 Feinschliff · S–M
+
+- `collection-manager.tsx` (knapp 5.000 Zeilen, ein einziger Client-Baustein) neu zeichnet
+  bei jeder Zustandsänderung alles. Den React Compiler von Next 16 (`reactCompiler`)
+  ausprobieren, sonst gezielt `memo` für Kacheln, Seitenmenü und Dialoge.
+- Bilder: In Listen (Tauschliste, Preisalarme, Movers) die kleine Scryfall-Größe nutzen,
+  wo die normale geladen wird.
+- Druckseite: Vorschau-Seiten erst zeichnen, wenn sie in den sichtbaren Bereich kommen.
+- **Fertig, wenn** sich die Messwerte aus P0 gegenüber dem Stand nach P5 nicht
+  verschlechtern und der Speicher nach sechs Seitenwechseln deutlich unter 153 MB liegt.
+
+## Fortschritt
+
+| Messwert | Ausgangslage | Ziel | Erreicht |
+|---|---|---|---|
+| `GET /collection` | 650 ms, 7,6 MB | < 150 ms, < 3 MB | |
+| `/` bereit (erster Aufruf) | 3,7 s | < 1,5 s | |
+| `/collection` bereit | 4,1–4,6 s | < 1,5 s | |
+| DOM-Knoten `/collection` | 77.000 | < 10.000 | |
+| „For trade“ bis sichtbar | 2,0 s | < 0,3 s | |
+| Suche: Zeichen / Leeren | 0,5 s / 1,7 s | < 0,1 s / < 0,3 s | |
+| JS-Heap nach 6 Seitenwechseln | 153 MB | < 80 MB | |
