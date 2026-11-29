@@ -45,6 +45,8 @@ export interface BulkCopyUpdateInput {
   condition?: string;
   finish?: string;
   language?: string;
+  /** Marked for the trade list (AP 6.3). */
+  for_trade?: boolean;
 }
 
 export type CardCatalogStatus = {
@@ -282,6 +284,16 @@ export async function updateManyOwnedCopies(
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ copy_ids: copyIds, ...updates }),
+  });
+}
+
+/** Sold or traded away: the copies leave the collection; History brings
+ * them back (AP 6.3). */
+export async function sellCopies(copyIds: number[]): Promise<{ message: string }> {
+  return backendFetch("/copies/sell", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ copy_ids: copyIds }),
   });
 }
 

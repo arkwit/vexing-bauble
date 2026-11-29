@@ -69,6 +69,8 @@ import LocationOptions from "./components/location-options";
 import ConvertToDeck from "./convert-to-deck";
 import DeckConflictsView from "./deck-conflicts-view";
 import PrintView from "./print-view";
+import TradeView from "./trade-view";
+import { getCurrentEuroPrice } from "./pricing";
 import PriceAlertsEditor from "./price-alerts-editor";
 import { PriceAlertsBanner, PriceAlertsOverview } from "./price-alerts-view";
 import PriceHistoryView from "./price-history-view";
@@ -117,11 +119,6 @@ type LocationDraft = {
   cover_card_name: string | null;
   cover_set_code: string | null;
   cover_collector_number: string | null;
-};
-type EuroPrices = {
-  eur?: number | string | null;
-  eur_foil?: number | string | null;
-  eur_etched?: number | string | null;
 };
 type PrintingValuation = {
   currentValue: number | null;
@@ -286,26 +283,6 @@ function getDefaultFinish(
   return scryfallFinish && card.finishes.includes(scryfallFinish)
     ? defaultFinish
     : getSuggestedFinish(card);
-}
-
-function getCurrentEuroPrice(finish: string, prices?: EuroPrices) {
-  const normalizedFinish = finish.trim().toLowerCase();
-  if (["paper", "proxy", "paper/proxy"].includes(normalizedFinish)) {
-    return 0;
-  }
-
-  const price =
-    normalizedFinish === "foil"
-      ? prices?.eur_foil
-      : normalizedFinish === "etched"
-        ? prices?.eur_etched
-        : prices?.eur;
-  if (price === null || price === undefined) {
-    return null;
-  }
-
-  const amount = Number(price);
-  return Number.isFinite(amount) ? amount : null;
 }
 
 function getScryfallCurrentEuroPrice(card: ScryfallCard, finish: string) {
@@ -1164,7 +1141,8 @@ export default function CollectionManager({
   const isHistory = selectedLocationView === "history";
   const isConflicts = selectedLocationView === "conflicts";
   const isPrint = selectedLocationView === "print";
-  const isCollectionView = !isDashboard && !isHistory && !isConflicts && !isPrint;
+  const isTrade = selectedLocationView === "trade";
+  const isCollectionView = !isDashboard && !isHistory && !isConflicts && !isPrint && !isTrade;
   const visiblePrintings = useMemo(() => {
     const terms = printingQuery
       .trim()
@@ -1692,6 +1670,24 @@ export default function CollectionManager({
     }
   }
 
+  async function handleToggleTrade(copy: OwnedCopy) {
+    if (!activeEntry) {
+      return;
+    }
+    setBusy(true);
+    setDialogError("");
+    try {
+      await updateManyOwnedCopies([copy.id], { for_trade: !copy.for_trade });
+      const refreshedCollection = await refreshCollection();
+      syncActiveEntry(refreshedCollection, activeEntry);
+      setNotice(copy.for_trade ? "Copy taken off the trade list." : "Copy put on the trade list.");
+    } catch (error) {
+      setDialogError(getErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleDeleteCopy(copy: OwnedCopy) {
     if (
       !activeEntry ||
@@ -2148,6 +2144,22 @@ export default function CollectionManager({
     onChanged: () => setAlertsVersion((current) => current + 1),
   };
 
+  async function handleMarkSelectionForTrade() {
+    setBusy(true);
+    setPageError("");
+    try {
+      await updateManyOwnedCopies(selectedCopyIds, { for_trade: true });
+      await refreshCollection();
+      setNotice(
+        `Marked ${selectedCopyIds.length} ${selectedCopyIds.length === 1 ? "copy" : "copies"} for trade. You can undo it in History.`
+      );
+    } catch (error) {
+      setPageError(getErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function togglePrintingSelection(printingId: number) {
     setSelectedPrintingIds((current) =>
       current.includes(printingId)
@@ -2438,6 +2450,14 @@ export default function CollectionManager({
               <span aria-hidden="true">⎙</span>
               Print proxies
             </Link>
+            <Link
+              className={`side-navigation-link${isTrade ? " selected" : ""}`}
+              href="/trade"
+              aria-current={isTrade ? "page" : undefined}
+            >
+              <span aria-hidden="true">€</span>
+              Trade list
+            </Link>
             <p className="side-navigation-label side-navigation-locations">
               LOCATIONS
             </p>
@@ -2493,7 +2513,9 @@ export default function CollectionManager({
                   ? "Deck conflicts"
                   : isPrint
                     ? "Print proxies"
-                    : activeLocation?.name ?? activeLocationName}
+                    : isTrade
+                      ? "Trade list"
+                      : activeLocation?.name ?? activeLocationName}
           </h1>
           <p className="hero-description">
             {isDashboard
@@ -2504,6 +2526,8 @@ export default function CollectionManager({
                   ? "Cards several decks want, and what is missing to have them all built at once."
                   : isPrint
                     ? "Cards at their real size, nine to a page, to cut out and sleeve."
+                  : isTrade
+                    ? "Copies to trade or sell: marked by you, or more than your decks need."
                   : activeLocation?.kind === "deck"
                   ? "The deck list, and the copies that are in the deck."
                   : activeLocation?.kind === "lent"
@@ -2742,6 +2766,17 @@ export default function CollectionManager({
           onRetry={() => setNeedsVersion((version) => version + 1)}
           collection={collection}
           locations={locations}
+        />
+      )}
+
+      {isTrade && (
+        <TradeView
+          collection={collection}
+          locations={locations}
+          needs={needsError ? null : deckNeeds}
+          needsError={needsError}
+          onRetry={() => setNeedsVersion((version) => version + 1)}
+          onCopiesChanged={refreshCollectionAndLocations}
         />
       )}
 
@@ -3606,6 +3641,13 @@ export default function CollectionManager({
                 disabled={busy || selectedCopyIds.length === 0}
               >
                 Lend...
+              </button>
+              <button
+                className="secondary-button"
+                onClick={() => void handleMarkSelectionForTrade()}
+                disabled={busy || selectedCopyIds.length === 0}
+              >
+                Mark for trade
               </button>
               <button
                 className="secondary-button"
@@ -5038,6 +5080,7 @@ export default function CollectionManager({
                         <span>{copy.condition}</span>
                         <span>{copy.finish}</span>
                         <span>{copy.language}</span>
+                        {copy.for_trade && <span className="copy-tag-trade">For trade</span>}
                         {copy.location_id !== null &&
                           locationById.get(copy.location_id) && (
                             <span
@@ -5060,6 +5103,15 @@ export default function CollectionManager({
                           }}
                         >
                           Edit
+                        </button>
+                        <button
+                          className="icon-button"
+                          aria-pressed={Boolean(copy.for_trade)}
+                          title={copy.for_trade ? "Take it off the trade list" : "Put it on the trade list"}
+                          onClick={() => void handleToggleTrade(copy)}
+                          disabled={busy}
+                        >
+                          {copy.for_trade ? "Keep" : "For trade"}
                         </button>
                         <button
                           className="icon-button delete-button"

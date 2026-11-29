@@ -56,7 +56,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | **6** | **Wert und Handel** | | | |
 | 6.1 | Preisverlauf | M | 0.2 | ✓ |
 | 6.2 | Preisalarme | S | 6.1 | ✓ |
-| 6.3 | Tauschliste | M | 3.1 | |
+| 6.3 | Tauschliste | M | 3.1 | ✓ |
 
 ## Zielbild Datenmodell
 
@@ -567,14 +567,29 @@ price_snapshot      Preisverlauf
 - Liste mit Wert, Link zur Kartensuche auf Cardmarket und Export.
 - „Verkauft“ entfernt die Kopie (mit Verlaufseintrag).
 - **Fertig, wenn** eine Karte, die in einem Deck gebraucht wird, nie als überzählig erscheint.
+- Umgesetzt: Seite „Trade list“ (`/trade`, `app/trade-view.tsx`, Logik in
+  `app/trade-list.ts`). Überzählig sind freie Kopien (Lagerort oder ohne Ort) über dem, was
+  die Decklisten brauchen, plus der Behalte-Grenze je Karte (einstellbar auf der Seite,
+  Standard 0); verliehene Kopien zählen als behalten, Kopien in Decks bleiben. Angeboten
+  werden die wertvollsten, die günstigsten bleiben. Gebraucht ist, was „Build deck“ sammelt
+  (nicht das Maybeboard). Standardländer sind nie überzählig, Proxies nie Tauschware.
+- Manuell: „For trade“ je Kopie im Karten-Dialog oder „Mark for trade“ für eine Auswahl in
+  der Sammlung (Migration 8, `ownedcopy.for_trade`, mit Verlauf und Rückgängig). Markierte
+  stehen immer auf der Liste.
+- Liste mit Grund, Ort und Marktwert, Summe, Suche und Mindestwert, Link zur Kartensuche
+  auf Cardmarket, „Copy as a list“ (wie Shops und Moxfield sie lesen) und „Download CSV“.
+  „Sold“ entfernt die Kopie (`POST /copies/sell`, Verlauf „Sold …“, Rückgängig holt sie
+  samt Markierung zurück).
+- Im Browser auf einer Kopie der echten Datenbank geprüft: Ein Deck mit 2 Sol Rings und
+  allen 5 Counterspells listet 5 der 7 Sol Rings und keinen Counterspell; Arcane Signets
+  nur im Maybeboard stehen alle auf der Liste. Unterwegs behoben: Auf dem Handy machte der
+  versteckte Text der Deck-Abzeichen im Seitenmenü die Seite breiter (seit AP 4.3).
 
 ---
 
 ## Offene Entscheidungen
 
-| Frage | Empfehlung | Spätestens vor |
-|---|---|---|
-| Behalte-Grenze für die Tauschliste | Einstellbar, Standard 1 je Karte. | AP 6.3 |
+Keine.
 
 ## Getroffene Entscheidungen
 
@@ -585,6 +600,10 @@ price_snapshot      Preisverlauf
 | Sollen Proxies im Deck beim Bauen automatisch gegen echte Karten getauscht werden, sobald eine frei ist? | Nein: als Vorschlag in der Entnahmeliste, nicht vorausgewählt (umgesetzt in AP 4.1, Empfehlung übernommen). | 28.11.2026 |
 | Welche Kategorie-Vorlagen je Format? | Commander und 60-Karten-Constructed (umgesetzt in AP 3.2, Empfehlung übernommen). | 28.11.2026 |
 | Zählen Snow-Covered-Länder und Wastes auch als Standardland? | Ja, alles mit dem Supertyp „Basic“; sie dürfen auch beliebig oft ins Deck (umgesetzt in AP 3.1, ohne Einwände). | 28.11.2026 |
+| Behalte-Grenze für die Tauschliste | Einstellbar, Standard 0 je Karte: alles, was keine Deckliste braucht, ist Tauschware (Empfehlung war 1; umgesetzt in AP 6.3). | 29.11.2026 |
+| Welche Kopien kommen auf die Tauschliste, wenn mehr da sind als behalten werden? | Die wertvollsten; die günstigsten bleiben (Empfehlung war umgekehrt). | 29.11.2026 |
+| Zählt das Maybeboard bei der Tauschliste als gebraucht? | Nein, gebraucht ist wie bei „Build deck“ nur Haupt- und Sideboard (Empfehlung war ja). | 29.11.2026 |
+| Hält „Verkauft“ den Verkaufspreis fest? | Nein, die Kopie wird nur entfernt, mit Verlauf und Rückgängig (Empfehlung übernommen). | 29.11.2026 |
 
 ## Bewusst nicht geplant
 

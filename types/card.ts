@@ -11,6 +11,8 @@ export interface OwnedCopy {
   notes: string | null;
   /** While in a deck: the storage location it goes back to. */
   home_location_id?: number | null;
+  /** Marked by you for the trade list (AP 6.3). */
+  for_trade?: boolean;
 }
 
 export interface Printing {

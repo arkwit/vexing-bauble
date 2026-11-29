@@ -21,6 +21,7 @@ const ACTION_ICONS: Record<string, string> = {
   loan_return: "←",
   location_convert: "⇄",
   location_delete: "▤",
+  sell: "€",
 };
 
 function getErrorMessage(error: unknown) {

@@ -5676,7 +5676,11 @@ a:focus-visible {
 
 /* Deck status in the side menu (AP 4.3): a symbol, with words for screen
  * readers and in the title. */
+/* Positioned, so that its hidden text stays inside the side menu, which
+   scrolls sideways on a phone: an absolutely positioned child of an
+   unpositioned scroller is not clipped by it and widens the page. */
 .deck-status-badge {
+  position: relative;
   min-width: 18px;
   height: 18px;
   margin-left: auto;
@@ -6983,5 +6987,127 @@ a:focus-visible {
   .price-alerts-list .price-alert-state,
   .price-alerts-list .price-alert-actions {
     grid-column: 2;
+  }
+}
+/* Trade list (AP 6.3) */
+.trade-view {
+  --chart-surface: #0c120e;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.trade-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+
+.trade-keep,
+.trade-minimum {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.trade-keep input,
+.trade-minimum input {
+  width: 64px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.trade-search {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+
+.trade-view > .deck-chart-note {
+  margin: 0;
+  max-width: 900px;
+}
+
+.trade-export {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.trade-rows {
+  display: grid;
+  margin: 0;
+  padding: 4px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--chart-surface);
+  list-style: none;
+}
+
+.trade-rows li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1.4fr) minmax(0, 1fr) 84px auto;
+  gap: 8px 14px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.trade-rows li:last-child {
+  border-bottom: 0;
+}
+
+.trade-why {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.trade-rows li.marked .trade-why {
+  color: #e7cf9f;
+}
+
+.trade-price {
+  color: var(--ink);
+  font-size: 13px;
+  text-align: right;
+}
+
+.trade-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 12px;
+}
+
+.trade-more {
+  justify-self: start;
+}
+
+.copy-tag-trade {
+  border-color: #5c4a2c !important;
+  color: #e7cf9f !important;
+}
+
+@media (max-width: 820px) {
+  .trade-rows li {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+  }
+
+  .trade-rows .trade-why,
+  .trade-rows .trade-actions {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
+  }
+
+  .trade-rows .trade-price {
+    grid-column: 3;
+    grid-row: 1;
   }
 }
