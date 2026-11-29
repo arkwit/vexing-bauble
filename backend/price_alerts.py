@@ -4,7 +4,8 @@
 "change" when it moved by the threshold in percent from the price it was set
 at. They are checked with each catalog update (price_history.record_prices)
 and fire once: the app shows a fired alert when it opens, until it is
-dismissed (deleted) or set to watch again from the price then.
+dismissed (deleted) or set to watch again from the price then (the app offers
+that for a change only: a price still above or below would fire again).
 """
 
 from datetime import date, datetime, timezone

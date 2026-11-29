@@ -55,7 +55,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 5.2 | Druckaufträge aus der App | S–M | 5.1, 4.3 | ✓ |
 | **6** | **Wert und Handel** | | | |
 | 6.1 | Preisverlauf | M | 0.2 | ✓ |
-| 6.2 | Preisalarme | S | 6.1 | |
+| 6.2 | Preisalarme | S | 6.1 | ✓ |
 | 6.3 | Tauschliste | M | 3.1 | |
 
 ## Zielbild Datenmodell
@@ -545,6 +545,20 @@ price_snapshot      Preisverlauf
 - Schwelle pro Karte: über oder unter X € oder Änderung um ±Y %.
 - Hinweis beim Öffnen der App (keine Push-Nachrichten).
 - **Fertig, wenn** ein Alarm nach einem Katalog-Update mit passender Preisänderung erscheint.
+- Umgesetzt: Migration 7 mit `price_alert`, `backend/price_alerts.py`. Ein Alarm gilt einem
+  Druck in einer Ausführung (Nonfoil, Foil, Etched): „rises to X € or more“, „falls to X € or
+  less“ oder „moves by Y %“ ab dem Preis beim Anlegen. Jeder Katalog-Update prüft die noch
+  nicht ausgelösten Alarme mit den Preisen des Tages (direkt nach der Aufzeichnung aus
+  AP 6.1); ein ausgelöster merkt sich Tag und Preis.
+- Anlegen und Löschen im Karten-Dialog unter der Preiskurve
+  (`app/price-alerts-editor.tsx`); der Dialog sagt, ob der Preis die Schwelle schon jetzt
+  erreicht (dann löst der Alarm mit dem nächsten Update aus).
+- Hinweis beim Öffnen der App: ein Banner über jeder Seite mit den ausgelösten Alarmen,
+  „Open card“, „Dismiss“ (löscht den Alarm) und bei „moves by“ „Watch again“ (misst ab dem
+  Preis dann neu). Eine Liste aller Alarme steht auf der Übersicht
+  (`app/price-alerts-view.tsx`). Keine Push-Nachrichten.
+- Im Browser auf einer Kopie der echten Datenbank geprüft: zwei Alarme angelegt, ein
+  Katalog-Tag mit 20 % höherem Preis aufgezeichnet, beide erscheinen beim Öffnen.
 
 ### AP 6.3 Tauschliste · M
 - Automatisch: Kopien in Lagerorten, die keine Deckliste braucht und die über der

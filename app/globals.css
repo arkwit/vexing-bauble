@@ -6824,3 +6824,164 @@ a:focus-visible {
   color: var(--ink);
   font-size: 13px;
 }
+/* Price alerts (AP 6.2) */
+.price-alerts-banner {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  border: 1px solid #5c4a2c;
+  border-radius: 8px;
+  color: #e7cf9f;
+  background: #1c1810;
+  font-size: 13px;
+}
+
+.price-alerts-banner ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.price-alerts-banner li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.price-alerts-banner b {
+  color: var(--ink);
+}
+
+.price-alert-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.card-price-alerts {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0c120e;
+}
+
+.card-price-alerts h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.card-price-alerts ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-price-alerts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.card-price-alerts li > span {
+  display: grid;
+  flex: 1 1 220px;
+}
+
+.card-price-alerts li small,
+.price-alert-state small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.card-price-alerts li.fired small,
+.price-alerts-list li.fired .price-alert-state small {
+  color: #e7cf9f;
+}
+
+.price-alert-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.price-alert-form select,
+.price-alert-threshold input {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--paper);
+  font-size: 12px;
+}
+
+.price-alert-threshold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.price-alert-threshold input {
+  width: 84px;
+}
+
+.card-price-alerts .deck-chart-note {
+  margin: 0;
+}
+
+.price-alerts-list {
+  display: grid;
+  margin: 0 0 28px;
+  padding: 4px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0c120e;
+  list-style: none;
+}
+
+.price-alerts-list li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 10px 14px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.price-alerts-list li:last-child {
+  border-bottom: 0;
+}
+
+.price-alert-state {
+  display: grid;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .price-alerts-list li {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+
+  .price-alerts-list .price-alert-state,
+  .price-alerts-list .price-alert-actions {
+    grid-column: 2;
+  }
+}

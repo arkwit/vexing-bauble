@@ -1,0 +1,55 @@
+// Price alerts (AP 6.2) in words, and whether a price meets one.
+import type { PriceAlert, PriceAlertKind } from "./actions";
+
+type Format = (euros: number) => string;
+
+const percent = (value: number) =>
+  `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)} %`;
+
+/** "rises to 5,00 € or more", "falls to …", "moves by 20 % from 4,00 €". */
+export function describeAlert(alert: Pick<PriceAlert, "kind" | "threshold" | "reference_price">, euro: Format) {
+  switch (alert.kind) {
+    case "above":
+      return `rises to ${euro(alert.threshold)} or more`;
+    case "below":
+      return `falls to ${euro(alert.threshold)} or less`;
+    default:
+      return `moves by ${percent(alert.threshold)}${
+        alert.reference_price === null ? "" : ` from ${euro(alert.reference_price)}`
+      }`;
+  }
+}
+
+/** What a fired alert saw: "rose to 5,40 € (alert at 5,00 € or more)". */
+export function describeFired(alert: PriceAlert, euro: Format) {
+  const price = alert.triggered_price ?? 0;
+  if (alert.kind === "above") {
+    return `rose to ${euro(price)} (alert at ${euro(alert.threshold)} or more)`;
+  }
+  if (alert.kind === "below") {
+    return `fell to ${euro(price)} (alert at ${euro(alert.threshold)} or less)`;
+  }
+  const from = alert.reference_price ?? price;
+  const change = from === 0 ? 0 : ((price - from) / from) * 100;
+  return `${change >= 0 ? "rose" : "fell"} by ${percent(Math.abs(change))} to ${euro(price)}, from ${euro(from)}`;
+}
+
+/** Whether `price` meets an alert, as the backend checks it
+ * (price_alerts.met). */
+export function alertMet(
+  kind: PriceAlertKind,
+  threshold: number,
+  reference: number | null,
+  price: number | null
+) {
+  if (price === null) {
+    return false;
+  }
+  if (kind === "above") {
+    return price >= threshold;
+  }
+  if (kind === "below") {
+    return price <= threshold;
+  }
+  return reference !== null && reference !== 0 && (Math.abs(price - reference) / reference) * 100 >= threshold;
+}

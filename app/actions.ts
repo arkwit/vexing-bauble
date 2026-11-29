@@ -718,6 +718,56 @@ export async function getPriceMovers(days: number): Promise<PriceMovers> {
   return backendFetch(`/prices/movers?days=${days}`);
 }
 
+export type PriceAlertKind = "above" | "below" | "change";
+
+export interface PriceAlert {
+  id: number;
+  printing_id: number;
+  card_name: string;
+  set_code: string;
+  collector_number: string;
+  image_uri: string | null;
+  /** "Nonfoil", "Foil" or "Etched". */
+  finish: string;
+  kind: PriceAlertKind;
+  /** Euros for above and below, percent for change. */
+  threshold: number;
+  /** For change: the price it measures from. */
+  reference_price: number | null;
+  current_price: number | null;
+  created_at: string;
+  /** The day of the prices that met it; null: still watching. */
+  triggered_day: string | null;
+  triggered_price: number | null;
+}
+
+/** All price alerts (or a printing's), fired ones first (AP 6.2). */
+export async function getPriceAlerts(printingId?: number): Promise<PriceAlert[]> {
+  return backendFetch(printingId === undefined ? "/alerts" : `/alerts?printing_id=${printingId}`);
+}
+
+export async function addPriceAlert(input: {
+  printing_id: number;
+  finish: string;
+  kind: PriceAlertKind;
+  threshold: number;
+}): Promise<PriceAlert> {
+  return backendFetch("/alerts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+/** A fired alert watches again, a change from the price now. */
+export async function rearmPriceAlert(alertId: number): Promise<PriceAlert> {
+  return backendFetch(`/alerts/${alertId}/rearm`, { method: "POST" });
+}
+
+export async function deletePriceAlert(alertId: number): Promise<void> {
+  await backendFetch(`/alerts/${alertId}`, { method: "DELETE" });
+}
+
 /** The printing to print for each card, by its id (not its name): the one
  * you own most copies of, else the latest to play with; null: none. */
 export async function chooseProxyPrintings(

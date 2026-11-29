@@ -69,6 +69,8 @@ import LocationOptions from "./components/location-options";
 import ConvertToDeck from "./convert-to-deck";
 import DeckConflictsView from "./deck-conflicts-view";
 import PrintView from "./print-view";
+import PriceAlertsEditor from "./price-alerts-editor";
+import { PriceAlertsBanner, PriceAlertsOverview } from "./price-alerts-view";
 import PriceHistoryView from "./price-history-view";
 import PrintingPriceCurve from "./printing-price-curve";
 import { selectionPrintItems } from "./print-jobs";
@@ -956,6 +958,7 @@ export default function CollectionManager({
   const [addDraft, setAddDraft] = useState<CopyDraft>(emptyDraft);
   const [autoPurchasePrice, setAutoPurchasePrice] = useState(false);
   const [activeEntry, setActiveEntry] = useState<CollectionEntry | null>(null);
+  const [alertsVersion, setAlertsVersion] = useState(0);
   const [editingCopyId, setEditingCopyId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState<CopyDraft>(emptyDraft);
   const [dialogError, setDialogError] = useState("");
@@ -2121,6 +2124,30 @@ export default function CollectionManager({
     setActiveEntry(entry);
   }
 
+  function findEntry(printingId: number): CollectionEntry | undefined {
+    for (const card of collection) {
+      const printing = card.printings.find((item) => item.id === printingId);
+      if (printing) {
+        return { card, printing };
+      }
+    }
+    return undefined;
+  }
+
+  // Price alerts (AP 6.2): shown on every page, the overview and a card's
+  // details; a change in one reloads the others.
+  const alertProps = {
+    version: alertsVersion,
+    onOpen: (printingId: number) => {
+      const entry = findEntry(printingId);
+      if (entry) {
+        openManageDialog(entry);
+      }
+    },
+    canOpen: (printingId: number) => findEntry(printingId) !== undefined,
+    onChanged: () => setAlertsVersion((current) => current + 1),
+  };
+
   function togglePrintingSelection(printingId: number) {
     setSelectedPrintingIds((current) =>
       current.includes(printingId)
@@ -2453,6 +2480,7 @@ export default function CollectionManager({
         </aside>
 
         <div className="workspace-content">
+      <PriceAlertsBanner {...alertProps} />
       <section className="hero">
         <div className="hero-copy">
           <p className="eyebrow">THE COLLECTION</p>
@@ -2622,6 +2650,13 @@ export default function CollectionManager({
           </div>
         </div>
         <PriceHistoryView />
+        <div className="location-dashboard-heading">
+          <div>
+            <p className="eyebrow">WATCHING PRICES</p>
+            <h3>Price alerts</h3>
+          </div>
+        </div>
+        <PriceAlertsOverview {...alertProps} />
         <div className="location-dashboard-heading">
           <div>
             <p className="eyebrow">YOUR LOCATIONS</p>
@@ -4952,6 +4987,11 @@ export default function CollectionManager({
             </div>
           </div>
           <PrintingPriceCurve key={activeEntry.printing.id} printingId={activeEntry.printing.id} />
+          <PriceAlertsEditor
+            key={`alerts-${activeEntry.printing.id}`}
+            printing={activeEntry.printing}
+            onChanged={alertProps.onChanged}
+          />
           <div className="copies-heading">
             <span>OWNED COPIES</span>
             <button
