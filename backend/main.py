@@ -18,6 +18,7 @@ import activity
 import card_names
 import decks
 import locations
+import price_alerts
 import price_history
 import proxies
 from backup import create_backup_archive
@@ -217,6 +218,7 @@ app.include_router(decks.router)
 app.include_router(card_names.router)
 app.include_router(proxies.router)
 app.include_router(price_history.router)
+app.include_router(price_alerts.router)
 
 
 # app.get(adress) -> handle GET request to adress

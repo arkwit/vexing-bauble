@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
+import price_alerts
 from database import get_session
 from models import Card, CollectionValue, OwnedCopy, PriceSnapshot, Printing
 from schemas import CollectionValueRead, PriceMover, PriceMovers, PricePoint
@@ -55,6 +56,8 @@ def record_prices(session: Session, day: date) -> None:
     row = session.get(CollectionValue, day) or CollectionValue(day=day, value=value, copies=0, unpriced=0)
     row.value, row.copies, row.unpriced = value, copies, unpriced
     session.add(row)
+    # The prices are the day's: price alerts that they meet fire (AP 6.2).
+    price_alerts.check_alerts(session, day)
 
 
 def price_day(bulk_updated_at: str) -> date:

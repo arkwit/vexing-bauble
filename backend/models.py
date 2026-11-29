@@ -163,6 +163,28 @@ class CollectionValue(SQLModel, table=True):
     unpriced: int
 
 
+class PriceAlert(SQLModel, table=True):
+    """A threshold for a printing's price in a finish (AP 6.2,
+    price_alerts.py); it fires with the catalog update that meets it."""
+
+    __tablename__ = "price_alert"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: int | None = Field(default=None, primary_key=True)
+    printing_id: int = Field(foreign_key="printing.id", index=True)
+    # "Nonfoil", "Foil" or "Etched".
+    finish: str
+    # "above", "below" (threshold in euros) or "change" (in percent, from
+    # reference_price).
+    kind: str
+    threshold: Decimal
+    reference_price: Decimal | None = None
+    created_at: datetime
+    # The day of the prices that met it, and the price.
+    triggered_day: date | None = None
+    triggered_price: Decimal | None = None
+
+
 class DeckEntryCategory(SQLModel, table=True):
     """An entry's categories; at most one of them is its primary one."""
 

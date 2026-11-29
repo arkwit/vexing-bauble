@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 import re
 from typing import Any, Literal
@@ -514,3 +514,28 @@ class PriceMovers(SQLModel):
     since: date | None = None
     gainers: list[PriceMover] = Field(default_factory=list)
     losers: list[PriceMover] = Field(default_factory=list)
+
+class PriceAlertCreate(SQLModel):
+    printing_id: int
+    finish: Literal["Nonfoil", "Foil", "Etched"]
+    kind: Literal["above", "below", "change"]
+    # Euros for above and below, percent for change.
+    threshold: Decimal = Field(gt=0, le=1_000_000, decimal_places=2)
+
+
+class PriceAlertRead(SQLModel):
+    id: int
+    printing_id: int
+    card_name: str
+    set_code: str
+    collector_number: str
+    image_uri: str | None = None
+    finish: str
+    kind: str
+    threshold: float
+    reference_price: float | None = None
+    # The printing's price in the finish now.
+    current_price: float | None = None
+    created_at: datetime
+    triggered_day: date | None = None
+    triggered_price: float | None = None

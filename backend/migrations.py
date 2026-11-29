@@ -486,6 +486,31 @@ def _price_history(connection: sqlite3.Connection) -> None:
     )
 
 
+# --- Version 7: price alerts --------------------------------------------------
+#
+# AP 6.2: thresholds for a printing's price, checked with each catalog update.
+
+
+def _price_alerts(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE price_alert (
+            id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            printing_id INTEGER NOT NULL,
+            finish VARCHAR NOT NULL,
+            kind VARCHAR NOT NULL,
+            threshold NUMERIC NOT NULL,
+            reference_price NUMERIC,
+            created_at DATETIME NOT NULL,
+            triggered_day DATE,
+            triggered_price NUMERIC,
+            FOREIGN KEY(printing_id) REFERENCES printing (id)
+        )
+        """
+    )
+    connection.execute("CREATE INDEX ix_price_alert_printing_id ON price_alert (printing_id)")
+
+
 # --- Registry ---------------------------------------------------------------
 
 Migration = Callable[[sqlite3.Connection], None]
@@ -498,6 +523,7 @@ MIGRATIONS: list[Migration] = [
     _decks,
     _loans,
     _price_history,
+    _price_alerts,
 ]
 
 
