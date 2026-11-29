@@ -1,7 +1,14 @@
 import type { NextConfig } from "next";
 
+// The Raspberry Pi build (.github/workflows/build-pi.yml) ships a self-contained
+// server, and browsers load card images straight from Scryfall so the Pi never
+// has to resize them. Local development is unaffected.
+const piBuild = process.env.VEXING_BAUBLE_PI_BUILD === "1";
+
 const nextConfig: NextConfig = {
+  output: piBuild ? "standalone" : undefined,
   images: {
+    unoptimized: piBuild,
     remotePatterns: [
       {
         protocol: "https",

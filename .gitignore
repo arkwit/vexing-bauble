@@ -50,3 +50,6 @@ __pycache__/
 
 # database backups written before migrations
 /backend/backups/
+
+# Raspberry-Pi-Plan: enthält private Schlüssel
+/Raspberry.md

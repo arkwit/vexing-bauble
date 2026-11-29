@@ -61,3 +61,14 @@ built-in test runner, and the backend tests (`backend/tests`) with unittest.
 tests use temporary databases (`backend/tests/support.py`) and fail if they
 try to reach Scryfall; the runner also points `VEXING_BAUBLE_DATABASE` at a
 throwaway file, so no test can touch the real collection.
+
+## Raspberry Pi build
+
+Every push to `main` that changes more than Markdown files runs
+`.github/workflows/build-pi.yml`: it runs the tests, builds the app with
+`VEXING_BAUBLE_PI_BUILD=1` and pushes the result to the private
+`vexing-bauble-build` repo, which the Raspberry Pi pulls hourly. Nothing is
+pushed if the tests or the build fail. The variable switches `next.config.ts`
+to a self-contained server (`output: "standalone"`, started with
+`node server.js`) and lets browsers load card images straight from Scryfall
+instead of resizing them on the Pi. Local development is unaffected.

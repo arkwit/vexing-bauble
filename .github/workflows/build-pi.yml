@@ -1,0 +1,76 @@
+# Builds the app for the Raspberry Pi and pushes the result to the private
+# FWoldnann/vexing-bauble-build repo, which the Pi pulls hourly. Nothing is
+# pushed unless the tests and the build pass.
+name: Build für den Raspberry Pi
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]      # Roadmap- oder README-Änderungen lösen keinen Build aus
+  workflow_dispatch:             # erlaubt "Run workflow" per Hand im Actions-Tab
+
+concurrency:
+  group: build-pi
+  cancel-in-progress: true       # bei zwei schnellen Pushes zählt nur der neueste
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Abhängigkeiten installieren
+        run: |
+          npm ci --no-audit --no-fund
+          python -m venv backend/.venv
+          backend/.venv/bin/pip install --quiet -r backend/requirements.txt
+
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        env:
+          VEXING_BAUBLE_PI_BUILD: "1"
+          NEXT_TELEMETRY_DISABLED: "1"
+          # Prerendering stops at the first backend fetch (the data streams in
+          # at request time), but the URL has to be set to get there. No backend
+          # runs during the build; the Pi sets the real URL at runtime.
+          BACKEND_URL: http://127.0.0.1:8000
+        run: npm run build
+
+      - name: Paket zusammenstellen
+        run: |
+          mkdir -p dist/.next
+          cp -a .next/standalone/. dist/
+          cp -a .next/static dist/.next/static
+          if [ -d public ]; then cp -a public dist/public; fi
+          git archive HEAD backend | tar -x -C dist
+          rm -rf dist/backend/tests
+          printf '%s  %s  %s\n' "$(date -u +%F_%H:%M)" "${GITHUB_SHA::7}" "$(git log -1 --format=%s)" > dist/BUILD_INFO
+
+      - name: Ins Build-Repo pushen
+        env:
+          BUILD_REPO_KEY: ${{ secrets.BUILD_REPO_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$BUILD_REPO_KEY" > ~/.ssh/build_key
+          chmod 600 ~/.ssh/build_key
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/build_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone --depth 1 git@github.com:FWoldnann/vexing-bauble-build.git build-repo
+          find build-repo -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a dist/. build-repo/
+          cd build-repo
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "Build von ${GITHUB_SHA::7}: $(git -C .. log -1 --format=%s)"
+          git push origin HEAD:main
