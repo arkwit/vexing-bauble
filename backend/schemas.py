@@ -476,3 +476,41 @@ class ProxyCardRef(SQLModel):
 
 class ProxyPrintingsRequest(SQLModel):
     cards: list[ProxyCardRef] = Field(min_length=1, max_length=2000)
+
+class CollectionValueRead(SQLModel):
+    day: date
+    value: float
+    copies: int
+    unpriced: int
+
+
+class PricePoint(SQLModel):
+    day: date
+    eur: float | None = None
+    eur_foil: float | None = None
+    eur_etched: float | None = None
+
+
+class PriceMover(SQLModel):
+    printing_id: int
+    card_name: str
+    set_code: str
+    collector_number: str
+    image_uri: str | None = None
+    finish: str
+    # Your copies of the printing in this finish.
+    copies: int
+    price_then: float
+    price_now: float
+    # (price_now - price_then) × copies.
+    total_change: float
+    percent: float | None = None
+
+
+class PriceMovers(SQLModel):
+    # The latest day with prices, and the day compared with (None: no
+    # earlier day yet).
+    day: date | None = None
+    since: date | None = None
+    gainers: list[PriceMover] = Field(default_factory=list)
+    losers: list[PriceMover] = Field(default_factory=list)

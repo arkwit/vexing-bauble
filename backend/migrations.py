@@ -452,6 +452,40 @@ def _loans(connection: sqlite3.Connection) -> None:
     connection.execute("ALTER TABLE location ADD COLUMN lent_at DATE")
 
 
+# --- Version 6: price history -------------------------------------------------
+#
+# AP 6.1: on each day of the catalog, the prices of the printings you own and
+# the collection's value, for the value curve and the biggest movers.
+
+
+def _price_history(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE price_snapshot (
+            printing_id INTEGER NOT NULL,
+            day DATE NOT NULL,
+            eur_price NUMERIC,
+            eur_foil_price NUMERIC,
+            eur_etched_price NUMERIC,
+            PRIMARY KEY (printing_id, day),
+            FOREIGN KEY(printing_id) REFERENCES printing (id)
+        )
+        """
+    )
+    connection.execute("CREATE INDEX ix_price_snapshot_day ON price_snapshot (day)")
+    connection.execute(
+        """
+        CREATE TABLE collection_value (
+            day DATE NOT NULL,
+            value NUMERIC NOT NULL,
+            copies INTEGER NOT NULL,
+            unpriced INTEGER NOT NULL,
+            PRIMARY KEY (day)
+        )
+        """
+    )
+
+
 # --- Registry ---------------------------------------------------------------
 
 Migration = Callable[[sqlite3.Connection], None]
@@ -463,6 +497,7 @@ MIGRATIONS: list[Migration] = [
     _locations,
     _decks,
     _loans,
+    _price_history,
 ]
 
 

@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from sqlmodel import Session, func, select
 
+import price_history
 from database import engine
 from models import Card, Printing, ScryfallCatalogState
 from services.pricing import PRICE_DATA_VERSION, euro_prices_from_scryfall
@@ -348,6 +349,17 @@ async def _index_catalog_in_thread(archive_path: Path) -> int:
         raise
 
 
+def _record_prices(bulk_updated_at: str) -> None:
+    """The day's prices of your printings and the collection's value (AP 6.1).
+    A failure is logged, not raised: the catalog itself is fine."""
+    try:
+        with Session(engine) as session:
+            price_history.record_prices(session, price_history.price_day(bulk_updated_at))
+            session.commit()
+    except Exception:
+        logger.exception("Could not record the day's prices.")
+
+
 async def sync_scryfall_catalog() -> None:
     cached_catalog = False
 
@@ -402,6 +414,7 @@ async def sync_scryfall_catalog() -> None:
                 and saved_state.filter_data_version >= FILTER_DATA_VERSION
                 and card_count > 0
             ):
+                await asyncio.to_thread(_record_prices, bulk_updated_at)
                 _set_catalog_status(
                     "ready",
                     "Local card catalog is up to date.",
@@ -459,6 +472,7 @@ async def sync_scryfall_catalog() -> None:
                 card_count = session.exec(
                     select(func.count(Card.id))
                 ).one()
+            await asyncio.to_thread(_record_prices, bulk_updated_at)
 
             _set_catalog_status(
                 "ready",

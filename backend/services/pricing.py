@@ -1,7 +1,7 @@
 from decimal import Decimal
 from typing import Any
 
-from models import Printing
+from models import PriceSnapshot, Printing
 
 PRICE_DATA_VERSION = 1
 
@@ -15,7 +15,9 @@ def euro_prices_from_scryfall(card_data: dict[str, Any]) -> dict[str, Decimal | 
     }
 
 
-def current_euro_price(printing: Printing, finish: str) -> Decimal | None:
+def current_euro_price(printing: Printing | PriceSnapshot, finish: str) -> Decimal | None:
+    """The price of a copy in `finish`, from a printing's prices now or on a
+    day of the price history."""
     normalized_finish = finish.strip().lower()
     if normalized_finish in {"paper", "proxy", "paper/proxy"}:
         return Decimal("0")

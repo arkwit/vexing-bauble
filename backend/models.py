@@ -138,6 +138,31 @@ class DeckCategory(SQLModel, table=True):
     counts_in_price: bool = True
 
 
+class PriceSnapshot(SQLModel, table=True):
+    """A printing's prices on a day of the catalog, for printings you own
+    (AP 6.1, price_history.py)."""
+
+    __tablename__ = "price_snapshot"
+
+    printing_id: int = Field(foreign_key="printing.id", primary_key=True)
+    day: date = Field(primary_key=True, index=True)
+    eur_price: Decimal | None = None
+    eur_foil_price: Decimal | None = None
+    eur_etched_price: Decimal | None = None
+
+
+class CollectionValue(SQLModel, table=True):
+    """The collection's value on a day of the catalog (AP 6.1)."""
+
+    __tablename__ = "collection_value"
+
+    day: date = Field(primary_key=True)
+    value: Decimal
+    copies: int
+    # Copies without a price on that day, left out of the value.
+    unpriced: int
+
+
 class DeckEntryCategory(SQLModel, table=True):
     """An entry's categories; at most one of them is its primary one."""
 

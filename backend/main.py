@@ -18,6 +18,7 @@ import activity
 import card_names
 import decks
 import locations
+import price_history
 import proxies
 from backup import create_backup_archive
 from database import create_db_and_tables, get_session
@@ -72,6 +73,20 @@ def start_catalog_sync() -> dict:
         mark_catalog_sync_starting()
         catalog_sync_task = asyncio.create_task(sync_scryfall_catalog())
     return get_catalog_status()
+
+
+# Scryfall updates its prices daily; a backend that keeps running checks
+# again, so that each day it runs gets its prices (AP 6.1).
+CATALOG_REFRESH_SECONDS = 6 * 60 * 60
+catalog_refresh_task: asyncio.Task[None] | None = None
+
+
+async def refresh_catalog_regularly() -> None:
+    while True:
+        await asyncio.sleep(CATALOG_REFRESH_SECONDS)
+        # A missing catalog (or one failing to download) waits for the button.
+        if get_catalog_status().get("status") == "ready":
+            start_catalog_sync()
 
 
 DUPLICATE_LOCATION_NAME = "A location with that name already exists."
@@ -181,23 +196,27 @@ def serialize_location(session: Session, location: Location) -> LocationRead:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global catalog_refresh_task
     create_db_and_tables()
     if initialize_catalog_status():
         start_catalog_sync()
+    catalog_refresh_task = asyncio.create_task(refresh_catalog_regularly())
 
     yield
 
-    if catalog_sync_task and not catalog_sync_task.done():
-        catalog_sync_task.cancel()
-        try:
-            await catalog_sync_task
-        except asyncio.CancelledError:
-            pass
+    for task in (catalog_refresh_task, catalog_sync_task):
+        if task and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(decks.router)
 app.include_router(card_names.router)
 app.include_router(proxies.router)
+app.include_router(price_history.router)
 
 
 # app.get(adress) -> handle GET request to adress
