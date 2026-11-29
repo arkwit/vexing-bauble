@@ -8,15 +8,22 @@ import type { Card } from "@/types/card";
 import type { ScryfallCard } from "@/types/scryfall";
 import {
   addProxiesToDeck,
+  chooseProxyPrintings,
   getCardPrintings,
   getProxyCards,
   resolveCards,
   type ProxyCard,
   type ProxyFace,
 } from "./actions";
-import { store, useStored } from "./browser-store";
-import { readPrintSource } from "./print-jobs";
-import { PREVIOUS_LIST_KEY, PRINT_LIST_KEY, PRINT_SOURCE_KEY } from "./print-list";
+import { readStored, store, useStored } from "./browser-store";
+import { deckProxyItems, readPrintSource } from "./print-jobs";
+import {
+  inParts,
+  PREVIOUS_LIST_KEY,
+  PRINT_LIST_KEY,
+  PRINT_SOURCE_KEY,
+  updatePrintList,
+} from "./print-list";
 import CatalogCardPicker from "./catalog-card-picker";
 import { CardImage, CardPlaceholder } from "./components/card-image";
 import { readDeckList } from "./deck-list";
@@ -196,6 +203,18 @@ function TestSheet({ paper, layout }: { paper: Paper; layout: SheetLayout }) {
   );
 }
 
+/** A print as started: what it prints stays as it was, whatever changes on
+ * the page meanwhile. */
+interface PrintJob {
+  kind: "cards" | "test";
+  /** Loading the print images, then waiting for the print dialog. */
+  phase: "loading" | "printing";
+  paper: Paper;
+  layout: SheetLayout;
+  marks: boolean;
+  pages: ProxyFace[][];
+}
+
 type PrintViewProps = {
   collection: Card[];
   /** Reloads copies and locations once proxies went into a deck. */
@@ -232,7 +251,7 @@ export default function PrintView({ collection, onCopiesChanged }: PrintViewProp
   const [listError, setListError] = useState("");
   const [choosing, setChoosing] = useState<number | null>(null);
   const [printings, setPrintings] = useState<ReadonlyMap<string, ScryfallCard[]>>(new Map());
-  const [job, setJob] = useState<"cards" | "test" | null>(null);
+  const [job, setJob] = useState<PrintJob | null>(null);
   const [settled, setSettled] = useState(0);
 
   // What to print for each card on the list, loaded once per printing.
@@ -246,8 +265,9 @@ export default function PrintView({ collection, onCopiesChanged }: PrintViewProp
     for (const id of wanted) {
       requested.current.add(id);
     }
-    getProxyCards(wanted).then(
-      (found) => {
+    Promise.all(inParts(wanted).map((part) => getProxyCards(part))).then(
+      (parts) => {
+        const found = parts.flat();
         setLoadError("");
         setCards((current) => new Map([...current, ...found.map((card) => [card.printing_id, card] as const)]));
         const foundIds = new Set(found.map((card) => card.printing_id));
@@ -266,45 +286,55 @@ export default function PrintView({ collection, onCopiesChanged }: PrintViewProp
   const pages = useMemo(() => sheets(faces), [faces]);
   const copies = items.reduce((total, item) => total + item.quantity, 0);
   const loading = items.some((item) => !cards.has(item.printing_id) && !gone.has(item.printing_id));
-  const toPrint = job === "cards" ? faces.length : 0;
+  const toPrint = job?.kind === "cards" ? job.pages.flat().length : 0;
+  const phase = job?.phase ?? null;
+  // What would go into the deck the list came from.
+  const proxyItems = useMemo(
+    () => (source?.kind === "deck" ? deckProxyItems(source.sent, items, cards) : []),
+    [source, items, cards]
+  );
+  const proxyCount = proxyItems.reduce((total, item) => total + item.quantity, 0);
 
   // Print once every image is in: the browser would print blanks otherwise.
   useEffect(() => {
-    if (!job || settled < toPrint) {
+    if (phase !== "loading" || settled < toPrint) {
       return;
     }
-    const frame = window.requestAnimationFrame(() => {
-      window.print();
-      // The print dialog has closed.
+    const frame = window.requestAnimationFrame(() =>
+      setJob((current) => current && { ...current, phase: "printing" })
+    );
+    return () => window.cancelAnimationFrame(frame);
+  }, [phase, settled, toPrint]);
+
+  // The pages stay until the print dialog has closed: some browsers return
+  // from print() at once and take the page afterwards.
+  useEffect(() => {
+    if (phase !== "printing") {
+      return;
+    }
+    const done = () => {
       setJob(null);
       setSettled(0);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [job, settled, toPrint]);
-
-  function save(next: PrintItem[]) {
-    store(PRINT_LIST_KEY, JSON.stringify(next));
-  }
+    };
+    window.addEventListener("afterprint", done);
+    window.print();
+    return () => window.removeEventListener("afterprint", done);
+  }, [phase]);
 
   function saveSettings(change: Partial<PrintSettings>) {
     store(SETTINGS_KEY, JSON.stringify({ ...settings, ...change }));
   }
 
   async function addCard(result: ScryfallCard) {
-    // The printing you have most copies of, else the latest.
-    const owned = collection
-      .find((card) => card.oracle_id === result.oracle_id)
-      ?.printings.filter((printing) => printing.copies.length > 0)
-      .sort((a, b) => b.copies.length - a.copies.length)[0];
-    let printingId = owned?.id;
-    if (printingId === undefined && result.oracle_id) {
-      const all = await getCardPrintings(result.oracle_id);
-      printingId = (all.find((printing) => printing.id === result.id) ?? all[0])?.printing_id;
-    }
-    if (printingId === undefined) {
+    // By the card, not its name: the printing you own most copies of, else
+    // the latest to play with.
+    const [printingId] = result.oracle_id
+      ? await chooseProxyPrintings([{ oracle_id: result.oracle_id }])
+      : [null];
+    if (printingId === null || printingId === undefined) {
       throw new Error(`${result.name} has no printing in the catalog.`);
     }
-    save(addToPrintList(items, [{ printing_id: printingId, quantity: 1 }]));
+    updatePrintList((current) => addToPrintList(current, [{ printing_id: printingId, quantity: 1 }]));
     setNotice(`Added ${result.name}.`);
   }
 
@@ -317,13 +347,18 @@ export default function PrintView({ collection, onCopiesChanged }: PrintViewProp
     setListBusy(true);
     setListError("");
     try {
-      const matches = await resolveCards(
-        lines.map((line) => ({
-          name: line.name,
-          set_code: line.setCode,
-          collector_number: line.collectorNumber,
-        }))
-      );
+      const matches: Awaited<ReturnType<typeof resolveCards>> = [];
+      for (const part of inParts(lines)) {
+        matches.push(
+          ...(await resolveCards(
+            part.map((line) => ({
+              name: line.name,
+              set_code: line.setCode,
+              collector_number: line.collectorNumber,
+            }))
+          ))
+        );
+      }
       const added: PrintItem[] = [];
       const unknown: string[] = [];
       matches.forEach((match, index) => {
@@ -333,7 +368,7 @@ export default function PrintView({ collection, onCopiesChanged }: PrintViewProp
           unknown.push(lines[index].name);
         }
       });
-      save(addToPrintList(items, added));
+      updatePrintList((current) => addToPrintList(current, added));
       const count = added.reduce((total, item) => total + item.quantity, 0);
       setNotice(`Added ${plural(count, "card")}.`);
       if (unknown.length > 0) {
@@ -360,11 +395,13 @@ export default function PrintView({ collection, onCopiesChanged }: PrintViewProp
       return;
     }
     const clamped = Math.min(MAX_QUANTITY, Math.max(1, Math.round(quantity)));
-    save(items.map((item) => (item.printing_id === printingId ? { ...item, quantity: clamped } : item)));
+    updatePrintList((current) =>
+      current.map((item) => (item.printing_id === printingId ? { ...item, quantity: clamped } : item))
+    );
   }
 
   function remove(printingId: number) {
-    save(items.filter((item) => item.printing_id !== printingId));
+    updatePrintList((current) => current.filter((item) => item.printing_id !== printingId));
   }
 
   function choosePrinting(card: ProxyCard) {
@@ -386,30 +423,37 @@ export default function PrintView({ collection, onCopiesChanged }: PrintViewProp
       return;
     }
     // A printing already on the list takes the copies in.
-    save(addToPrintList([], items.map((item) => (item.printing_id === from ? { ...item, printing_id: to } : item))));
+    updatePrintList((current) =>
+      addToPrintList([], current.map((item) => (item.printing_id === from ? { ...item, printing_id: to } : item)))
+    );
   }
 
   function clear() {
     if (window.confirm(`Take all ${plural(copies, "card")} off the print list?`)) {
-      save([]);
-      store(PRINT_SOURCE_KEY, "");
+      updatePrintList(() => []);
     }
   }
 
   function addPrevious() {
-    save(addToPrintList(items, previous));
+    const aside = readPrintList(readStored(PREVIOUS_LIST_KEY));
+    updatePrintList((current) => addToPrintList(current, aside));
     store(PREVIOUS_LIST_KEY, "");
   }
 
   async function putIntoDeck() {
-    if (source?.kind !== "deck") {
+    const sent = source;
+    if (sent?.kind !== "deck" || proxyItems.length === 0) {
       return;
     }
     setProxyBusy(true);
     setProxyError("");
     try {
-      const result = await addProxiesToDeck(source.deckId, items);
-      store(PRINT_SOURCE_KEY, JSON.stringify({ ...source, added: true }));
+      const result = await addProxiesToDeck(sent.deckId, proxyItems);
+      // Unless another list was sent meanwhile (in another tab).
+      const now = readPrintSource(readStored(PRINT_SOURCE_KEY));
+      if (now?.kind === "deck" && now.id === sent.id) {
+        store(PRINT_SOURCE_KEY, JSON.stringify({ ...now, added: true }));
+      }
       setNotice(`${result.message}. You can undo this in History.`);
       await onCopiesChanged();
     } catch (error) {
@@ -419,26 +463,33 @@ export default function PrintView({ collection, onCopiesChanged }: PrintViewProp
     }
   }
 
-  function startPrint(kind: "cards" | "test") {
+  function startPrint(kind: PrintJob["kind"]) {
     setSettled(0);
-    setJob(kind);
+    setJob({
+      kind,
+      phase: "loading",
+      paper,
+      layout,
+      marks: settings.marks,
+      pages: kind === "cards" ? pages : [],
+    });
   }
 
   const output =
     job &&
     createPortal(
       <div className="print-output">
-        <style>{`@page { size: ${paper.css}; margin: 0; }`}</style>
-        {job === "test" ? (
-          <TestSheet paper={paper} layout={layout} />
+        <style>{`@page { size: ${job.paper.css}; margin: 0; }`}</style>
+        {job.kind === "test" ? (
+          <TestSheet paper={job.paper} layout={job.layout} />
         ) : (
-          pages.map((page, index) => (
+          job.pages.map((page, index) => (
             <Sheet
               key={index}
-              paper={paper}
-              layout={layout}
+              paper={job.paper}
+              layout={job.layout}
               faces={page}
-              marks={settings.marks}
+              marks={job.marks}
               forPrint={{ onSettled: () => setSettled((count) => count + 1) }}
             />
           ))
@@ -472,23 +523,26 @@ export default function PrintView({ collection, onCopiesChanged }: PrintViewProp
                 (source.added ? (
                   <p>The printed cards are in {source.deckName} as proxies.</p>
                 ) : (
-                  <div className="print-source-action">
-                    <span>
-                      Printed {copies === 1 ? "it" : "them"}? Put the {plural(copies, "card")} into{" "}
-                      {source.deckName} as {copies === 1 ? "a proxy" : "proxies"}: copies with the
-                      finish Paper/Proxy, worth nothing.
-                    </span>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => void putIntoDeck()}
-                      disabled={proxyBusy}
-                    >
-                      {proxyBusy
-                        ? "Putting them in..."
-                        : `Put ${copies === 1 ? "it" : "them"} into ${source.deckName}`}
-                    </button>
-                  </div>
+                  proxyCount > 0 && (
+                    <div className="print-source-action">
+                      <span>
+                        Printed {proxyCount === 1 ? "it" : "them"}? Put the{" "}
+                        {plural(proxyCount, "card")} the deck sent into {source.deckName} as{" "}
+                        {proxyCount === 1 ? "a proxy" : "proxies"}: copies with the finish
+                        Paper/Proxy, worth nothing. Cards added here since stay out.
+                      </span>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => void putIntoDeck()}
+                        disabled={proxyBusy || loading}
+                      >
+                        {proxyBusy
+                          ? "Putting them in..."
+                          : `Put ${proxyCount === 1 ? "it" : "them"} into ${source.deckName}`}
+                      </button>
+                    </div>
+                  )
                 ))}
               {proxyError && (
                 <p className="inline-error" role="alert">
@@ -708,7 +762,11 @@ export default function PrintView({ collection, onCopiesChanged }: PrintViewProp
               onClick={() => startPrint("cards")}
               disabled={faces.length === 0 || loading || job !== null}
             >
-              {job === "cards" ? `Loading images ${settled}/${toPrint}...` : "Print..."}
+              {job?.kind === "cards"
+                ? job.phase === "loading"
+                  ? `Loading images ${settled}/${toPrint}...`
+                  : "Printing..."
+                : "Print..."}
             </button>
             <button
               type="button"
@@ -720,7 +778,7 @@ export default function PrintView({ collection, onCopiesChanged }: PrintViewProp
             </button>
             {job && (
               <button type="button" className="text-button" onClick={() => setJob(null)}>
-                Cancel
+                {job.phase === "printing" ? "Done" : "Cancel"}
               </button>
             )}
           </div>

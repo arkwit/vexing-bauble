@@ -104,8 +104,8 @@ export default function DeckConflictsView({
           <strong className="deck-stat-value">{overview.missing.toLocaleString()}</strong>
           <small>
             To have every deck built at once, shared cards or not
-            {lentOut > 0 ? `; ${lentOut.toLocaleString()} of them lent out` : ""}. Basic
-            lands never count.
+            {lentOut > 0 ? `; ${lentOut.toLocaleString()} of them lent out` : ""}. Proxies
+            count as copies, as they fill a deck too; basic lands never count.
           </small>
         </div>
         <div className="deck-stat-tile">

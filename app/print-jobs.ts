@@ -1,11 +1,11 @@
 // Print jobs from elsewhere in the app (AP 5.2): which cards a deck, the
 // conflicts page or a selection in the collection sends to the print page,
 // and where the list came from.
-import type { Printing } from "@/types/card";
-import type { CardMatch, DeckCategoryView } from "./actions";
+import type { Card, Printing } from "@/types/card";
+import type { DeckCategoryView, ProxyCard } from "./actions";
 import { gathers } from "./deck-build";
 import type { DeckRow, DeckSummary } from "./deck-view";
-import type { PrintItem } from "./print-sheet";
+import { addToPrintList, sameList, type PrintItem } from "./print-sheet";
 
 /** A card to print, before it has a printing for sure. */
 export interface PrintLine {
@@ -56,29 +56,87 @@ export function deckPrintLines(
   return [...lines.values()];
 }
 
-/** The print list for lines; `matches` are the catalog's answers for the
- * lines without a printing, in order (resolveCards). */
-export function linesToPrintItems(lines: PrintLine[], matches: CardMatch[]) {
-  const items: PrintItem[] = [];
+/** A card on the print list as sent from elsewhere: which card it is, so
+ * that it can go into a deck in another printing too. */
+export interface SentItem extends PrintItem {
+  card_id: number;
+}
+
+/** The print list for lines; `chosen` are the printings chosen for the
+ * lines without one, in order (POST /proxies/printings). A printing chosen
+ * for one line and listed on another is on the list once. */
+export function linesToPrintItems(lines: PrintLine[], chosen: (number | null)[]) {
+  const items: SentItem[] = [];
   const unknown: string[] = [];
   let next = 0;
   for (const line of lines) {
-    const printingId = line.printingId ?? matches[next++]?.printing?.id ?? null;
+    const printingId = line.printingId ?? chosen[next++] ?? null;
     if (printingId === null) {
       unknown.push(line.name);
+      continue;
+    }
+    const known = items.find((item) => item.printing_id === printingId);
+    if (known) {
+      known.quantity += line.quantity;
     } else {
-      items.push({ printing_id: printingId, quantity: line.quantity });
+      items.push({ printing_id: printingId, quantity: line.quantity, card_id: line.cardId });
     }
   }
   return { items, unknown };
 }
 
 /** Printings selected in the collection: a card for each copy. */
-export function selectionPrintItems(entries: { printing: Printing }[]): PrintItem[] {
-  return entries.map(({ printing }) => ({
+export function selectionPrintItems(entries: { card: Card; printing: Printing }[]): SentItem[] {
+  return entries.map(({ card, printing }) => ({
     printing_id: printing.id,
     quantity: Math.max(1, printing.copies.length),
+    card_id: card.id,
   }));
+}
+
+/**
+ * What goes into the deck as proxies once printed: the cards the deck sent
+ * that are still on the list (in whatever printing now), as many as it sent;
+ * not cards added since, nor printings without an image or no longer in the
+ * catalog.
+ */
+export function deckProxyItems(
+  sent: SentItem[],
+  list: PrintItem[],
+  cards: ReadonlyMap<number, Pick<ProxyCard, "card_id" | "faces">>
+): PrintItem[] {
+  const wanted = new Map<number, number>();
+  for (const item of sent) {
+    wanted.set(item.card_id, (wanted.get(item.card_id) ?? 0) + item.quantity);
+  }
+  const result: PrintItem[] = [];
+  for (const item of list) {
+    const card = cards.get(item.printing_id);
+    const left = card ? (wanted.get(card.card_id) ?? 0) : 0;
+    if (!card || card.faces.length === 0 || left === 0) {
+      continue;
+    }
+    const quantity = Math.min(left, item.quantity);
+    wanted.set(card.card_id, left - quantity);
+    result.push({ printing_id: item.printing_id, quantity });
+  }
+  return result;
+}
+
+/**
+ * What is put aside when a new list is sent over `current`: nothing new if
+ * the list is as it was sent (it can be sent again), else the list added to
+ * what was put aside before, so nothing is ever lost.
+ */
+export function listToPutAside(
+  current: PrintItem[],
+  aside: PrintItem[],
+  source: PrintSource | null
+): PrintItem[] {
+  if (current.length === 0 || (source && sameList(current, source.sent))) {
+    return aside;
+  }
+  return addToPrintList(aside, current);
 }
 
 /** Where the print list came from, and cards the catalog had no printing
@@ -87,27 +145,49 @@ export type PrintOrigin =
   | { kind: "deck"; deckId: number; deckName: string; added: boolean }
   | { kind: "conflicts" }
   | { kind: "collection" };
-export type PrintSource = PrintOrigin & { skipped: string[] };
+export type PrintSource = PrintOrigin & {
+  /** Tells one sending from the next. */
+  id: number;
+  skipped: string[];
+  /** The list as sent. */
+  sent: SentItem[];
+};
 
 export function readPrintSource(stored: string | null): PrintSource | null {
   try {
     const value = stored ? JSON.parse(stored) : null;
-    const skipped: string[] = Array.isArray(value?.skipped)
-      ? value.skipped.filter((name: unknown) => typeof name === "string")
-      : [];
-    if (value?.kind === "deck") {
+    if (!Number.isFinite(value?.id)) {
+      return null;
+    }
+    const common = {
+      id: value.id as number,
+      skipped: Array.isArray(value.skipped)
+        ? value.skipped.filter((name: unknown) => typeof name === "string")
+        : [],
+      sent: Array.isArray(value.sent)
+        ? value.sent.filter(
+            (item: unknown): item is SentItem =>
+              typeof item === "object" &&
+              item !== null &&
+              ["printing_id", "quantity", "card_id"].every((field) =>
+                Number.isInteger((item as Record<string, unknown>)[field])
+              )
+          )
+        : [],
+    };
+    if (value.kind === "deck") {
       return Number.isInteger(value.deckId) && typeof value.deckName === "string"
         ? {
             kind: "deck",
             deckId: value.deckId,
             deckName: value.deckName,
             added: value.added === true,
-            skipped,
+            ...common,
           }
         : null;
     }
-    return value?.kind === "conflicts" || value?.kind === "collection"
-      ? { kind: value.kind, skipped }
+    return value.kind === "conflicts" || value.kind === "collection"
+      ? { kind: value.kind, ...common }
       : null;
   } catch {
     return null;

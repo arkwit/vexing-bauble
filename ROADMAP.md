@@ -497,14 +497,22 @@ price_snapshot      Preisverlauf
   „Print proxies“ für eine Auswahl in der Sammlung (eine Karte je Kopie). Die Katalogsuche
   hat die Druckseite selbst (AP 5.1).
 - Die Druckseite öffnet mit genau diesen Karten; eine Liste, die dort war, wird beiseite
-  gelegt und lässt sich wieder dazunehmen. Ein Hinweis sagt, woher die Liste kommt.
+  gelegt und lässt sich wieder dazunehmen (nichts geht verloren: was schon beiseite lag,
+  bleibt; eine unverändert geschickte Liste wird nicht beiseite gelegt, sie lässt sich neu
+  schicken). Ein Hinweis sagt, woher die Liste kommt.
 - Gedruckt wird der Druck der Deckliste, sonst der, von dem du die meisten Kopien hast,
   sonst der neueste spielbare: Papier, Kartengröße, kein Sammlerstück (gold- oder
-  übergroße Karten, Jubiläums-Sets). Das gilt auch beim Einlesen von Decklisten ohne Set.
+  übergroße Karten, Jubiläums-Sets). Gewählt wird nach der Karte, nicht nach ihrem Namen
+  (`POST /proxies/printings`), auch bei der Suche auf der Druckseite. Das gilt auch beim
+  Einlesen von Decklisten ohne Set.
 - Aus einem Deck geschickt: „Put them into …“ legt die gedruckten Karten als Kopien mit
   Finish „Paper/Proxy“ (0 €, ohne Heimat-Lagerort) ins Deck, ein History-Eintrag zum
-  Rückgängigmachen (`POST /decks/{id}/proxies`). Danach steht im Deck „proxy in deck“,
-  und die Besitzquote zählt Proxies extra: „93 % owned: 1 proxy (≈ … as real cards)“.
+  Rückgängigmachen (`POST /decks/{id}/proxies`). Nur die Karten, die das Deck geschickt
+  hat (auch in anderem Druck), höchstens so viele; von Hand dazugenommene bleiben draußen.
+  Danach steht im Deck „proxy in deck“, und die Besitzquote zählt Proxies extra: „93 %
+  owned: 1 proxy (≈ … as real cards)“. Ein Proxy für eine Karte, von der eine echte Kopie
+  frei ist, zählt als besessen; ein Proxy außerhalb des Decks ist keine besessene Kopie.
+  Die Konfliktseite zählt Proxies dagegen mit, weil sie ein Deck ebenso füllen.
 - Im Browser auf einer Kopie der echten Datenbank geprüft: aus einem Deck genau die
   fehlende Karte, als Proxy ins Deck gelegt und wieder rückgängig gemacht; Konfliktseite
   und Auswahl in der Sammlung öffnen die Druckseite mit ihren Karten.

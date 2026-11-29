@@ -3,7 +3,7 @@ from decimal import Decimal
 import re
 from typing import Any, Literal
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from sqlmodel import SQLModel, Field
 
 
@@ -460,4 +460,19 @@ class ProxyCopy(SQLModel):
 
 
 class ProxyCopies(SQLModel):
-    items: list[ProxyCopy] = Field(min_length=1, max_length=500)
+    items: list[ProxyCopy] = Field(min_length=1, max_length=2000)
+
+class ProxyCardRef(SQLModel):
+    # A card by one of its ids: the app's, or Scryfall's Oracle id (search).
+    card_id: int | None = None
+    oracle_id: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def one_id(self):
+        if (self.card_id is None) == (self.oracle_id is None):
+            raise ValueError("Give a card by card_id or by oracle_id.")
+        return self
+
+
+class ProxyPrintingsRequest(SQLModel):
+    cards: list[ProxyCardRef] = Field(min_length=1, max_length=2000)

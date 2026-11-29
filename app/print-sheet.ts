@@ -120,7 +120,8 @@ export function addToPrintList(list: PrintItem[], added: PrintItem[]): PrintItem
   return next;
 }
 
-/** The list as stored in the browser; whatever is not a card is dropped. */
+/** The list as stored in the browser; whatever is not a card is dropped,
+ * a printing there twice is there once. */
 export function readPrintList(stored: string | null): PrintItem[] {
   if (!stored) {
     return [];
@@ -130,17 +131,31 @@ export function readPrintList(stored: string | null): PrintItem[] {
     if (!Array.isArray(value)) {
       return [];
     }
-    return value
-      .filter(
-        (item): item is PrintItem =>
-          typeof item === "object" &&
-          item !== null &&
-          Number.isInteger(item.printing_id) &&
-          Number.isInteger(item.quantity) &&
-          item.quantity > 0
-      )
-      .map((item) => ({ printing_id: item.printing_id, quantity: Math.min(MAX_QUANTITY, item.quantity) }));
+    return addToPrintList(
+      [],
+      value
+        .filter(
+          (item): item is PrintItem =>
+            typeof item === "object" &&
+            item !== null &&
+            Number.isInteger(item.printing_id) &&
+            Number.isInteger(item.quantity) &&
+            item.quantity > 0
+        )
+        .map((item) => ({ printing_id: item.printing_id, quantity: item.quantity }))
+    );
   } catch {
     return [];
   }
+}
+
+/** Whether two lists hold the same printings, as many of each. */
+export function sameList(left: PrintItem[], right: PrintItem[]) {
+  const count = (list: PrintItem[]) =>
+    JSON.stringify(
+      addToPrintList([], list)
+        .map((item) => [item.printing_id, item.quantity])
+        .sort((a, b) => a[0] - b[0])
+    );
+  return count(left) === count(right);
 }

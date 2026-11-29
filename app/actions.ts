@@ -663,6 +663,18 @@ export async function addProxiesToDeck(
   });
 }
 
+/** The printing to print for each card, by its id (not its name): the one
+ * you own most copies of, else the latest to play with; null: none. */
+export async function chooseProxyPrintings(
+  cards: ({ card_id: number } | { oracle_id: string })[]
+): Promise<(number | null)[]> {
+  return backendFetch("/proxies/printings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cards }),
+  });
+}
+
 /** What to print for each printing; those the catalog lacks are left out. */
 export async function getProxyCards(printingIds: number[]): Promise<ProxyCard[]> {
   return backendFetch("/proxies/cards", {

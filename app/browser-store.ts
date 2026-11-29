@@ -3,27 +3,29 @@
 // Small things kept in this browser (localStorage): the print list and its
 // settings. Pages read them with useStored, which follows changes made on
 // other pages and in other tabs. Without storage (a private window, blocked
-// site data), they last until the page is reloaded.
+// site data, full), they last until the page is reloaded.
 import { useSyncExternalStore } from "react";
 
 const CHANGED = "vexing-bauble:stored";
-const memory = new Map<string, string | null>();
+/** Values that could not be stored, for keys whose storage failed. */
+const fallback = new Map<string, string>();
 
 function read(key: string) {
-  if (!memory.has(key)) {
-    try {
-      memory.set(key, window.localStorage.getItem(key));
-    } catch {
-      memory.set(key, null);
-    }
+  if (fallback.has(key)) {
+    return fallback.get(key) ?? null;
   }
-  return memory.get(key) ?? null;
+  // Read every time: another tab may have written since. Strings compare by
+  // value, so an unchanged value does not render anew.
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
 function subscribe(key: string, onChange: () => void) {
   const fromOtherTab = (event: StorageEvent) => {
     if (event.key === key || event.key === null) {
-      memory.delete(key);
       onChange();
     }
   };
@@ -50,11 +52,12 @@ export function useStored(key: string) {
 }
 
 export function store(key: string, value: string) {
-  memory.set(key, value);
   try {
     window.localStorage.setItem(key, value);
+    fallback.delete(key);
   } catch {
-    // Kept in memory only.
+    // Kept in memory only, until the page is reloaded.
+    fallback.set(key, value);
   }
   window.dispatchEvent(new Event(CHANGED));
 }

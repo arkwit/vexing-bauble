@@ -150,10 +150,28 @@ def latest_printings(session: Session, cards: list[Card]) -> dict[int, Printing]
         if latest is not None and for_play(latest):
             result[card.id] = latest
             continue
-        chosen = next((p for p in candidates if for_play(p)), latest)
+        chosen = next(
+            (p for p in candidates if for_play(p)),
+            latest or (candidates[0] if candidates else None),
+        )
         if chosen is not None:
             result[card.id] = chosen
     return result
+
+
+def owned_printings(session: Session, card_ids: set[int]) -> dict[int, int]:
+    """Per card, the printing you own most copies of (the lowest id on a
+    tie); cards you own no copy of are left out."""
+    owned: dict[int, int] = {}
+    for card_id, printing_id, _ in session.exec(
+        select(Printing.card_id, Printing.id, func.count(OwnedCopy.id))
+        .join(OwnedCopy, col(OwnedCopy.printing_id) == Printing.id)
+        .where(col(Printing.card_id).in_(card_ids))
+        .group_by(Printing.card_id, Printing.id)
+        .order_by(func.count(OwnedCopy.id).desc(), Printing.id)
+    ).all():
+        owned.setdefault(card_id, printing_id)
+    return owned
 
 
 def resolve(session: Session, lines: list[CardNameQuery]) -> list[CardMatch]:
@@ -165,15 +183,7 @@ def resolve(session: Session, lines: list[CardNameQuery]) -> list[CardMatch]:
         for card in session.exec(select(Card).where(col(Card.id).in_(found))).all()
     }
     # For lines without a printing: the one you own most copies of.
-    owned: dict[int, int] = {}
-    for card_id, printing_id, _ in session.exec(
-        select(Printing.card_id, Printing.id, func.count(OwnedCopy.id))
-        .join(OwnedCopy, col(OwnedCopy.printing_id) == Printing.id)
-        .where(col(Printing.card_id).in_(found))
-        .group_by(Printing.card_id, Printing.id)
-        .order_by(func.count(OwnedCopy.id).desc(), Printing.id)
-    ).all():
-        owned.setdefault(card_id, printing_id)
+    owned = owned_printings(session, found)
     latest = latest_printings(session, [card for card in cards.values() if card.id not in owned])
 
     results = []

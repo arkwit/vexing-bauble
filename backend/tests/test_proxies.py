@@ -108,6 +108,54 @@ class ProxyCardTests(ApiTestCase):
         self.assertEqual(response.status_code, 422)
 
 
+class ProxyPrintingTests(ApiTestCase):
+    def setUp(self):
+        super().setUp()
+        with self.session() as session:
+            bolt = Card(oracle_id="oracle-bolt", name="Lightning Bolt", latest_scryfall_id="bolt-ovnt")
+            # Same name as a real card: looked up by name, it would be that one.
+            art = Card(oracle_id="oracle-bolt-art", name="Lightning Bolt // Lightning Bolt")
+            session.add_all([bolt, art])
+            session.flush()
+            session.add_all([
+                Printing(id=1, card_id=bolt.id, scryfall_id="bolt-lea", set_code="lea",
+                         collector_number="161", released_at="1993-08-05",
+                         filter_data={"games": ["paper"], "set_type": "core"}),
+                Printing(id=2, card_id=bolt.id, scryfall_id="bolt-m10", set_code="m10",
+                         collector_number="146", released_at="2009-07-17",
+                         filter_data={"games": ["paper"], "set_type": "core"}),
+                Printing(id=3, card_id=bolt.id, scryfall_id="bolt-ovnt", set_code="ovnt",
+                         collector_number="1", released_at="2023-12-08",
+                         filter_data={"games": ["paper"], "set_type": "memorabilia", "oversized": True}),
+                Printing(id=4, card_id=art.id, scryfall_id="bolt-art", set_code="alea",
+                         collector_number="1", released_at="2024-01-01",
+                         filter_data={"games": ["paper"], "set_type": "memorabilia"}),
+            ])
+            session.commit()
+            self.bolt, self.art = bolt.id, art.id
+
+    def choose(self, cards: list[dict], status: int = 200):
+        response = self.client.post("/proxies/printings", json={"cards": cards})
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def test_by_card_the_printing_you_own_most_else_the_latest_to_play_with(self):
+        self.assertEqual(
+            self.choose([{"card_id": self.bolt}, {"oracle_id": "oracle-bolt"}, {"card_id": self.art},
+                         {"card_id": 999}, {"oracle_id": "unknown"}]),
+            # The art card is itself, not the real card of its name.
+            [2, 2, 4, None, None],
+        )
+        self.client.post("/printings/1/copies", json={
+            "printing_id": 1, "condition": "Near Mint", "finish": "Nonfoil", "language": "English"})
+        self.assertEqual(self.choose([{"card_id": self.bolt}]), [1])
+
+    def test_each_card_by_one_id(self):
+        self.choose([{}], status=422)
+        self.choose([{"card_id": self.bolt, "oracle_id": "oracle-bolt"}], status=422)
+        self.choose([], status=422)
+
+
 class FaceImageTests(unittest.TestCase):
     def test_the_catalog_keeps_how_many_faces_have_an_image_of_their_own(self):
         two_faces = {
@@ -155,6 +203,10 @@ class ProxiesIntoDeckTests(LocationTestCase):
         )
         self.undo_latest()
         self.assertEqual(self.state(), before)
+
+    def test_as_many_as_a_long_deck_list_sends(self):
+        result = self.put(self.deck, [{"printing_id": 1, "quantity": 1}] * 600)
+        self.assertTrue(result["message"].startswith("Put 600 copies into Sauron"), result["message"])
 
     def test_one_proxy(self):
         result = self.put(self.deck, [{"printing_id": 1, "quantity": 1}])

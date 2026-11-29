@@ -112,6 +112,28 @@ test("proxies in the deck are not owned, and priced apart", () => {
   assert.deepEqual([price.proxies, price.notOwned], [0.3, 0.2]);
 });
 
+test("a proxy for a card you own elsewhere is owned; basic land proxies are never priced", () => {
+  const deck: DeckView = {
+    ...DECK,
+    entries: [
+      entry(1, "Sol Ring", 1, { type_line: "Artifact", price_eur: 1.5 }),
+      entry(4, "Forest", 2, { type_line: "Basic Land — Forest", price_eur: 0.1 }),
+    ],
+    copy_ids: [1, 3, 4],
+  };
+  const proxy = { finish: "Paper/Proxy" };
+  const collection = [
+    // A proxy Sol Ring in the deck, the real one unassigned.
+    makeCard(1, "Sol Ring", [makePrinting(1, "tst", "1", [makeCopy(1, 9, proxy), makeCopy(2, null)])]),
+    makeCard(4, "Forest", [makePrinting(4, "tst", "4", [makeCopy(3, 9, proxy), makeCopy(4, 9, proxy)])]),
+  ];
+
+  const { price, ownership } = deckStats(summarizeDeck(deck, collection), deck.categories);
+
+  assert.deepEqual(ownership, { listed: 3, owned: 3, proxies: 0, notOwned: 0, share: 1 });
+  assert.equal(price.proxies, 0);
+});
+
 test("what you lack in the deck and what you lack beside it are priced apart", () => {
   // A constructed sideboard: not in the deck, but in the price.
   const deck: DeckView = {

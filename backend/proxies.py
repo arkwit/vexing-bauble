@@ -10,9 +10,10 @@ size in it. A double-faced card has an image per face, the back one under
 from fastapi import APIRouter, Depends
 from sqlmodel import Session, col, select
 
+from card_names import latest_printings, owned_printings
 from database import get_session
 from models import Card, Printing
-from schemas import ProxyCard, ProxyCardsRequest, ProxyFace
+from schemas import ProxyCard, ProxyCardRef, ProxyCardsRequest, ProxyFace, ProxyPrintingsRequest
 
 router = APIRouter(prefix="/proxies", tags=["proxies"])
 
@@ -54,6 +55,34 @@ def proxy_faces(card: Card, printing: Printing) -> list[ProxyFace]:
         ProxyFace(name=name, image_uri=print_uri(uri), preview_uri=uri)
         for name, uri in zip(names, (front, back))
     ]
+
+
+@router.post("/printings", response_model=list[int | None])
+def proxy_printings(request: ProxyPrintingsRequest, session: Session = Depends(get_session)):
+    """The printing to print for each card, by its id rather than its name
+    (a token or an art card shares the name of a real card): the one you
+    own most copies of, else the latest to play with. None: no such card,
+    or no printing."""
+    card_ids = {ref.card_id for ref in request.cards if ref.card_id is not None}
+    oracle_ids = {ref.oracle_id for ref in request.cards if ref.oracle_id is not None}
+    cards = session.exec(
+        select(Card).where(col(Card.id).in_(card_ids) | col(Card.oracle_id).in_(oracle_ids))
+    ).all()
+    by_id = {card.id: card for card in cards}
+    by_oracle = {card.oracle_id: card for card in cards}
+    owned = owned_printings(session, set(by_id))
+    latest = latest_printings(session, [card for card in cards if card.id not in owned])
+
+    def choice(ref: ProxyCardRef) -> int | None:
+        card = by_id.get(ref.card_id) if ref.card_id is not None else by_oracle.get(ref.oracle_id)
+        if card is None:
+            return None
+        if card.id in owned:
+            return owned[card.id]
+        printing = latest.get(card.id)
+        return printing.id if printing else None
+
+    return [choice(ref) for ref in request.cards]
 
 
 @router.post("/cards", response_model=list[ProxyCard])

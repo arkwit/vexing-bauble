@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { CardMatch, DeckEntryView, DeckView, Location } from "./actions";
+import type { DeckEntryView, DeckView, Location, ProxyCard } from "./actions";
 import { summarizeDeck } from "./deck-view";
 import {
   deckPrintLines,
+  deckProxyItems,
   linesToPrintItems,
+  listToPutAside,
   readPrintSource,
   selectionPrintItems,
 } from "./print-jobs";
@@ -72,55 +74,108 @@ test("a deck's cards to print: those you do not own, or all it lacks", () => {
   ]);
 });
 
-test("printings for the lines: the listed one, else what the catalog finds", () => {
+test("printings for the lines: the listed one, else the one chosen for the card", () => {
   const lines = [
     { cardId: 1, name: "Sol Ring", printingId: 10, quantity: 1 },
     { cardId: 2, name: "Counterspell", printingId: null, quantity: 2 },
     { cardId: 4, name: "Black Lotus", printingId: null, quantity: 2 },
   ];
-  const found = (printingId: number | null): CardMatch => ({
-    card: printingId ? { id: 0, oracle_id: "", name: "", type_line: null, mana_cost: null } : null,
-    printing: printingId
-      ? { id: printingId, scryfall_id: "", set_code: "", collector_number: "", image_uri: null }
-      : null,
-    printing_source: printingId ? "owned" : null,
-    listed_printing_missing: false,
-  });
 
   // Only the lines without a printing are looked up, in order.
-  assert.deepEqual(linesToPrintItems(lines, [found(20), found(null)]), {
+  assert.deepEqual(linesToPrintItems(lines, [20, null]), {
     items: [
-      { printing_id: 10, quantity: 1 },
-      { printing_id: 20, quantity: 2 },
+      { printing_id: 10, quantity: 1, card_id: 1 },
+      { printing_id: 20, quantity: 2, card_id: 2 },
     ],
     unknown: ["Black Lotus"],
   });
 });
 
+test("a printing chosen for one line and listed on another is on the list once", () => {
+  // 4 Bolts in the main deck in any printing, 1 LEA Bolt in the sideboard.
+  const lines = [
+    { cardId: 6, name: "Lightning Bolt", printingId: null, quantity: 3 },
+    { cardId: 6, name: "Lightning Bolt", printingId: 60, quantity: 1 },
+  ];
+
+  assert.deepEqual(linesToPrintItems(lines, [60]).items, [{ printing_id: 60, quantity: 4, card_id: 6 }]);
+});
+
 test("a selection in the collection: one card for each copy", () => {
   assert.deepEqual(
     selectionPrintItems([
-      { printing: makePrinting(10, "c21", "263", [makeCopy(1, null), makeCopy(2, BOX)]) },
-      { printing: makePrinting(20, "mh2", "267", [makeCopy(3, null)]) },
+      { card: makeCard(1, "Sol Ring", []), printing: makePrinting(10, "c21", "263", [makeCopy(1, null), makeCopy(2, BOX)]) },
+      { card: makeCard(2, "Counterspell", []), printing: makePrinting(20, "mh2", "267", [makeCopy(3, null)]) },
     ]),
     [
-      { printing_id: 10, quantity: 2 },
-      { printing_id: 20, quantity: 1 },
+      { printing_id: 10, quantity: 2, card_id: 1 },
+      { printing_id: 20, quantity: 1, card_id: 2 },
+    ]
+  );
+});
+
+function proxy(printingId: number, cardId: number, faces = 1): ProxyCard {
+  return {
+    printing_id: printingId, card_id: cardId, oracle_id: `oracle-${cardId}`, card_name: `Card ${cardId}`,
+    set_code: "tst", set_name: null, collector_number: String(printingId),
+    faces: Array.from({ length: faces }, () => ({ name: "", image_uri: "", preview_uri: "" })),
+  };
+}
+
+test("into the deck go only the cards it sent, as many as it sent", () => {
+  const sent = [
+    { printing_id: 10, quantity: 2, card_id: 1 },
+    { printing_id: 40, quantity: 1, card_id: 4 },
+    { printing_id: 50, quantity: 1, card_id: 5 },
+  ];
+  // Card 1 in another printing and one more; card 4 gone from the catalog;
+  // card 5 without an image; card 9 added by hand.
+  const list = [
+    { printing_id: 11, quantity: 3 },
+    { printing_id: 40, quantity: 1 },
+    { printing_id: 50, quantity: 1 },
+    { printing_id: 90, quantity: 2 },
+  ];
+  const cards = new Map([
+    [11, proxy(11, 1)],
+    [50, proxy(50, 5, 0)],
+    [90, proxy(90, 9)],
+  ]);
+
+  assert.deepEqual(deckProxyItems(sent, list, cards), [{ printing_id: 11, quantity: 2 }]);
+});
+
+test("a list is put aside, unless it is as it was sent; nothing put aside is lost", () => {
+  const handMade = [{ printing_id: 1, quantity: 30 }];
+  const deckA = [{ printing_id: 2, quantity: 1, card_id: 2 }];
+  const sourceA = { kind: "deck" as const, deckId: 9, deckName: "A", added: false, id: 1, skipped: [], sent: deckA };
+
+  // Deck A sent over a hand-made list: that is put aside.
+  const aside = listToPutAside(handMade, [], null);
+  assert.deepEqual(aside, handMade);
+  // Deck B sent over deck A's list as it came: it can be sent again, so
+  // the hand-made list stays the one put aside.
+  assert.deepEqual(listToPutAside([{ printing_id: 2, quantity: 1 }], aside, sourceA), handMade);
+  // Deck A's list with a card added: put aside too, with what was there.
+  assert.deepEqual(
+    listToPutAside([{ printing_id: 2, quantity: 1 }, { printing_id: 3, quantity: 1 }], aside, sourceA),
+    [
+      { printing_id: 1, quantity: 30 },
+      { printing_id: 2, quantity: 1 },
+      { printing_id: 3, quantity: 1 },
     ]
   );
 });
 
 test("where the print list came from, as stored", () => {
-  assert.deepEqual(readPrintSource(JSON.stringify({ kind: "deck", deckId: 9, deckName: "Hobbit" })), {
-    kind: "deck",
-    deckId: 9,
-    deckName: "Hobbit",
-    added: false,
-    skipped: [],
-  });
+  const sent = [{ printing_id: 10, quantity: 1, card_id: 1 }];
   assert.deepEqual(
-    readPrintSource(JSON.stringify({ kind: "conflicts", skipped: ["Black Lotus", 3] })),
-    { kind: "conflicts", skipped: ["Black Lotus"] }
+    readPrintSource(JSON.stringify({ kind: "deck", deckId: 9, deckName: "Hobbit", id: 5, sent })),
+    { kind: "deck", deckId: 9, deckName: "Hobbit", added: false, id: 5, skipped: [], sent }
+  );
+  assert.deepEqual(
+    readPrintSource(JSON.stringify({ kind: "conflicts", id: 6, skipped: ["Black Lotus", 3], sent: [{ printing_id: "x" }] })),
+    { kind: "conflicts", id: 6, skipped: ["Black Lotus"], sent: [] }
   );
   assert.equal(readPrintSource(JSON.stringify({ kind: "deck", deckId: "x" })), null);
   assert.equal(readPrintSource("nonsense"), null);

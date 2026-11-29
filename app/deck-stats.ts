@@ -50,7 +50,8 @@ export interface DeckStats {
     /** Owned anywhere (also in other decks or lent); basic lands always.
      * Proxies in the deck are not. */
     owned: number;
-    /** Proxies in the deck standing in for cards (AP 5.2). */
+    /** Proxies in the deck standing in for cards you own no free real
+     * copy of (AP 5.2). */
     proxies: number;
     notOwned: number;
     /** owned / listed, 0 to 1. */
@@ -81,6 +82,10 @@ export function manaSymbols(cost: string | null): ManaColor[] {
   }
   return symbols;
 }
+
+/** Proxies in the deck for cards you own no free real copy of; basic lands
+ * are always owned. */
+const unownedProxies = (row: DeckRow) => (row.isBasic ? 0 : row.proxies - row.ownedProxies);
 
 export function deckStats(summary: DeckSummary, categories: DeckCategoryView[]): DeckStats {
   const byId = new Map(categories.map((category) => [category.id, category]));
@@ -120,7 +125,8 @@ export function deckStats(summary: DeckSummary, categories: DeckCategoryView[]):
         // notOwned is 0 for basic lands.
         if (inDeck) {
           price.notOwned += row.price_eur * row.notOwned;
-          price.proxies += row.price_eur * row.proxies;
+          // notOwned and unowned proxies are 0 for basic lands.
+          price.proxies += row.price_eur * unownedProxies(row);
         } else {
           price.notOwnedBeside += row.price_eur * row.notOwned;
           price.notOwnedBesideCards += row.notOwned;
@@ -133,7 +139,7 @@ export function deckStats(summary: DeckSummary, categories: DeckCategoryView[]):
 
     ownership.listed += row.quantity;
     ownership.notOwned += row.notOwned;
-    ownership.proxies += row.isBasic ? 0 : row.proxies;
+    ownership.proxies += unownedProxies(row);
     const cardTypes = frontTypes(row.type_line);
     for (const type of CARD_TYPES) {
       if (cardTypes.includes(type)) {

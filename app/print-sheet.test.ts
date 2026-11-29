@@ -98,6 +98,11 @@ test("the print list adds up a printing added again, and survives bad storage", 
     { printing_id: 7, quantity: 1 },
   ]);
   assert.deepEqual(readPrintList(JSON.stringify(list)), list);
+  // A printing twice, as an older version could store it: once, added up.
+  assert.deepEqual(
+    readPrintList(JSON.stringify([{ printing_id: 5, quantity: 3 }, { printing_id: 5, quantity: 1 }])),
+    [{ printing_id: 5, quantity: 4 }]
+  );
   assert.deepEqual(readPrintList("not json"), []);
   assert.deepEqual(readPrintList(null), []);
   assert.deepEqual(

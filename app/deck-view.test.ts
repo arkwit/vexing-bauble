@@ -236,6 +236,39 @@ describe("where lacking copies could come from", () => {
     );
   });
 
+  test("a proxy outside the deck is not a copy you own", () => {
+    const collection = [
+      makeCard(2, "Card 2", [makePrinting(3, "tst", "3", [makeCopy(6, null, { finish: "Paper/Proxy" })])]),
+    ];
+    const [row] = summarizeDeck({ ...deck([entry(1, 2, 1)]), copy_ids: [] }, collection, LOCATIONS)
+      .groups[0].rows;
+
+    assert.deepEqual([row.status, row.notOwned, describeSources(row)], ["missing", 1, "1 not owned"]);
+  });
+
+  test("a proxy in the deck is owned while a real copy is free elsewhere", () => {
+    // Card 1: a proxy in the deck, a real one in the binder. Card 2: a proxy
+    // only. Card 3: a proxy and a lacking copy; the real one goes to that.
+    const proxy = { finish: "Paper/Proxy" };
+    const collection = [
+      makeCard(1, "Card 1", [makePrinting(1, "tst", "1", [makeCopy(1, 9, proxy), makeCopy(2, 20)])]),
+      makeCard(2, "Card 2", [makePrinting(2, "tst", "2", [makeCopy(3, 9, proxy)])]),
+      makeCard(3, "Card 3", [makePrinting(4, "tst", "4", [makeCopy(4, 9, proxy), makeCopy(5, 20)])]),
+    ];
+    const rows = rowsOf(
+      summarizeDeck(
+        { ...deck([entry(1, 1, 1), entry(2, 2, 1), entry(3, 3, 2)]), copy_ids: [1, 3, 4] },
+        collection,
+        LOCATIONS
+      )
+    );
+
+    assert.deepEqual(
+      [1, 2, 3].map((id) => [rows[id].proxies, rows[id].ownedProxies, rows[id].notOwned]),
+      [[1, 1, 0], [1, 0, 0], [1, 0, 0]]
+    );
+  });
+
   test("the main deck gets copies before the sideboard, and statuses say how", () => {
     const rows = rowsOf(
       owned([

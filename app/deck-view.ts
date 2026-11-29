@@ -28,6 +28,9 @@ export interface DeckRow extends DeckEntryView {
   inDeck: number;
   /** Of those, how many are proxies: real copies go first. */
   proxies: number;
+  /** Of the proxies, how many stand in for a real copy that is free
+   * elsewhere (not needed for a copy the deck lacks): the card is owned. */
+  ownedProxies: number;
   /** Basic lands never count as missing (ROADMAP, Leitprinzip 6). */
   isBasic: boolean;
   /** Where the copies this entry lacks could come from, shared out between
@@ -70,7 +73,8 @@ export function isBasicLand(typeLine: string | null | undefined) {
 
 const SOURCE_ORDER: CopySource["kind"][] = ["storage", "unassigned", "deck", "lent"];
 
-/** Copies of each card outside the deck, best place to take them from first. */
+/** Real copies of each card outside the deck, best place to take them from
+ * first. Proxies are no copies you own (Build deck still offers them). */
 function sourcesByCard(deck: DeckView, collection: Card[], locations: Location[]) {
   const inDeck = new Set(deck.copy_ids);
   const byId = new Map(locations.map((location) => [location.id, location]));
@@ -79,7 +83,7 @@ function sourcesByCard(deck: DeckView, collection: Card[], locations: Location[]
     const sources = new Map<string, CopySource>();
     for (const printing of card.printings) {
       for (const copy of printing.copies) {
-        if (inDeck.has(copy.id)) {
+        if (inDeck.has(copy.id) || copy.finish === PROXY_FINISH) {
           continue;
         }
         const location = copy.location_id === null ? undefined : byId.get(copy.location_id);
@@ -191,11 +195,27 @@ export function summarizeDeck(
         ...entry,
         inDeck: given,
         proxies,
+        ownedProxies: 0,
         isBasic,
         sources,
         notOwned: lacking,
         status,
       });
+    }
+  }
+  // Proxies in the deck for cards you own a free real copy of, once the
+  // lacking copies had theirs, in the same order.
+  for (const pass of [0, 1, 2]) {
+    for (const entry of deck.entries) {
+      const row = rows.get(entry.id)!;
+      if (priority(entry) !== pass || row.proxies === 0) {
+        continue;
+      }
+      for (const source of elsewhere.get(entry.card_id) ?? []) {
+        const taken = Math.min(row.proxies - row.ownedProxies, source.count);
+        source.count -= taken;
+        row.ownedProxies += taken;
+      }
     }
   }
 

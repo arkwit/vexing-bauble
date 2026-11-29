@@ -3567,10 +3567,7 @@ export default function CollectionManager({
                 className="secondary-button"
                 onClick={() => {
                   // A card for each selected copy, on a print list of its own.
-                  sendToPrint(selectionPrintItems(selectedEntries), {
-                    kind: "collection",
-                    skipped: [],
-                  });
+                  sendToPrint(selectionPrintItems(selectedEntries), { kind: "collection" });
                   router.push("/print");
                 }}
                 disabled={busy || selectedEntries.length === 0}
