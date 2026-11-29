@@ -69,6 +69,8 @@ import LocationOptions from "./components/location-options";
 import ConvertToDeck from "./convert-to-deck";
 import DeckConflictsView from "./deck-conflicts-view";
 import PrintView from "./print-view";
+import PriceHistoryView from "./price-history-view";
+import PrintingPriceCurve from "./printing-price-curve";
 import { selectionPrintItems } from "./print-jobs";
 import { sendToPrint } from "./print-list";
 import DeckListView from "./deck-list-view";
@@ -2615,6 +2617,13 @@ export default function CollectionManager({
         )}
         <div className="location-dashboard-heading">
           <div>
+            <p className="eyebrow">OVER TIME</p>
+            <h3>Value over time</h3>
+          </div>
+        </div>
+        <PriceHistoryView />
+        <div className="location-dashboard-heading">
+          <div>
             <p className="eyebrow">YOUR LOCATIONS</p>
             <h3>Locations</h3>
           </div>
@@ -4942,6 +4951,7 @@ export default function CollectionManager({
               </div>
             </div>
           </div>
+          <PrintingPriceCurve key={activeEntry.printing.id} printingId={activeEntry.printing.id} />
           <div className="copies-heading">
             <span>OWNED COPIES</span>
             <button

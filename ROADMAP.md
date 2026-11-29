@@ -54,7 +54,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 5.1 | Druckansicht | M | – (jederzeit vorziehbar) | ✓ |
 | 5.2 | Druckaufträge aus der App | S–M | 5.1, 4.3 | ✓ |
 | **6** | **Wert und Handel** | | | |
-| 6.1 | Preisverlauf | M | 0.2 | |
+| 6.1 | Preisverlauf | M | 0.2 | ✓ |
 | 6.2 | Preisalarme | S | 6.1 | |
 | 6.3 | Tauschliste | M | 3.1 | |
 
@@ -478,8 +478,8 @@ price_snapshot      Preisverlauf
   „Als PDF speichern“). „Print a test page“: ein Rahmen von 63 × 88 mm und zwei Lineale
   von 100 mm.
 - Im Browser geprüft (Chrome, als PDF): A4, die erste Karte bei 10,5/16,5 mm und genau
-  63 × 88 mm groß, eine Seite ohne leeres Zusatzblatt. Der Ausdruck auf deinem Drucker
-  mit einer echten Karte steht noch aus.
+  63 × 88 mm groß, eine Seite ohne leeres Zusatzblatt. Am 29.11.2026 auf deinem Drucker
+  mit einer echten Karte bestätigt.
 
 ### AP 5.2 Druckaufträge aus der App · S–M
 - „Drucken“ aus: fehlenden Karten eines Decks (ohne Standardländer), der
@@ -525,6 +525,21 @@ price_snapshot      Preisverlauf
 - Dashboard: Wertkurve, größte Gewinner und Verlierer (7 und 30 Tage), Preiskurve pro Karte.
 - Einschränkung: Werte entstehen nur an Tagen, an denen das Backend läuft.
 - **Fertig, wenn** nach einigen Tagen Nutzung die Wertkurve Punkte für diese Tage zeigt.
+- Umgesetzt: Migration 6 mit `price_snapshot` (Preise je eigenem Druck und Tag) und
+  `collection_value` (Wert, Kopien, Kopien ohne Preis je Tag), `backend/price_history.py`.
+  Jeder Katalog-Abgleich zeichnet den Tag seiner Preise auf (Datum der Scryfall-Daten),
+  auch wenn der Katalog schon aktuell war; ein zweiter Abgleich am selben Tag schreibt ihn
+  mit den Kopien von dann neu. Läuft das Backend durch, prüft es den Katalog alle 6 Stunden.
+- Übersicht („Collection overview“), Abschnitt „Value over time“ (`app/price-history-view.tsx`):
+  Zeitraum 7 Tage, 30 Tage oder alles; Wert am letzten Tag, Änderung im Zeitraum (gegen den
+  letzten Tag mindestens so weit zurück, sonst den ersten), Zahl der Tage; Wertkurve mit
+  Fadenkreuz und Tooltip (auch per Pfeiltasten); „Biggest movers“: je zehn Drucke mit
+  Ausführung, die am meisten gewonnen oder verloren haben, mal deine Kopien.
+- Preiskurve je Karte im Karten-Dialog (`app/printing-price-curve.tsx`), eine Linie je
+  Ausführung mit Preis (Nonfoil, Foil, Etched). Diagramme: `app/components/line-chart.tsx`.
+- Im Browser auf einer Kopie der echten Datenbank mit 42 erfundenen Tagen geprüft (Werte,
+  Zeiträume, Tooltip, Tastatur, Handy). Ob die echte Kurve nach einigen Tagen Nutzung
+  Punkte für diese Tage zeigt, steht noch aus.
 
 ### AP 6.2 Preisalarme · S
 - Schwelle pro Karte: über oder unter X € oder Änderung um ±Y %.

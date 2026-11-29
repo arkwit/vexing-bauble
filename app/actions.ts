@@ -663,6 +663,61 @@ export async function addProxiesToDeck(
   });
 }
 
+export interface CollectionValuePoint {
+  /** "2026-11-28": the day of the catalog's prices. */
+  day: string;
+  value: number;
+  copies: number;
+  /** Copies without a price that day, left out of the value. */
+  unpriced: number;
+}
+
+/** The collection's value on each day the backend recorded (AP 6.1). */
+export async function getCollectionValues(): Promise<CollectionValuePoint[]> {
+  return backendFetch("/prices/collection");
+}
+
+export interface PricePoint {
+  day: string;
+  eur: number | null;
+  eur_foil: number | null;
+  eur_etched: number | null;
+}
+
+/** A printing's prices day by day; none for printings never owned. */
+export async function getPrintingPrices(printingId: number): Promise<PricePoint[]> {
+  return backendFetch(`/prices/printings/${printingId}`);
+}
+
+export interface PriceMover {
+  printing_id: number;
+  card_name: string;
+  set_code: string;
+  collector_number: string;
+  image_uri: string | null;
+  finish: string;
+  /** Your copies of the printing in this finish. */
+  copies: number;
+  price_then: number;
+  price_now: number;
+  /** The change of all those copies together. */
+  total_change: number;
+  percent: number | null;
+}
+
+export interface PriceMovers {
+  /** The latest day, and the day compared with (null: none yet). */
+  day: string | null;
+  since: string | null;
+  gainers: PriceMover[];
+  losers: PriceMover[];
+}
+
+/** What your copies gained and lost over `days` (else since the first day). */
+export async function getPriceMovers(days: number): Promise<PriceMovers> {
+  return backendFetch(`/prices/movers?days=${days}`);
+}
+
 /** The printing to print for each card, by its id (not its name): the one
  * you own most copies of, else the latest to play with; null: none. */
 export async function chooseProxyPrintings(
