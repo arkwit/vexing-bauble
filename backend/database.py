@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+from sqlalchemy import Engine, event
 from sqlmodel import create_engine, Session
 
 from migrations import migrate
@@ -13,7 +14,31 @@ DATABASE_PATH = Path(
 )
 DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
 
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+
+def create_database_engine(url: str) -> Engine:
+    """The engine for the collection database; the tests use it too.
+
+    A write waits up to 30 s for another write to finish instead of SQLite's
+    default 5 s: on a Raspberry Pi, one batch of the catalog sync takes longer
+    than that.
+    """
+    database_engine = create_engine(
+        url, connect_args={"check_same_thread": False, "timeout": 30}
+    )
+    event.listen(database_engine, "connect", _use_write_ahead_log)
+    return database_engine
+
+
+def _use_write_ahead_log(dbapi_connection, _connection_record) -> None:
+    # With SQLite's default rollback journal, a write locks readers out until
+    # it commits. On a Raspberry Pi, the catalog sync's batches hold that lock
+    # past the readers' timeout, and every page failed with HTTP 500 while it
+    # ran. With a write-ahead log, reads see the last commit and never wait.
+    # The database file remembers the mode.
+    dbapi_connection.execute("PRAGMA journal_mode=WAL")
+
+
+engine = create_database_engine(DATABASE_URL)
 
 
 def create_db_and_tables():

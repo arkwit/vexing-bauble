@@ -18,7 +18,8 @@ purchase, plus the card catalog.
 To restore it:
 1. Stop the backend.
 2. Move backend/collection.db somewhere safe, then put collection.db from
-   this archive in its place.
+   this archive in its place. Delete collection.db-wal and collection.db-shm
+   next to it if they are there: they belong to the old database.
 3. Start the backend. A backup from an older version is migrated
    automatically (with a backup of its own first).
 """

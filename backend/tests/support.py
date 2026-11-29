@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 import httpx
 from fastapi.testclient import TestClient
-from sqlmodel import Session, create_engine, select
+from sqlmodel import Session, select
 
 import database
 import main
@@ -32,9 +32,8 @@ class DatabaseTestCase(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.database_path = Path(directory.name) / "collection.db"
 
-        self.engine = create_engine(
-            f"sqlite:///{self.database_path}",
-            connect_args={"check_same_thread": False},
+        self.engine = database.create_database_engine(
+            f"sqlite:///{self.database_path}"
         )
         self.addCleanup(self.engine.dispose)
 
