@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { PriceAlert } from "./actions";
-import { alertMet, describeAlert, describeFired } from "./price-alerts";
+import { alertMet, describeAlert, describeFired, parseThreshold } from "./price-alerts";
 
 const euro = (value: number) => `${value.toFixed(2)} €`;
 
@@ -38,6 +38,17 @@ test("a fired alert says what happened", () => {
     describeFired(alert({ kind: "change", threshold: 20, triggered_price: 5 }), euro),
     "rose by 25 % to 5.00 €, from 4.00 €"
   );
+});
+
+test("a threshold as typed, to the cent or hundredth of a percent", () => {
+  assert.equal(parseThreshold("12.345"), 12.35);
+  assert.equal(parseThreshold("0,5"), 0.5);
+  assert.equal(parseThreshold(" 5 "), 5);
+  // Nothing left after rounding, or not a positive number.
+  assert.equal(parseThreshold("0.001"), null);
+  assert.equal(parseThreshold("-2"), null);
+  assert.equal(parseThreshold(""), null);
+  assert.equal(parseThreshold("abc"), null);
 });
 
 test("whether the price now already meets a new alert", () => {

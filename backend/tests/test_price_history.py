@@ -145,6 +145,17 @@ class MoverTests(PriceHistoryTestCase):
         self.assertEqual(month["since"], "2026-11-20")
         self.assertEqual([m["total_change"] for m in month["gainers"]], [1.0])
 
+    def test_without_a_number_of_days_since_the_first_day(self):
+        self.day(NOV_1, bolt=(1, 4))
+        self.day(NOV_20, bolt=(5, 4))
+        self.day(NOV_27, bolt=(2, 4))
+
+        response = self.client.get("/prices/movers")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["since"], "2026-11-01")
+        self.assertEqual([m["total_change"] for m in response.json()["gainers"]], [2.0])
+
     def test_one_day_or_none_has_no_movers(self):
         self.assertEqual(self.movers(7), {"day": None, "since": None, "gainers": [], "losers": []})
         self.day(NOV_27, bolt=(1, 4))

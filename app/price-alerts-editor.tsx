@@ -12,7 +12,7 @@ import {
 } from "./actions";
 import { formatEuro } from "./deck-stats";
 import { formatDay } from "./price-history-view";
-import { alertMet, describeAlert, describeFired } from "./price-alerts";
+import { alertMet, describeAlert, describeFired, parseThreshold } from "./price-alerts";
 
 const FINISHES = ["Nonfoil", "Foil", "Etched"] as const;
 
@@ -64,8 +64,10 @@ export default function PriceAlertsEditor({ printing, onChanged }: PriceAlertsEd
   }, [printing.id, version]);
 
   const price = priceOf(printing, finish);
-  const value = Number(threshold.replace(",", "."));
-  const valid = threshold.trim() !== "" && Number.isFinite(value) && value > 0;
+  // Two decimals at most, as the backend keeps them.
+  const parsed = parseThreshold(threshold);
+  const valid = parsed !== null;
+  const value = parsed ?? 0;
   const metNow = valid && alertMet(kind, value, price, price);
 
   async function run(action: () => Promise<unknown>) {

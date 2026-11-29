@@ -67,6 +67,18 @@ class PriceAlertTests(PriceHistoryTestCase):
         self.assertEqual(self.client.delete(f"/alerts/{below['id']}").status_code, 404)
         self.assertEqual(self.client.post("/alerts/999/rearm").status_code, 404)
 
+    def test_a_change_cannot_watch_again_without_a_price_to_start_from(self):
+        change = self.alert(printing_id=1, finish="Foil", kind="change", threshold=10)
+        self.day(NOV_28, bolt=(1.5, 5), ring=(2, None))
+        # The foil price is gone since.
+        self.day(NOV_28, bolt=(1.5, None), ring=(2, None))
+
+        response = self.client.post(f"/alerts/{change['id']}/rearm")
+
+        self.assertEqual(response.status_code, 422, response.text)
+        [alert] = self.alerts(printing_id=1)
+        self.assertEqual((alert["triggered_day"], alert["reference_price"]), ("2026-11-28", 4.0))
+
     def test_an_alert_needs_a_known_printing_a_finish_and_a_threshold(self):
         self.alert(404, printing_id=999, finish="Nonfoil", kind="above", threshold=1)
         self.alert(422, printing_id=1, finish="Paper/Proxy", kind="above", threshold=1)

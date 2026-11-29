@@ -6,6 +6,7 @@
 // Basic lands are never surplus and proxies never trade.
 import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { DeckNeed, Location } from "./actions";
+import { csvCell } from "./collection-export";
 import { isBasicLand, PROXY_FINISH } from "./deck-view";
 import { getCurrentEuroPrice } from "./pricing";
 
@@ -27,9 +28,15 @@ export interface TradeRow {
 export function tradeList(collection: Card[], locations: Location[], needs: DeckNeed[], keep: number): TradeRow[] {
   const byId = new Map(locations.map((location) => [location.id, location]));
   const needed = new Map<number, number>();
+  const deckNeeds = new Map<string, number>();
   for (const need of needs) {
     needed.set(need.card_id, (needed.get(need.card_id) ?? 0) + need.quantity);
+    const key = `${need.deck_id}:${need.card_id}`;
+    deckNeeds.set(key, (deckNeeds.get(key) ?? 0) + need.quantity);
   }
+  // In storage or unassigned: not in a deck, not lent.
+  const isFree = (copy: OwnedCopy) =>
+    copy.location_id === null || byId.get(copy.location_id)?.kind === "storage";
   const rows: TradeRow[] = [];
   for (const card of collection) {
     const real = card.printings.flatMap((printing) =>
@@ -50,26 +57,58 @@ export function tradeList(collection: Card[], locations: Location[], needs: Deck
       locationName: (copy.location_id !== null && byId.get(copy.location_id)?.name) || "Unassigned",
     });
     const marked = real.filter(({ copy }) => copy.for_trade).map((item) => row(item, "marked"));
-    // In storage or unassigned: not in a deck, not lent.
-    const free = real.filter(
-      ({ copy }) =>
-        !copy.for_trade && (copy.location_id === null || byId.get(copy.location_id)?.kind === "storage")
+    // A deck's need is covered by copies in that deck, up to its need, and
+    // otherwise only by free ones: a lent copy, or one in a deck that does
+    // not list the card, is not at hand to build it.
+    const inDecks = new Map<number, number>();
+    for (const { copy } of real) {
+      if (copy.location_id !== null && byId.get(copy.location_id)?.kind === "deck") {
+        inDecks.set(copy.location_id, (inDecks.get(copy.location_id) ?? 0) + 1);
+      }
+    }
+    const covered = [...inDecks].reduce(
+      (total, [deckId, count]) => total + Math.min(count, deckNeeds.get(`${deckId}:${card.id}`) ?? 0),
+      0
     );
-    const surplus = isBasicLand(card.type_line)
-      ? 0
-      : Math.max(0, real.length - (needed.get(card.id) ?? 0) - Math.max(0, keep) - marked.length);
-    const offered = free
+    const free = real.filter(({ copy }) => isFree(copy));
+    // Lent copies and copies in decks beyond their need count towards the
+    // ones you keep.
+    const others = real.length - covered - free.length;
+    const reserved =
+      Math.max(0, (needed.get(card.id) ?? 0) - covered) + Math.max(0, Math.max(0, keep) - others);
+    const candidates = free.filter(({ copy }) => !copy.for_trade);
+    const surplus = isBasicLand(card.type_line) ? 0 : Math.max(0, candidates.length - reserved);
+    const offered = candidates
       .map((item) => row(item, "surplus"))
       .sort(byValue)
       .slice(0, surplus);
     rows.push(...marked, ...offered);
   }
-  return rows.sort((a, b) => byValue(a, b) || a.card.name.localeCompare(b.card.name));
+  return rows.sort(byValue);
 }
 
-/** The most valuable first, copies without a price last; then by copy. */
-function byValue(a: { price: number | null; copy: OwnedCopy }, b: { price: number | null; copy: OwnedCopy }) {
-  return (b.price ?? -1) - (a.price ?? -1) || a.copy.id - b.copy.id;
+/** The most valuable first, copies without a price last; then by name and
+ * copy. */
+function byValue(a: TradeRow, b: TradeRow) {
+  return (
+    (b.price ?? -1) - (a.price ?? -1) ||
+    a.card.name.localeCompare(b.card.name) ||
+    a.copy.id - b.copy.id
+  );
+}
+
+/** The copies of selected printings that "Mark for trade" changes: real
+ * ones not marked yet (proxies never trade). */
+export function copiesToMark(entries: { printing: Printing }[]) {
+  return entries.flatMap(({ printing }) =>
+    printing.copies.filter((copy) => copy.finish !== PROXY_FINISH && !copy.for_trade).map((copy) => copy.id)
+  );
+}
+
+/** "2026-11-30" in the viewer's time zone, for file names. */
+export function localDay(date: Date) {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 const FINISH_MARKS: Record<string, string> = { Foil: " *F*", Etched: " *E*" };
@@ -87,7 +126,9 @@ export function tradeText(rows: TradeRow[]) {
   return [...lines.values()].map((line) => `${line.count} ${line.text}\n`).join("");
 }
 
-const csvField = (value: string) => (/[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
+/** A text cell as the collection export writes it, and never read as a
+ * formula: "+2 Mace" would show as #NAME? in Excel. */
+const csvField = (value: string) => csvCell(/^[=+\-@]/.test(value) ? `'${value}` : value);
 
 /** One row per copy, for a spreadsheet. */
 export function tradeCsv(rows: TradeRow[]) {

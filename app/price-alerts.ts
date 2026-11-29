@@ -34,6 +34,17 @@ export function describeFired(alert: PriceAlert, euro: Format) {
   return `${change >= 0 ? "rose" : "fell"} by ${percent(Math.abs(change))} to ${euro(price)}, from ${euro(from)}`;
 }
 
+/** A threshold as typed ("12,345" or "5"), rounded to two decimals as the
+ * backend keeps it; null: not a positive number. */
+export function parseThreshold(text: string): number | null {
+  const value = Number(text.trim().replace(",", "."));
+  if (text.trim() === "" || !Number.isFinite(value)) {
+    return null;
+  }
+  const rounded = Math.round(value * 100) / 100;
+  return rounded > 0 ? rounded : null;
+}
+
 /** Whether `price` meets an alert, as the backend checks it
  * (price_alerts.met). */
 export function alertMet(

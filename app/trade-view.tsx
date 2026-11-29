@@ -6,7 +6,8 @@ import { sellCopies, updateManyOwnedCopies, type DeckNeed, type Location } from 
 import { store, useStored } from "./browser-store";
 import { CardImage, CardPlaceholder } from "./components/card-image";
 import { formatEuro } from "./deck-stats";
-import { cardmarketUrl, tradeCsv, tradeList, tradeText, type TradeRow } from "./trade-list";
+import { saveFile } from "./save-file";
+import { cardmarketUrl, localDay, tradeCsv, tradeList, tradeText, type TradeRow } from "./trade-list";
 
 const KEEP_KEY = "vexing-bauble:trade-keep";
 const PAGE = 100;
@@ -108,12 +109,10 @@ export default function TradeView({
   }
 
   function downloadCsv() {
-    const url = URL.createObjectURL(new Blob([tradeCsv(filtered)], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `trade-list-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    saveFile(
+      new Blob([tradeCsv(filtered)], { type: "text/csv;charset=utf-8" }),
+      `trade-list-${localDay(new Date())}.csv`
+    );
   }
 
   return (

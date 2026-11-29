@@ -56,6 +56,8 @@ function AlertActions({ alert, onOpen, canOpen, onChanged, dismiss }: AlertsProp
       onChanged();
     } catch (actionError) {
       setError(getErrorMessage(actionError));
+    } finally {
+      // The row stays for an alert that watches again.
       setBusy(false);
     }
   }

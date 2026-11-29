@@ -130,8 +130,15 @@ def rearm_alert(alert_id: int, session: Session = Depends(get_session)):
     """Watches again, a change from the price now."""
     alert = get_alert(session, alert_id)
     printing = session.get(Printing, alert.printing_id)
+    reference = current_euro_price(printing, alert.finish)
+    # As when adding one: without a price, a change would never fire.
+    if alert.kind == "change" and not reference:
+        raise HTTPException(
+            status_code=422,
+            detail=f"There is no {alert.finish.lower()} price now to measure a change from.",
+        )
     alert.triggered_day = alert.triggered_price = None
-    alert.reference_price = current_euro_price(printing, alert.finish)
+    alert.reference_price = reference
     session.add(alert)
     session.commit()
     session.refresh(alert)

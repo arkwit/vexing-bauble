@@ -99,8 +99,8 @@ export default function PriceHistoryView() {
   const [movers, setMovers] = useState<Partial<Record<PeriodKey, PriceMovers>>>({});
   const [moversError, setMoversError] = useState("");
   const selected = PERIODS.find((item) => item.key === period)!;
-  // "All": against the first day there is.
-  const moverDays = selected.days ?? 366;
+  // "All" (null): against the first day there is.
+  const moverDays = selected.days;
 
   useEffect(() => {
     let active = true;
@@ -119,7 +119,12 @@ export default function PriceHistoryView() {
     }
     let active = true;
     getPriceMovers(moverDays).then(
-      (loaded) => active && setMovers((current) => ({ ...current, [period]: loaded })),
+      (loaded) => {
+        if (active) {
+          setMoversError("");
+          setMovers((current) => ({ ...current, [period]: loaded }));
+        }
+      },
       (loadError) => active && setMoversError(getErrorMessage(loadError))
     );
     return () => {

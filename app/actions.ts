@@ -725,9 +725,10 @@ export interface PriceMovers {
   losers: PriceMover[];
 }
 
-/** What your copies gained and lost over `days` (else since the first day). */
-export async function getPriceMovers(days: number): Promise<PriceMovers> {
-  return backendFetch(`/prices/movers?days=${days}`);
+/** What your copies gained and lost over `days`; null (or a short
+ * history): since the first day. */
+export async function getPriceMovers(days: number | null): Promise<PriceMovers> {
+  return backendFetch(days === null ? "/prices/movers" : `/prices/movers?days=${days}`);
 }
 
 export type PriceAlertKind = "above" | "below" | "change";

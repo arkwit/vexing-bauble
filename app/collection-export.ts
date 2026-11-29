@@ -60,7 +60,7 @@ function text(value: unknown) {
   return typeof value === "string" ? value : value == null ? "" : String(value);
 }
 
-function csvCell(value: string) {
+export function csvCell(value: string) {
   return /[",\r\n]|^\s|\s$/.test(value)
     ? `"${value.replaceAll('"', '""')}"`
     : value;

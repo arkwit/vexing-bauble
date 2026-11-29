@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { DeckNeed, Location } from "./actions";
-import { cardmarketUrl, tradeCsv, tradeList, tradeText } from "./trade-list";
+import { cardmarketUrl, copiesToMark, localDay, tradeCsv, tradeList, tradeText } from "./trade-list";
 import { makeCard, makeCopy, makePrinting } from "./test-fixtures";
 
 const location = (id: number, name: string, kind: string): Location => ({
@@ -85,6 +85,67 @@ test("a needed card is never surplus, whatever is kept", () => {
   for (const keep of [0, 1, 4]) {
     assert.ok(!tradeList(COLLECTION, LOCATIONS, NEEDS, keep).some((row) => row.copy.id === 201));
   }
+});
+
+test("a lent copy or one in a deck that does not list the card covers no deck's need", () => {
+  const OTHER = 10;
+  const locations = [...LOCATIONS, location(OTHER, "Atraxa", "deck")];
+  const collection = [
+    // Hobbit lists one; one is lent, one in the box.
+    makeCard(4, "Brainstorm", [makePrinting(40, "ice", "61", [makeCopy(401, LOAN), makeCopy(402, BOX)], prices(0.5))]),
+    // Hobbit lists one; Atraxa, which does not, holds one; one in the box.
+    makeCard(7, "Ponder", [makePrinting(70, "m12", "73", [makeCopy(701, OTHER), makeCopy(702, BOX)], prices(0.3))]),
+  ];
+  const needs = [need(4, 1), need(7, 1)];
+
+  assert.deepEqual(tradeList(collection, locations, needs, 0), []);
+  // Once the deck holds its copy, the free one is surplus.
+  const built = collection.map((card) => ({
+    ...card,
+    printings: card.printings.map((printing) => ({
+      ...printing,
+      copies: printing.copies.map((copy) => (copy.location_id === LOAN || copy.location_id === OTHER ? { ...copy, location_id: DECK } : copy)),
+    })),
+  }));
+  assert.deepEqual(
+    tradeList(built, locations, needs, 0).map((row) => row.copy.id),
+    [402, 702]
+  );
+});
+
+test("the same price: by name", () => {
+  const collection = [
+    makeCard(8, "Zombify", [makePrinting(80, "ody", "1", [makeCopy(801, BOX)], prices(1))]),
+    makeCard(9, "Animate Dead", [makePrinting(90, "ema", "78", [makeCopy(901, BOX)], prices(1))]),
+  ];
+  assert.deepEqual(
+    tradeList(collection, LOCATIONS, [], 0).map((row) => row.card.name),
+    ["Animate Dead", "Zombify"]
+  );
+});
+
+test("a CSV cell a spreadsheet would read as a formula is quoted", () => {
+  const collection = [
+    makeCard(11, "+2 Mace", [makePrinting(110, "afr", "1", [makeCopy(1101, BOX, { condition: " Near Mint" })], prices(0.1))]),
+  ];
+  assert.equal(
+    tradeCsv(tradeList(collection, LOCATIONS, [], 0)).split("\n")[1],
+    `1,'+2 Mace,AFR,1,Nonfoil," Near Mint",English,Box,0.10`
+  );
+});
+
+test("a file name with the local date", () => {
+  assert.equal(localDay(new Date(2026, 10, 30, 0, 30)), "2026-11-30");
+  assert.equal(localDay(new Date(2026, 0, 5, 23, 59)), "2026-01-05");
+});
+
+test("marking for trade changes only real copies not marked yet", () => {
+  const printing = makePrinting(10, "c21", "263", [
+    makeCopy(1, BOX),
+    makeCopy(2, BOX, { for_trade: true }),
+    makeCopy(3, BOX, { finish: "Paper/Proxy" }),
+  ]);
+  assert.deepEqual(copiesToMark([{ printing }]), [1]);
 });
 
 test("as text and CSV, for a shop or a spreadsheet", () => {

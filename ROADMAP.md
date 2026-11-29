@@ -570,8 +570,10 @@ price_snapshot      Preisverlauf
 - Umgesetzt: Seite „Trade list“ (`/trade`, `app/trade-view.tsx`, Logik in
   `app/trade-list.ts`). Überzählig sind freie Kopien (Lagerort oder ohne Ort) über dem, was
   die Decklisten brauchen, plus der Behalte-Grenze je Karte (einstellbar auf der Seite,
-  Standard 0); verliehene Kopien zählen als behalten, Kopien in Decks bleiben. Angeboten
-  werden die wertvollsten, die günstigsten bleiben. Gebraucht ist, was „Build deck“ sammelt
+  Standard 0); verliehene Kopien zählen als behalten, Kopien in Decks bleiben. Den Bedarf
+  eines Decks decken nur Kopien in diesem Deck und freie Kopien, nicht verliehene oder
+  solche in Decks, die die Karte nicht listen. Angeboten werden die wertvollsten, die
+  günstigsten bleiben. Gebraucht ist, was „Build deck“ sammelt
   (nicht das Maybeboard). Standardländer sind nie überzählig, Proxies nie Tauschware.
 - Manuell: „For trade“ je Kopie im Karten-Dialog oder „Mark for trade“ für eine Auswahl in
   der Sammlung (Migration 8, `ownedcopy.for_trade`, mit Verlauf und Rückgängig). Markierte

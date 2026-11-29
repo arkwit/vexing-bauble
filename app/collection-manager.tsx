@@ -70,6 +70,7 @@ import ConvertToDeck from "./convert-to-deck";
 import DeckConflictsView from "./deck-conflicts-view";
 import PrintView from "./print-view";
 import TradeView from "./trade-view";
+import { copiesToMark } from "./trade-list";
 import { getCurrentEuroPrice } from "./pricing";
 import PriceAlertsEditor from "./price-alerts-editor";
 import { PriceAlertsBanner, PriceAlertsOverview } from "./price-alerts-view";
@@ -935,6 +936,8 @@ export default function CollectionManager({
   const [addDraft, setAddDraft] = useState<CopyDraft>(emptyDraft);
   const [autoPurchasePrice, setAutoPurchasePrice] = useState(false);
   const [activeEntry, setActiveEntry] = useState<CollectionEntry | null>(null);
+  // Where the card dialog's copies come from: the grid's view, or all.
+  const [activeEntryScope, setActiveEntryScope] = useState<"view" | "all">("view");
   const [alertsVersion, setAlertsVersion] = useState(0);
   const [editingCopyId, setEditingCopyId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState<CopyDraft>(emptyDraft);
@@ -1487,10 +1490,13 @@ export default function CollectionManager({
   }
 
   function syncActiveEntry(updatedCollection: Card[], entry: CollectionEntry) {
-    const activeCollection = filterCollectionByLocation(
-      updatedCollection,
-      selectedLocationView
-    );
+    // Opened from the grid: the copies in this view, as when it opened.
+    // Opened elsewhere (a price alert) or on a page without a location: the
+    // whole collection, or the dialog would find nothing and close.
+    const activeCollection =
+      activeEntryScope === "view" && isCollectionView
+        ? filterCollectionByLocation(updatedCollection, selectedLocationView)
+        : updatedCollection;
     const updatedCard = activeCollection.find(
       (card) => card.id === entry.card.id
     );
@@ -2113,10 +2119,11 @@ export default function CollectionManager({
     setSettingsDraft(standardCopyDefaults);
   }
 
-  function openManageDialog(entry: CollectionEntry) {
+  function openManageDialog(entry: CollectionEntry, scope: "view" | "all" = "view") {
     setNotice("");
     setDialogError("");
     setEditingCopyId(null);
+    setActiveEntryScope(scope);
     setActiveEntry(entry);
   }
 
@@ -2137,7 +2144,7 @@ export default function CollectionManager({
     onOpen: (printingId: number) => {
       const entry = findEntry(printingId);
       if (entry) {
-        openManageDialog(entry);
+        openManageDialog(entry, "all");
       }
     },
     canOpen: (printingId: number) => findEntry(printingId) !== undefined,
@@ -2145,13 +2152,19 @@ export default function CollectionManager({
   };
 
   async function handleMarkSelectionForTrade() {
+    // Real copies not marked yet: proxies never trade.
+    const copyIds = copiesToMark(selectedEntries);
+    if (copyIds.length === 0) {
+      setNotice("Nothing to mark: these copies are proxies or on the trade list already.");
+      return;
+    }
     setBusy(true);
     setPageError("");
     try {
-      await updateManyOwnedCopies(selectedCopyIds, { for_trade: true });
+      await updateManyOwnedCopies(copyIds, { for_trade: true });
       await refreshCollection();
       setNotice(
-        `Marked ${selectedCopyIds.length} ${selectedCopyIds.length === 1 ? "copy" : "copies"} for trade. You can undo it in History.`
+        `Marked ${copyIds.length} ${copyIds.length === 1 ? "copy" : "copies"} for trade. You can undo it in History.`
       );
     } catch (error) {
       setPageError(getErrorMessage(error));

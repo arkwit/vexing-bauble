@@ -99,16 +99,24 @@ def printing_prices(printing_id: int, session: Session = Depends(get_session)):
 
 
 @router.get("/movers", response_model=PriceMovers)
-def price_movers(days: int = Query(ge=1, le=366), session: Session = Depends(get_session)):
+def price_movers(
+    days: int | None = Query(default=None, ge=1, le=36_600),
+    session: Session = Depends(get_session),
+):
     """What your copies gained and lost, by printing and finish: the latest
-    day against the last one at least `days` before it, else the first day
-    there is. Proxies are worth nothing, so they never move."""
+    day against the last one at least `days` before it, else (or without
+    `days`) the first day there is. Proxies are worth nothing, so they never
+    move."""
     latest = session.exec(select(func.max(PriceSnapshot.day))).one()
     if latest is None:
         return PriceMovers()
-    since = session.exec(
-        select(func.max(PriceSnapshot.day)).where(PriceSnapshot.day <= latest - timedelta(days=days))
-    ).one() or session.exec(select(func.min(PriceSnapshot.day))).one()
+    since = (
+        session.exec(
+            select(func.max(PriceSnapshot.day)).where(PriceSnapshot.day <= latest - timedelta(days=days))
+        ).one()
+        if days is not None
+        else None
+    ) or session.exec(select(func.min(PriceSnapshot.day))).one()
     if since is None or since >= latest:
         return PriceMovers(day=latest)
 
