@@ -61,7 +61,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | **7** | **Karten erfassen** | | | |
 | 7.1 | Karten aus einer Liste hinzufügen | M | 1.3 | ✓ |
 | 7.2 | Als Deck anlegen (Häkchen) | S | 7.1, 2.3 | ✓ |
-| 7.3 | ManaBox-CSV in einen Ort importieren | S–M | 1.1 | offen |
+| 7.3 | ManaBox-CSV in einen Ort importieren | S–M | 1.1 | ✓ |
 
 ## Zielbild Datenmodell
 
@@ -623,6 +623,9 @@ Dateien lassen sich importieren, sobald AP 7.3 fertig ist.
    Rückgängig; die Ansicht zeigt je Druck nur die Exemplare ohne Ort. Alte Exemplare in
    einem Deck schlägt der Import in dieses Deck selbst zum Löschen vor.
 
+Wer lieber ganz neu anfängt, lädt das Backup herunter, löscht unter „All collection“ alle
+Exemplare (auswählen, löschen) und importiert danach je Ort; Schritt 5 entfällt dann.
+
 Decklisten bleiben beim Neuaufbau erhalten, weil sie auf Karten verweisen und nicht auf
 Exemplare. Tauschmarkierungen der alten Exemplare gehen verloren.
 
@@ -741,6 +744,16 @@ Exemplare. Tauschmarkierungen der alten Exemplare gehen verloren.
   - derselbe Export zweimal in denselben Ort importiert nichts ändert,
   - ein Export mit drei zusätzlichen Karten genau drei Exemplare im Ort anlegt,
   - Exemplare in anderen Orten und ohne Ort unverändert bleiben.
+- Umgesetzt: Auf der Seite eines Lagerorts oder Decks heißt der Knopf „↑ Import ManaBox
+  CSV here“ und öffnet den ManaBox-Dialog für diesen Ort („Import into …“); sonst bleibt er
+  der Import für die ganze Sammlung. `planManaBoxImport` nimmt dafür `locationId`: Er
+  vergleicht nur mit den Exemplaren dieses Ortes (`copiesInLocation`), neue Exemplare
+  bekommen den Ort. Zum Löschen vorgeschlagen werden nur Exemplare dieses Ortes. Die
+  Prüfung gegen eine veraltete Vorschau gilt weiter für die ganze Sammlung.
+- Im Browser auf einer Kopie der echten Datenbank geprüft: Eine ManaBox-CSV mit 4 Karten
+  (Sprache Deutsch und Englisch, eine Foil, eine Lightly Played) ergab 4 Exemplare im neuen
+  Lagerort, auch Sol Rings, die es an anderen Orten schon gab; derselbe Import ein zweites
+  Mal meldete „Nothing to import“.
 
 ---
 

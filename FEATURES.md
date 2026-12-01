@@ -13,6 +13,8 @@ ist, Stand 01.12.2026. Details und Entscheidungen stehen in [ROADMAP.md](ROADMAP
 
 - ManaBox-Import ohne Duplikate, mit Vorschau „neu / schon da / nicht mehr im Export“.
 - Export als CSV (ManaBox- und Moxfield-Format) und Datenbank-Backup per Knopf.
+- ManaBox-CSV direkt in einen Lagerort oder ein Deck importieren: Verglichen wird nur mit
+  dem, was dort liegt; ein zweiter Import derselben Datei ändert nichts.
 - Verlauf aller Änderungen mit schrittweisem Rückgängig.
 - Karten aus einer eingefügten Liste hinzufügen, z. B. ein Precon. Importiert wird erst,
   wenn jede Zeile Druck, Sprache und Zustand hat; das geht für alle Zeilen auf einmal

@@ -147,6 +147,17 @@ function keepFirst(left: AppCopy, right: AppCopy) {
   );
 }
 
+/** The collection with only the copies in one location (AP 7.3). */
+export function copiesInLocation(collection: Card[], locationId: number): Card[] {
+  return collection.flatMap((card) => {
+    const printings = card.printings.flatMap((printing) => {
+      const copies = printing.copies.filter((copy) => copy.location_id === locationId);
+      return copies.length > 0 ? [{ ...printing, copies }] : [];
+    });
+    return printings.length > 0 ? [{ ...card, printings }] : [];
+  });
+}
+
 /**
  * Plans an import of `parsed` into `collection`. Per group of identical
  * copies, the export's count is compared with the collection's: only the
@@ -154,12 +165,19 @@ function keepFirst(left: AppCopy, right: AppCopy) {
  * locations. Export rows are first paired with the app copies that have the
  * same purchase date and price, the rest in file order; rows left over become
  * new copies, app copies left over are suggested for deletion.
+ *
+ * With `locationId`, the export is what one location holds (a ManaBox
+ * binder scanned for it): it is compared with the copies in that location
+ * only, and new copies go there. Copies elsewhere are left alone.
  */
 export function planManaBoxImport(
   parsed: ManaBoxParseResult,
-  collection: Card[]
+  collection: Card[],
+  { locationId = null }: { locationId?: number | null } = {}
 ): ManaBoxImportPlan {
-  const appGroups = groupAppCopies(collection);
+  const appGroups = groupAppCopies(
+    locationId === null ? collection : copiesInLocation(collection, locationId)
+  );
   const rowInfo = new Map(
     parsed.previewRows.map((row) => [row.scryfallId, row] as const)
   );
@@ -226,7 +244,11 @@ export function planManaBoxImport(
     if (exportGroup && inExport > inApp) {
       const created = rows
         .filter((row) => row.remaining > 0)
-        .map((row) => ({ ...row.copy, quantity: row.remaining }));
+        .map((row) => ({
+          ...row.copy,
+          quantity: row.remaining,
+          ...(locationId === null ? {} : { location_id: locationId }),
+        }));
       toCreate.set(exportGroup.scryfallId, [
         ...(toCreate.get(exportGroup.scryfallId) ?? []),
         ...created,

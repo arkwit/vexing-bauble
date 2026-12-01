@@ -2193,6 +2193,13 @@ export default function CollectionManager({
     });
   }
 
+  // On a storage location's or deck's page, a ManaBox export is that
+  // place's content (AP 7.3); elsewhere, the whole collection's.
+  const importTarget =
+    activeLocation && (activeLocation.kind === "storage" || activeLocation.kind === "deck")
+      ? activeLocation
+      : null;
+
   function openImportDialog() {
     setNotice("");
     setIsImportOpen(true);
@@ -2567,8 +2574,13 @@ export default function CollectionManager({
             className="secondary-button import-mana-button"
             onClick={openImportDialog}
             disabled={busy}
+            title={
+              importTarget
+                ? `Compare a ManaBox export of ${importTarget.name} with its cards`
+                : "Compare a ManaBox export of your collection with it"
+            }
           >
-            ↑ Import ManaBox CSV
+            {importTarget ? "↑ Import ManaBox CSV here" : "↑ Import ManaBox CSV"}
           </button>
           <button
             className="secondary-button list-import-button"
@@ -4510,6 +4522,7 @@ export default function CollectionManager({
       {isImportOpen && (
         <ManaBoxImportDialog
           collection={collection}
+          location={importTarget}
           refreshCollection={refreshCollection}
           onClose={() => setIsImportOpen(false)}
           onImported={handleManaBoxImported}

@@ -282,3 +282,68 @@ describe("planManaBoxImport", () => {
     assert.equal(plan.extraCopies, 1);
   });
 });
+
+describe("planManaBoxImport into one location (AP 7.3)", () => {
+  const BINDER = 5;
+  // Two copies of "a" in the binder, one elsewhere; "b" only elsewhere.
+  const collection = collectionFrom([{ id: "a", qty: 3 }, { id: "b" }]).map((card) => ({
+    ...card,
+    printings: card.printings.map((printing) => ({
+      ...printing,
+      copies: printing.copies.map((copy) =>
+        copy.id <= 2 ? { ...copy, location_id: BINDER } : { ...copy, location_id: 9 }
+      ),
+    })),
+  }));
+
+  test("compares the export with the location's copies only, and adds there", () => {
+    const plan = planManaBoxImport(exportOf([{ id: "a", qty: 3 }, { id: "b" }]), collection, {
+      locationId: BINDER,
+    });
+
+    // The third "a" and the "b" are elsewhere, so the binder lacks them.
+    assert.equal(plan.existingCopies, 2);
+    assert.equal(plan.newCopies, 2);
+    assert.deepEqual(
+      plan.printings.map((printing) => [
+        printing.scryfall_id,
+        printing.copies.map((copy) => [copy.quantity, copy.location_id]),
+      ]),
+      [
+        ["a", [[1, BINDER]]],
+        ["b", [[1, BINDER]]],
+      ]
+    );
+    assert.equal(plan.extraCopies, 0);
+    // The whole collection guards against a stale plan.
+    assert.deepEqual(plan.expectedCollection, collectionFingerprint(collection));
+  });
+
+  test("suggests only the location's own copies for deletion", () => {
+    const plan = planManaBoxImport(exportOf([{ id: "b" }]), collection, { locationId: BINDER });
+
+    assert.equal(plan.newCopies, 1);
+    assert.deepEqual(
+      plan.extraGroups.map((group) => [group.name, group.copyIds]),
+      [["Card a", [2, 1]]]
+    );
+  });
+
+  test("the same export twice adds nothing", () => {
+    const placed = collection.map((card) => ({
+      ...card,
+      printings: card.printings.map((printing) => ({
+        ...printing,
+        copies: printing.copies.map((copy) => ({ ...copy, location_id: BINDER })),
+      })),
+    }));
+
+    const plan = planManaBoxImport(exportOf([{ id: "a", qty: 3 }, { id: "b" }]), placed, {
+      locationId: BINDER,
+    });
+
+    assert.equal(plan.newCopies, 0);
+    assert.equal(plan.extraCopies, 0);
+    assert.equal(plan.existingCopies, 4);
+  });
+});

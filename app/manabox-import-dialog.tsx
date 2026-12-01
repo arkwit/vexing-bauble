@@ -2,13 +2,16 @@
 
 import { useMemo, useRef, useState } from "react";
 import type { Card } from "@/types/card";
-import { deleteManyOwnedCopies, importManaBoxCollection } from "./actions";
+import { deleteManyOwnedCopies, importManaBoxCollection, type Location } from "./actions";
 import Modal from "./components/modal";
 import { parseManaBoxCsv, type ManaBoxParseResult } from "./manabox-csv";
 import { planManaBoxImport, type CopyGroup } from "./manabox-import";
 
 type ManaBoxImportDialogProps = {
   collection: Card[];
+  /** The export is one location's content: compared with its copies only,
+   * new copies go there (AP 7.3). Without it, the whole collection. */
+  location?: Location | null;
   /** Reloads the collection; the plan is then recomputed against it. */
   refreshCollection: () => Promise<unknown>;
   onClose: () => void;
@@ -74,6 +77,7 @@ function GroupTable({
 
 export default function ManaBoxImportDialog({
   collection,
+  location = null,
   refreshCollection,
   onClose,
   onImported,
@@ -88,9 +92,9 @@ export default function ManaBoxImportDialog({
   const plan = useMemo(
     () =>
       parsed && parsed.errors.length === 0
-        ? planManaBoxImport(parsed, collection)
+        ? planManaBoxImport(parsed, collection, { locationId: location?.id ?? null })
         : null,
-    [parsed, collection]
+    [parsed, collection, location]
   );
   const deleteCount = deleteExtras && plan ? plan.extraCopies : 0;
   const hasWork = plan !== null && (plan.newCopies > 0 || deleteCount > 0);
@@ -160,17 +164,29 @@ export default function ManaBoxImportDialog({
     <Modal
       className="import-modal"
       titleId="import-title"
-      eyebrow="BRING YOUR COLLECTION OVER"
-      title="Import from ManaBox"
+      eyebrow={location ? "MANABOX EXPORT OF ONE PLACE" : "BRING YOUR COLLECTION OVER"}
+      title={location ? `Import into ${location.name}` : "Import from ManaBox"}
       busy={busy}
       onClose={onClose}
     >
-      <p className="import-description">
-        Choose a ManaBox collection CSV export. Copies already in your
-        collection are recognized by printing, finish, language and condition,
-        so only what is new gets added; existing copies keep their purchase
-        data and locations.
-      </p>
+      {location ? (
+        <p className="import-description">
+          Choose the ManaBox CSV export of what is in {location.name}, for
+          example a ManaBox binder you scanned it into. It is compared only
+          with the copies in {location.name}, by printing, finish, language
+          and condition: new ones are added there, the ones already there stay
+          as they are, and copies elsewhere are not touched.
+          {location.kind === "deck" && " The deck list stays as it is."} For
+          your whole collection, import from “All collection”.
+        </p>
+      ) : (
+        <p className="import-description">
+          Choose a ManaBox collection CSV export. Copies already in your
+          collection are recognized by printing, finish, language and condition,
+          so only what is new gets added; existing copies keep their purchase
+          data and locations.
+        </p>
+      )}
       <div className="file-picker">
         <div className="file-picker-title">
           <span className="file-picker-icon" aria-hidden="true">↑</span>
@@ -227,12 +243,12 @@ export default function ManaBoxImportDialog({
               <strong>{plan.newCopies.toLocaleString()}</strong> new
             </span>
             <span>
-              <strong>{plan.existingCopies.toLocaleString()}</strong> already in
-              your collection
+              <strong>{plan.existingCopies.toLocaleString()}</strong> already in{" "}
+              {location ? location.name : "your collection"}
             </span>
             <span>
-              <strong>{plan.extraCopies.toLocaleString()}</strong> in the app
-              but not in this export
+              <strong>{plan.extraCopies.toLocaleString()}</strong> in{" "}
+              {location ? location.name : "the app"} but not in this export
             </span>
           </div>
 
@@ -249,7 +265,8 @@ export default function ManaBoxImportDialog({
             </section>
           ) : (
             <p className="search-status import-nothing-new">
-              Everything in this export is already in your collection.
+              Everything in this export is already in{" "}
+              {location ? location.name : "your collection"}.
             </p>
           )}
 
@@ -258,7 +275,7 @@ export default function ManaBoxImportDialog({
               className="import-section"
               aria-label="In the app but not in this export"
             >
-              <h3>In the app but not in this export</h3>
+              <h3>{location ? `In ${location.name}` : "In the app"} but not in this export</h3>
               <p className="import-section-help">
                 Added in the app, sold or traded since, or edited after the
                 last import. Kept unless you choose to delete them. Proxies are
@@ -281,8 +298,8 @@ export default function ManaBoxImportDialog({
                 <span>
                   Delete these{" "}
                   {plural(plan.extraCopies, "copy", "copies")} from the
-                  collection. Only if this export contains your complete
-                  collection.
+                  collection. Only if this export contains{" "}
+                  {location ? `everything in ${location.name}` : "your complete collection"}.
                 </span>
               </label>
             </section>
