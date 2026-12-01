@@ -58,12 +58,10 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 6.1 | Preisverlauf | M | 0.2 | ✓ |
 | 6.2 | Preisalarme | S | 6.1 | ✓ |
 | 6.3 | Tauschliste | M | 3.1 | ✓ |
-| **7** | **Karten erfassen und korrigieren** | | | |
+| **7** | **Karten erfassen** | | | |
 | 7.1 | Karten aus einer Liste hinzufügen | M | 1.3 | offen |
-| 7.2 | Liste als neues Deck (Precon) | S–M | 7.1, 2.3 | offen |
-| 7.3 | Inventur: einen Ort neu einscannen | L | 1.1, 0.2 | offen |
-| 7.4 | Inventur-Übersicht und Abschluss | M | 7.3 | offen |
-| 7.5 | Sprach-Durchsicht per Klick | M | 1.3 | offen |
+| 7.2 | Als Deck anlegen (Häkchen) | S | 7.1, 2.3 | offen |
+| 7.3 | ManaBox-CSV in einen Ort importieren | S–M | 1.1 | offen |
 
 ## Zielbild Datenmodell
 
@@ -594,164 +592,114 @@ price_snapshot      Preisverlauf
   nur im Maybeboard stehen alle auf der Liste. Unterwegs behoben: Auf dem Handy machte der
   versteckte Text der Deck-Abzeichen im Seitenmenü die Seite breiter (seit AP 4.3).
 
-## Phase 7 – Karten erfassen und korrigieren
+## Phase 7 – Karten erfassen
 
 Phase 7 hat zwei Anlässe:
 
-1. **Karten ohne ManaBox-Scan erfassen**, z. B. ein gekauftes Precon, dessen Deckliste
-   man nur noch einfügt.
-2. **Die Sammlung stimmt nicht.** Stand 01.12.2026 sind 4.093 von 4.218 Exemplaren als
-   Englisch erfasst, weil beim Scannen nie eine Sprache gewählt wurde. Dazu kommen Lücken,
-   und 4.141 Exemplare haben keinen Ort. Physisch liegen die Karten in Bindern, in einer
-   Box nach Farben und in Decks.
+1. **Karten ohne Scan erfassen**, z. B. ein gekauftes Precon, dessen Deckliste man nur
+   noch einfügt.
+2. **Die Sammlung wird neu aufgebaut.** Stand 01.12.2026 sind 4.093 von 4.218 Exemplaren
+   als Englisch erfasst, weil beim Scannen nie eine Sprache gewählt wurde. Dazu kommen
+   Lücken, und 4.141 Exemplare haben keinen Ort. Verkaufen lassen sich Karten aber nur mit
+   korrekten Angaben. Deshalb wird alles in ManaBox neu gescannt, je Ort und mit
+   richtiger Sprache, und je Ort importiert.
 
-Statt nur die deutschen Karten nachzuscannen, wird jeder Ort einmal neu gescannt
-(Inventur). So werden Sprache, Lücken und Ort in einem Durchgang richtig. Für
-Einzelfälle gibt es eine Durchsicht per Klick.
+Für beide gilt: **keine stillen Vorgaben.** Importiert wird erst, wenn für jede Karte
+Druck, Sprache, Zustand und Ausführung feststehen. Genau eine stille Vorgabe („English“)
+hat das heutige Problem verursacht.
 
-Reihenfolge: 7.1 → 7.2 → 7.3 → 7.4 → 7.5. Mit dem Scannen in ManaBox (eine Liste je Ort)
-kann man sofort anfangen. Die Dateien lassen sich importieren, sobald AP 7.3 fertig ist.
+Reihenfolge: 7.1 → 7.2 → 7.3. Mit dem Scannen in ManaBox kann man sofort anfangen. Die
+Dateien lassen sich importieren, sobald AP 7.3 fertig ist.
+
+### Ablauf beim Neuaufbau
+
+1. „Backup herunterladen“ (AP 1.2).
+2. In der App die Orte anlegen: Binder und die Box nach Farben. Decks gibt es schon.
+3. In ManaBox für jeden Ort einen eigenen Binder scannen, mit richtiger Sprache und
+   richtigem Zustand, und als CSV exportieren.
+4. In der App den Ort öffnen, „Import cards“ wählen und die CSV laden (AP 7.3).
+5. Zum Schluss die alten Exemplare entfernen. Was danach noch unter „Unassigned“ liegt,
+   stammt aus dem alten Scan: alle auswählen und löschen. Das geht schon heute, mit
+   Rückgängig; die Ansicht zeigt je Druck nur die Exemplare ohne Ort. Alte Exemplare in
+   einem Deck schlägt der Import in dieses Deck selbst zum Löschen vor.
+
+Decklisten bleiben beim Neuaufbau erhalten, weil sie auf Karten verweisen und nicht auf
+Exemplare. Tauschmarkierungen der alten Exemplare gehen verloren.
 
 ### AP 7.1 Karten aus einer Liste hinzufügen · M
-- Neuer Dialog „Add from list“ neben „Import“ in der Sammlung. Als Eingabe dient eine
-  eingefügte Liste oder eine ManaBox-CSV. Die Liste darf in jedem Format sein, das der
-  Deck-Import schon liest (`app/deck-list.ts`): Moxfield, Arena, MTGO, Archidekt oder
-  „4 Lightning Bolt“.
-- Anders als der ManaBox-Import (AP 1.1) gleicht der Dialog nichts ab: Jede Zeile wird zu
-  neuen Exemplaren. Das passt für einen Einkauf, aber nicht für einen erneuten Scan
-  (dafür AP 7.3).
-- Druckwahl: Nennt die Zeile ein Set, gilt dieser Druck. Für Zeilen ohne Set gibt es
-  das Feld „Set für Karten ohne Angabe“, z. B. das Set des Precons; sonst gilt der neueste
-  Druck. Der Deck-Import nimmt dagegen den Druck, den man am häufigsten besitzt. Das wäre
-  hier falsch, denn eine gekaufte Karte ist ein neues Exemplar. Dafür bekommt
-  `POST /cards/resolve` einen Parameter für das bevorzugte Set.
-- Vorschau je Zeile:
-  - Bild, Karte und Druck (über den Versionswähler änderbar), Anzahl und Ausführung
-    (`*F*` wird Foil, `*E*` Etched).
-  - Wie viele Exemplare man schon besitzt, damit eine doppelt eingefügte Liste auffällt.
-  - Hinweise „Druck ersetzt“ oder „nicht gefunden“. Nicht gefundene Zeilen lassen sich
-    per Katalogsuche zuordnen.
-  - Ein Häkchen, mit dem man die Zeile abwählt.
-- Für alle Zeilen gemeinsam:
-  - Sprache und Zustand, vorbelegt aus den Einstellungen.
-  - Ziel „Lagerort“ oder „ohne Ort“.
-  - Optional Kaufdatum und ein Gesamtpreis, der nach Marktwert auf die Exemplare
-    verteilt wird.
+- Neuer Dialog „Add from list“: in der Sammlung neben „Import“ und auf der Seite eines
+  Lagerorts, der dann als Ziel vorgewählt ist.
+- Man fügt eine Liste ein, in jedem Format, das der Deck-Import schon liest
+  (`app/deck-list.ts`): Moxfield, Arena, MTGO, Archidekt oder „4 Lightning Bolt“. Jede
+  Zeile wird zu neuen Exemplaren; der Dialog gleicht nichts mit der Sammlung ab.
+- Je Zeile muss feststehen, bevor importiert werden kann:
+  - **Druck:** Nennt die Zeile Set und Nummer, gilt dieser Druck. Nennt sie nur das Set
+    und gibt es die Karte dort genau einmal, auch. Sonst bleibt die Zeile offen. Die App
+    rät nicht, weder den neuesten Druck noch den, den man am häufigsten besitzt.
+  - **Sprache** und **Zustand:** nie vorbelegt.
+  - **Ausführung:** aus der Liste (`*F*` Foil, `*E*` Etched), sonst Nonfoil. Gibt es den
+    Druck nur in Foil, ist es Foil. Listen wie die von Moxfield markieren Foils immer, ein
+    fehlendes `*F*` heißt also Nonfoil.
+- Anpassen geht für alle Zeilen auf einmal oder für jede einzeln:
+  - Für alle: Set, Sprache, Zustand und Ausführung. Ein Set für alle gilt in jeder
+    Zeile, deren Karte es in diesem Set genau einmal gibt. Die übrigen Zeilen werden
+    markiert und behalten ihren Druck.
+  - Einzeln: Druck über den Versionswähler, Sprache, Zustand, Ausführung und Anzahl in der
+    Zeile.
+  - Nicht gefundene Namen ordnet man per Katalogsuche zu.
+- Die Vorschau zeigt je Zeile Bild, Karte, Druck, Anzahl, Ausführung und wie viele
+  Exemplare man schon besitzt, damit eine doppelt eingefügte Liste auffällt. Ein Häkchen
+  wählt die Zeile ab.
+- Solange eine gewählte Zeile unvollständig ist, ist „Import“ gesperrt. Ein Zähler sagt,
+  wie viele Zeilen fehlen, und springt zur nächsten.
 - Standardländer, Tokens und Maybeboard sind vorab abgewählt, denn Basics werden meist
   nicht erfasst (Leitprinzip 6). Mit dem Häkchen holt man sie dazu.
+- Ziel ist ein Lagerort oder „ohne Ort“. Optional gibt man Kaufdatum und einen
+  Gesamtpreis an, der nach Marktwert auf die Exemplare verteilt wird.
 - Angelegt wird über den bestehenden `POST /collection/import`, mit einem
   Verlaufseintrag. Rückgängig entfernt alles.
 - **Fertig, wenn**
-  - ein Precon aus Moxfield (100 Karten mit Set-Codes) alle Karten außer den Basics im
-    gewählten Lagerort anlegt,
-  - eine Liste ohne Set-Codes mit „Set: C21“ die C21-Drucke wählt,
+  - ein Precon aus Moxfield (100 Karten mit Set und Nummer) nach der Wahl von Sprache und
+    Zustand für alle alle Karten außer den Basics im gewählten Lagerort anlegt,
+  - eine Liste ohne Set-Codes erst importiert werden kann, wenn jede Zeile einen Druck
+    hat, und „Set für alle: C21“ das für alle Karten aus C21 auf einmal erledigt,
   - ein Rückgängig alle Exemplare wieder entfernt.
 
-### AP 7.2 Liste als neues Deck (Precon) · S–M
-- Im selben Dialog gibt es als drittes Ziel „Neues Deck“: Name, Format und
-  Heimat-Lagerort. Hat die Liste einen Commander-Abschnitt, ist Commander vorgewählt.
-- Es entsteht die Deckliste mit den Kategorien der Liste, wie beim Deck-Import
-  (AP 3.1/3.2).
-- Die neuen Exemplare liegen direkt im Deck. Ihr Heimat-Lagerort ist der gewählte, damit
-  „Take apart“ weiß, wohin sie zurückgehen.
+### AP 7.2 Als Deck anlegen · S
+- Im Dialog aus AP 7.1 gibt es das Häkchen „Als Deck anlegen“, standardmäßig aus. Ist es
+  an, fragt der Dialog nach Name und Format. Hat die Liste einen Commander-Abschnitt, ist
+  Commander vorgewählt.
+- Es entsteht ein Deck mit der Deckliste und deren Kategorien, wie beim Deck-Import
+  (AP 3.1/3.2). Die neuen Exemplare liegen direkt im Deck. Der gewählte Lagerort wird ihr
+  Heimat-Lagerort, damit „Take apart“ weiß, wohin sie zurückgehen.
 - Abgewählte Standardländer stehen trotzdem in der Deckliste; sie gelten nie als
   fehlend. Maybeboard-Karten stehen nur in der Deckliste, ohne Exemplare.
 - Deck, Deckliste und Exemplare entstehen in einer Transaktion mit einem
   Verlaufseintrag. Rückgängig entfernt alles.
-- **Fertig, wenn** ein Commander-Precon als Deck „built“ ist, ohne fehlende Karten, und
-  „Take apart“ die Exemplare in den Heimat-Lagerort bringt.
+- **Fertig, wenn** ein Commander-Precon mit Häkchen als Deck „built“ ist, ohne fehlende
+  Karten, „Take apart“ die Exemplare in den Heimat-Lagerort bringt, und ohne Häkchen nur
+  Exemplare im Lagerort entstehen.
 
-### AP 7.3 Inventur: einen Ort neu einscannen · L
-- Ablauf in ManaBox:
-  1. Für jeden Ort (Binder, Farbbox, Deck) eine eigene Liste anlegen.
-  2. Mit der richtigen Sprache scannen. Seit M15 steht sie unten links auf der Karte,
-     z. B. „MH3 • DE“. Am einfachsten trennt man die deutschen Karten vorher ab und
-     scannt sie mit der Sprache Deutsch.
-  3. Die Liste als CSV exportieren.
-
-  Ob ManaBox die neue Liste zusätzlich zur alten Sammlung zählt, spielt für die App keine
-  Rolle: Importiert wird nur die Liste des Ortes.
-- Ablauf in der App: „Inventory“ öffnen, Ort wählen, Datei laden. Eine eingefügte Liste
-  geht auch.
-- Neues Datenmodell (Migration 9):
-  - Tabelle `inventory` mit Start und Ende einer Inventur.
-  - `ownedcopy.inventoried_at`: wann das Exemplar in der laufenden Inventur gefunden
-    wurde.
-- Abgleich je gescanntem Exemplar:
-  - Verglichen wird nur mit Exemplaren desselben Drucks (Scryfall-ID), die in dieser
-    Inventur nicht schon an einem anderen Ort gefunden wurden.
-  - Vorrang in dieser Reihenfolge:
-    1. schon an diesem Ort gefunden (ein zweiter Import derselben Datei ändert nichts),
-    2. gleiche Ausführung,
-    3. gleiche Sprache,
-    4. laut App schon an diesem Ort,
-    5. ohne Ort,
-    6. in einem anderen Lagerort,
-    7. in einem anderen Deck.
-  - Proxies und verliehene Exemplare werden nicht abgeglichen.
-- Ein gefundenes Exemplar übernimmt Ort, Sprache, Ausführung und Zustand aus dem Scan.
-  - Kaufpreis, Kaufdatum, Notizen und die Tauschmarkierung bleiben. Nur leere Kauffelder
-    werden aus dem Scan gefüllt.
-  - Ein Ortswechsel läuft wie das normale Verschieben, samt Heimat-Lagerort bei Decks.
-- Gescannte Exemplare ohne Gegenstück in der App werden neu angelegt; das sind die
-  Lücken.
-- Vorschau in vier Gruppen:
-  - „unverändert“,
-  - „geändert“, jeweils mit alt → neu (z. B. English → German, ohne Ort → Binder 2,
-    aus Deck X geholt),
-  - „neu“,
-  - „laut App hier, aber nicht gescannt“. Diese Gruppe wird nur angezeigt; gelöscht wird
-    nichts.
-- Jeder Import ist ein Verlaufseintrag. Rückgängig stellt alle Werte wieder her und
-  entfernt die neuen Exemplare. Gegen eine veraltete Vorschau schützt dieselbe Prüfung wie
-  in AP 1.1.
-- Drucke werden nicht übergreifend abgeglichen. Erkennt ManaBox beim neuen Scan einen
-  anderen Druck, entsteht ein neues Exemplar. Das alte bleibt unbestätigt und taucht in
-  AP 7.4 auf.
-- **Fertig, wenn** auf einer Kopie der Datenbank
-  - ein Scan eines Ortes mit 3 deutschen Karten (in der App Englisch) und 2 fehlenden
-    Karten genau 3 Sprachen ändert, 2 Exemplare anlegt und alle dem Ort zuweist,
-  - derselbe Scan ein zweites Mal nichts ändert,
-  - ein in Binder A gefundenes Exemplar beim Scan von Binder B nie noch einmal genommen
-    wird.
-
-### AP 7.4 Inventur-Übersicht und Abschluss · M
-- Die Seite „Inventory“ zeigt den Fortschritt (gefunden / alle) und je Ort die Zahl der
-  gefundenen Exemplare samt Zeitpunkt des Scans.
-- Darunter die Exemplare, die noch nicht gefunden wurden, gruppiert nach ihrem bisherigen
-  Ort und mit Wert. Verliehene Exemplare zählen nicht als fehlend. Aktionen je Exemplar:
-  - „Lost/sold – remove“, mit Verlauf,
-  - einem Ort zuweisen und als gefunden markieren,
-  - so lassen.
-- „Finish inventory“ beendet die Inventur.
-- Damit ein alter ManaBox-Gesamtexport (AP 1.1) keine Duplikate vorschlägt: Exemplare,
-  die sich nur in Sprache oder Zustand unterscheiden, gelten dort künftig als „schon
-  vorhanden“, und die App behält ihren Wert. Bisher würde ein alter Export ohne
-  Sprachkorrektur jede korrigierte Karte als „neu“ und zugleich als „nicht mehr im
-  Export“ zeigen.
+### AP 7.3 ManaBox-CSV in einen Ort importieren · S–M
+- Auf der Seite eines Lagerorts oder Decks gibt es „Import cards“ für eine ManaBox-CSV.
+  Die Datei ist der Inhalt dieses Ortes, so wie man ihn in ManaBox gescannt hat. Druck,
+  Sprache, Zustand und Ausführung kommen aus der Datei.
+- Abgeglichen wird wie in AP 1.1 (Druck, Ausführung, Sprache, Zustand), aber nur mit den
+  Exemplaren in diesem Ort (`planManaBoxImport` mit diesem Ausschnitt der Sammlung):
+  - „neu“: wird in diesem Ort angelegt,
+  - „schon da“: bleibt unverändert,
+  - „im Ort, aber nicht in der Datei“: wird angezeigt und ist optional zu löschen.
+- Exemplare an anderen Orten fasst der Import nicht an.
+- Ein zweiter Import derselben Datei ändert nichts. Scannt man in ManaBox Karten nach und
+  exportiert den Binder erneut, kommt nur die Differenz dazu.
+- Bei einem Deck landen die Exemplare im Deck; die Deckliste bleibt, wie sie ist. Was
+  fehlt oder zu viel ist, zeigt der Deck-Status (AP 4.3).
+- Ein Verlaufseintrag je Import, Rückgängig nimmt ihn zurück. Gegen eine veraltete
+  Vorschau schützt dieselbe Prüfung wie in AP 1.1.
 - **Fertig, wenn**
-  - nach dem Scan aller Orte die Übersicht genau die Exemplare als fehlend zeigt, die in
-    keinem Scan vorkamen,
-  - ein alter, rein englischer ManaBox-Export keine Duplikate vorschlägt.
-
-### AP 7.5 Sprach-Durchsicht per Klick · M
-- Für Einzelfälle und Nachzügler, ohne ManaBox: Seite „Language check“.
-  - Auswahl nach Ort (auch „ohne Ort“) und mit den Filtern der Sammlung (Farbe, Typ,
-    Set).
-  - Sortierung passend zur physischen Ordnung: Farbe → Name (für die Box), Set → Nummer
-    oder Name.
-- Je Exemplar eine Kachel, nicht je Druck wie in der Sammlung. Die Kachel zeigt Bild,
-  Name, Set und Nummer und die heutige Sprache.
-- Antippen markiert ein Exemplar. Unten steht „N copies → German“; die Zielsprache ist
-  wählbar, und vor dem Speichern kommt eine Vorschau.
-- Gespeichert wird über `PUT /copies/bulk` mit den IDs der Exemplare, mit Verlauf und
-  Rückgängig. Die Massenbearbeitung der Sammlung reicht dafür nicht: Sie ändert immer
-  alle Exemplare eines Drucks.
-- Für das Handy ausgelegt: Die App läuft auf dem Pi, und die Karten hat man in der Hand.
-- **Fertig, wenn**
-  - in einem Ort mit 200 Exemplaren 10 angetippte Exemplare deutsch werden,
-  - die übrigen Exemplare derselben Drucke unverändert bleiben,
-  - Rückgängig alles zurücknimmt.
+  - derselbe Export zweimal in denselben Ort importiert nichts ändert,
+  - ein Export mit drei zusätzlichen Karten genau drei Exemplare im Ort anlegt,
+  - Exemplare in anderen Orten und ohne Ort unverändert bleiben.
 
 ---
 
@@ -772,15 +720,18 @@ Keine.
 | Welche Kopien kommen auf die Tauschliste, wenn mehr da sind als behalten werden? | Die wertvollsten; die günstigsten bleiben (Empfehlung war umgekehrt). | 29.11.2026 |
 | Zählt das Maybeboard bei der Tauschliste als gebraucht? | Nein, gebraucht ist wie bei „Build deck“ nur Haupt- und Sideboard (Empfehlung war ja). | 29.11.2026 |
 | Hält „Verkauft“ den Verkaufspreis fest? | Nein, die Kopie wird nur entfernt, mit Verlauf und Rückgängig (Empfehlung übernommen). | 29.11.2026 |
-| Wohin kommen die Karten einer eingefügten Liste? | Wahlweise in einen Lagerort, ohne Ort oder als neues Deck, in dem die Exemplare direkt liegen (AP 7.1/7.2, Empfehlung übernommen). | 01.12.2026 |
+| Wohin kommen die Karten einer eingefügten Liste? | In einen Lagerort oder ohne Ort. Ein Häkchen „Als Deck anlegen“ macht daraus zusätzlich ein Deck, in dem die Exemplare direkt liegen (AP 7.1/7.2; Empfehlung war ein drittes Ziel „Neues Deck“). | 01.12.2026 |
+| Was füllt die App beim Einfügen einer Liste selbst aus? | Nichts: Druck, Sprache und Zustand müssen für jede Zeile feststehen, sonst ist der Import gesperrt; wählbar für alle auf einmal oder einzeln (AP 7.1, Empfehlung übernommen). Die Ausführung folgt der Liste (`*F*`, sonst Nonfoil). | 01.12.2026 |
 | Precon-Auswahl aus einem Katalog (MTGJSON)? | Nicht nötig, Text einfügen reicht (Empfehlung war: später als eigenes AP). | 01.12.2026 |
-| Wie werden die falschen Sprachen korrigiert? | Scan-Liste plus Durchsicht per Klick (Empfehlung übernommen). Weil die Sammlung ohnehin Lücken hat und neu gescannt wird, wird die Scan-Liste zur Inventur je Ort (AP 7.3/7.4). Sie klärt Sprache, Lücken und Ort zugleich. | 01.12.2026 |
-| Wie sind die Karten physisch sortiert? | Teils in Bindern, teils nach Farben in einer Box, der Rest in Decks. Die Inventur geht deshalb je Ort, die Durchsicht sortiert nach Farbe und Name oder nach Set. | 01.12.2026 |
+| Wie werden die falschen Sprachen korrigiert? | Ohne eigene Korrekturfunktion: Die Sammlung wird in ManaBox je Ort und mit richtiger Sprache neu gescannt und je Ort importiert (AP 7.3). Zuerst geplant waren eine Inventur und eine Sprach-Durchsicht per Klick; beides entfällt. | 01.12.2026 |
+| Wie sind die Karten physisch sortiert? | Teils in Bindern, teils nach Farben in einer Box, der Rest in Decks. Jeder dieser Orte wird ein Ort in der App und ein eigener Binder in ManaBox. | 01.12.2026 |
+| Soll der ManaBox-Import den Binder-Namen als Lagerort übernehmen? | Anders gelöst: Man legt den Ort in der App an und importiert die CSV direkt in ihn (AP 7.3). | 01.12.2026 |
 
 ## Bewusst nicht geplant
 
 Physische Binder-Seitenansicht, Wunschliste, Smart Binder (gespeicherte Suchen),
 Set-Vervollständigung und Commander-Vorschläge. Ebenso (Stand 01.12.2026): eine
-Precon-Auswahl aus MTGJSON, Listen mit deutschen Kartennamen (eingefügte Listen müssen
+Precon-Auswahl aus MTGJSON, Inventur und Sprach-Durchsicht (die Sammlung wird
+stattdessen neu gescannt), Listen mit deutschen Kartennamen (eingefügte Listen müssen
 englische Namen haben, wie Moxfield und Archidekt sie exportieren) und Kartenbilder in
 der Sprache des Exemplars.
