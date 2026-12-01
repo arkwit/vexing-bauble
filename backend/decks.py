@@ -15,6 +15,8 @@ was. Editing single entries or categories is not logged.
 """
 
 import re
+from collections import Counter
+from collections.abc import Iterable
 from decimal import Decimal
 from typing import Any
 
@@ -589,6 +591,151 @@ def delete_entry(deck_id: int, entry_id: int, session: Session = Depends(get_ses
     return Response(status_code=204)
 
 
+def follow_copies(
+    session: Session, changed: Iterable[tuple[OwnedCopy, dict[str, Any] | None]]
+) -> list[dict[str, Any]]:
+    """The deck list takes the versions of the copies put into a deck (AP 7.4).
+
+    `changed` pairs each copy with the previous values of its changed fields
+    (None: just created). Copies that came into a deck, or changed printing in
+    one, count; for each of their cards, every entry of the card in that deck
+    gets the printing of the copies it holds (see _follow). Call after the
+    change, before activity.record; returns the entries' changes for its
+    `entry_printings`."""
+    moved = [
+        copy
+        for copy, before in changed
+        if copy.location_id is not None
+        and (before is None or "location_id" in before or "printing_id" in before)
+    ]
+    if not moved:
+        return []
+    deck_ids = set(
+        session.exec(
+            select(Location.id).where(
+                col(Location.id).in_({copy.location_id for copy in moved}),
+                Location.kind == locations.DECK,
+            )
+        ).all()
+    )
+    moved = [copy for copy in moved if copy.location_id in deck_ids]
+    if not moved:
+        return []
+    session.flush()
+    card_of = dict(
+        session.exec(
+            select(Printing.id, Printing.card_id).where(
+                col(Printing.id).in_({copy.printing_id for copy in moved})
+            )
+        ).all()
+    )
+    changes: list[dict[str, Any]] = []
+    for deck_id, card_id in sorted({(copy.location_id, card_of[copy.printing_id]) for copy in moved}):
+        changes += _follow(session, deck_id, card_id)
+    return changes
+
+
+def _follow(session: Session, deck_id: int, card_id: int) -> list[dict[str, Any]]:
+    """Spreads the deck's copies of a card over its entries as the deck view
+    does (app/deck-view.ts): real copies before proxies, the main deck before
+    the sideboard before the maybeboard; an entry keeps copies of its own
+    printing first. Each entry then takes the printing most of its real
+    copies have, or of its proxies if it holds no real one; on a tie its own,
+    if among them. A printing that would make it a twin of another entry (same
+    printing and main category) is skipped: the list keeps one entry each."""
+    entries = list(
+        session.exec(
+            select(DeckEntry)
+            .where(DeckEntry.deck_id == deck_id, DeckEntry.card_id == card_id)
+            .order_by(col(DeckEntry.id))
+        ).all()
+    )
+    if not entries:
+        return []
+    copies = list(
+        session.exec(
+            select(OwnedCopy)
+            .join(Printing, col(Printing.id) == OwnedCopy.printing_id)
+            .where(OwnedCopy.location_id == deck_id, Printing.card_id == card_id)
+            .order_by(col(OwnedCopy.id))
+        ).all()
+    )
+    mains = primary_categories(session, [entry.id for entry in entries])
+    categories = {category.id: category for category in deck_categories(session, deck_id)}
+
+    def level(entry: DeckEntry) -> int:
+        category = categories.get(mains.get(entry.id, -1))
+        if category is None or category.counts_in_deck:
+            return 0
+        return 1 if category.counts_in_price else 2
+
+    pools = {
+        "real": [copy for copy in copies if copy.finish != PROXY_FINISH],
+        "proxies": [copy for copy in copies if copy.finish == PROXY_FINISH],
+    }
+    held: dict[int, dict[str, list[OwnedCopy]]] = {
+        entry.id: {"real": [], "proxies": []} for entry in entries
+    }
+    for wanted_level in (0, 1, 2):
+        group = [entry for entry in entries if level(entry) == wanted_level]
+        for kind, pool in pools.items():
+            for own_first in (True, False):
+                for entry in group:
+                    room = entry.quantity - sum(len(copies) for copies in held[entry.id].values())
+                    if room <= 0:
+                        continue
+                    taken = [
+                        copy
+                        for copy in pool
+                        if not own_first or copy.printing_id == entry.printing_id
+                    ][:room]
+                    held[entry.id][kind] += taken
+                    for copy in taken:
+                        pool.remove(copy)
+
+    changes = []
+    for entry in entries:
+        chosen = held[entry.id]["real"] or held[entry.id]["proxies"]
+        if not chosen:
+            continue
+        # Most copies first; on a tie its own printing, then the earliest copy.
+        counts = Counter(copy.printing_id for copy in chosen)
+        order = list(counts)
+        candidates = sorted(
+            counts,
+            key=lambda printing_id: (
+                -counts[printing_id],
+                printing_id != entry.printing_id,
+                order.index(printing_id),
+            ),
+        )
+        twins = {
+            other.printing_id
+            for other in entries
+            if other.id != entry.id and mains.get(other.id) == mains.get(entry.id)
+        }
+        printing_id = next(
+            (candidate for candidate in candidates if candidate not in twins),
+            entry.printing_id,
+        )
+        if printing_id != entry.printing_id:
+            changes.append(
+                {"id": entry.id, "deck_id": deck_id, "before": entry.printing_id, "after": printing_id}
+            )
+            entry.printing_id = printing_id
+            session.add(entry)
+    session.flush()
+    return changes
+
+
+def versions_text(changes: list[dict[str, Any]]) -> str:
+    """"; the deck list shows the version of 2 entries now", for summaries."""
+    if not changes:
+        return ""
+    count = len(changes)
+    return f"; the deck list shows the version of {'1 entry' if count == 1 else f'{count:,} entries'} now"
+
+
 def cards_text(count: int) -> str:
     return "1 card" if count == 1 else f"{count:,} cards"
 
@@ -663,7 +810,9 @@ def build_deck(deck_id: int, data: DeckBuild, session: Session = Depends(get_ses
         ) + ")"
     if swap_out:
         summary += f"; {copies_text(len(swap_out))} it replaces went back"
-    activity.record(session, "deck_build", summary, updated=changes)
+    versions = follow_copies(session, changes)
+    summary += versions_text(versions)
+    activity.record(session, "deck_build", summary, updated=changes, entry_printings=versions)
     session.commit()
     return {"message": summary}
 
@@ -692,13 +841,14 @@ def add_proxies(deck_id: int, data: ProxyCopies, session: Session = Depends(get_
     ]
     session.add_all(created)
     session.flush()
+    versions = follow_copies(session, [(copy, None) for copy in created])
     summary = activity.summarize(
         session,
         [copy.printing_id for copy in created],
         "Put",
         f" into {deck.name} as {'a proxy' if len(created) == 1 else 'proxies'}",
-    )
-    activity.record(session, "add", summary, created=created)
+    ) + versions_text(versions)
+    activity.record(session, "add", summary, created=created, entry_printings=versions)
     session.commit()
     return {"message": summary}
 

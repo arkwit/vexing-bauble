@@ -14,6 +14,9 @@ what undoing it needs:
             its id, name and previous kind fields   drops its deck list
   deck_list a deck's list before an import:         undo puts it back,
             deck id, name and the rows              later edits included
+  entry_printings  deck entries whose printing      undo restores "before"
+            followed copies put into the deck:      where an entry still has
+            id, deck id, before, after (AP 7.4)     "after"
 
 Undo goes back one step at a time: an action can be undone only while no
 later action that is still in effect touched the same copies or locations.
@@ -176,6 +179,7 @@ def record(
     converted: Location | None = None,
     created_location: Location | None = None,
     deck_list: dict[str, Any] | None = None,
+    entry_printings: Sequence[dict[str, Any]] = (),
 ) -> ActivityLog:
     """Adds a log entry to the session; it commits with the change itself.
 
@@ -236,6 +240,8 @@ def record(
         }
     if deck_list is not None:
         payload["deck_list"] = deck_list
+    if entry_printings:
+        payload["entry_printings"] = list(entry_printings)
 
     entry = ActivityLog(
         created_at=_now(), action=action, summary=summary, payload=payload
@@ -347,6 +353,12 @@ def undo_effect(payload: dict[str, Any]) -> str:
             "deletes the copy it created"
             if count == 1
             else f"deletes the {count:,} copies it created"
+        )
+    if payload.get("entry_printings"):
+        count = len(payload["entry_printings"])
+        parts.append(
+            "puts back the version of "
+            + ("1 deck list entry" if count == 1 else f"{count:,} deck list entries")
         )
     if "created_location" in payload:
         created = payload["created_location"]
@@ -500,6 +512,13 @@ def undo(session: Session, activity_id: int) -> ActivityLog:
         copy = session.get(OwnedCopy, copy_id)
         if copy is not None:
             session.delete(copy)
+
+    # Versions changed since (by hand or by later copies) stay.
+    for change in payload.get("entry_printings", []):
+        deck_entry = session.get(DeckEntry, change["id"])
+        if deck_entry is not None and deck_entry.printing_id == change["after"]:
+            deck_entry.printing_id = change["before"]
+            session.add(deck_entry)
 
     if "created_location" in payload:
         # Created for this action (a new loan or deck), and empty again now.

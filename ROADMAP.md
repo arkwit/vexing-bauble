@@ -62,6 +62,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 7.1 | Karten aus einer Liste hinzufügen | M | 1.3 | ✓ |
 | 7.2 | Als Deck anlegen (Häkchen) | S | 7.1, 2.3 | ✓ |
 | 7.3 | ManaBox-CSV in einen Ort importieren | S–M | 1.1 | ✓ |
+| 7.4 | Deckliste folgt den Exemplaren im Deck | S–M | 4.1 | ✓ |
 
 ## Zielbild Datenmodell
 
@@ -608,7 +609,7 @@ Für beide gilt: **keine stillen Vorgaben.** Importiert wird erst, wenn für jed
 Druck, Sprache, Zustand und Ausführung feststehen. Genau eine stille Vorgabe („English“)
 hat das heutige Problem verursacht.
 
-Reihenfolge: 7.1 → 7.2 → 7.3. Mit dem Scannen in ManaBox kann man sofort anfangen. Die
+Reihenfolge: 7.1 → 7.2 → 7.3; 7.4 kam am 01.12.2026 dazu. Mit dem Scannen in ManaBox kann man sofort anfangen. Die
 Dateien lassen sich importieren, sobald AP 7.3 fertig ist.
 
 ### Ablauf beim Neuaufbau
@@ -755,6 +756,37 @@ Exemplare. Tauschmarkierungen der alten Exemplare gehen verloren.
   Lagerort, auch Sol Rings, die es an anderen Orten schon gab; derselbe Import ein zweites
   Mal meldete „Nothing to import“.
 
+
+### AP 7.4 Deckliste folgt den Exemplaren im Deck · S–M
+- Bisher konnte die Deckliste eine andere Version zeigen als das Exemplar, das im Deck
+  steckt: „Build deck“, „Assign copies from a list“, das Verschieben in ein Deck
+  (Massenbearbeitung, Karten-Dialog, „Add a card“), Proxies und der ManaBox-Import in ein
+  Deck bewegten nur die Exemplare, der Druck des Eintrags blieb.
+- Neu: Kommen Exemplare in ein Deck (oder ändert ein Exemplar dort seinen Druck), nimmt
+  jeder Eintrag ihrer Karten den Druck der Exemplare an, die er hält.
+  - Die Exemplare verteilen sich wie in der Deckansicht: echte vor Proxies, Hauptdeck vor
+    Sideboard vor Maybeboard; ein Eintrag behält zuerst Exemplare seines eigenen Drucks.
+  - Hält ein Eintrag Exemplare verschiedener Drucke, gilt der häufigste; bei Gleichstand
+    bleibt sein eigener.
+  - Proxies bestimmen den Druck nur, wenn der Eintrag kein echtes Exemplar hält.
+  - Würde ein Eintrag dadurch denselben Druck und dieselbe Hauptkategorie bekommen wie ein
+    anderer Eintrag der Karte, nimmt er den nächsthäufigen Druck oder behält seinen; die
+    Liste hat weiter einen Eintrag je Karte, Druck und Hauptkategorie.
+  - Verlassen Exemplare das Deck, bleibt die Version. Andere Änderungen an Exemplaren im
+    Deck (Zustand, Sprache …) ändern die Liste nicht.
+- Der Verlaufseintrag nennt die geänderten Einträge; Rückgängig setzt ihre Version zurück,
+  außer sie wurde seitdem anders gewählt.
+- Bestehende Decks werden nicht nachträglich angepasst, nur ab jetzt beim Zuordnen.
+- **Fertig, wenn** „Build deck“ mit einem Exemplar in anderer Version als der Eintrag die
+  Version des Eintrags ändert und Rückgängig sie zurücksetzt.
+- Umgesetzt: `decks.follow_copies()` und `_follow()`, aufgerufen von allen Endpunkten,
+  die Exemplare ins Deck bringen (Build, Proxies, Bulk-Update, Kopie anlegen und ändern,
+  Sammlungs-Import); im Verlauf `entry_printings` (`activity.py`). Tests in
+  `backend/tests/test_deck_versions.py`.
+- Im Browser auf einer Kopie der echten Datenbank geprüft: Ein Deck mit Sol Ring und
+  Command Tower in CMM-Versionen, die du nicht besitzt, zeigte nach „Build deck“ mit
+  AFC-Exemplaren die AFC-Versionen.
+
 ---
 
 ## Offene Entscheidungen
@@ -780,6 +812,9 @@ Keine.
 | Wie werden die falschen Sprachen korrigiert? | Ohne eigene Korrekturfunktion: Die Sammlung wird in ManaBox je Ort und mit richtiger Sprache neu gescannt und je Ort importiert (AP 7.3). Zuerst geplant waren eine Inventur und eine Sprach-Durchsicht per Klick; beides entfällt. | 01.12.2026 |
 | Wie sind die Karten physisch sortiert? | Teils in Bindern, teils nach Farben in einer Box, der Rest in Decks. Jeder dieser Orte wird ein Ort in der App und ein eigener Binder in ManaBox. | 01.12.2026 |
 | Soll der ManaBox-Import den Binder-Namen als Lagerort übernehmen? | Anders gelöst: Man legt den Ort in der App an und importiert die CSV direkt in ihn (AP 7.3). | 01.12.2026 |
+| Welche Version zeigt ein Eintrag, der Exemplare verschiedener Drucke hält? | Die häufigste; kein Aufteilen in eine Zeile je Druck (AP 7.4, Empfehlung übernommen). | 01.12.2026 |
+| Bestimmen Proxies die Version in der Deckliste? | Nur, wenn der Eintrag kein echtes Exemplar hält (AP 7.4, Empfehlung übernommen). | 01.12.2026 |
+| Werden bestehende Decks an ihre Exemplare angepasst? | Nein, nur künftig beim Zuordnen; beim Neuaufbau werden die Decks ohnehin neu befüllt (Empfehlung war ein Knopf im Deck). | 01.12.2026 |
 
 ## Bewusst nicht geplant
 

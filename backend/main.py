@@ -723,10 +723,11 @@ def update_copies(
                 - {"home_location_id"}
             )
             verb, suffix = f"Changed {activity.describe_fields(fields)} of", ""
+        versions = decks.follow_copies(session, changes)
         summary = activity.summarize(
             session, [copy.printing_id for copy, _ in changes], verb, suffix
-        )
-        activity.record(session, "edit", summary, updated=changes)
+        ) + decks.versions_text(versions)
+        activity.record(session, "edit", summary, updated=changes, entry_printings=versions)
 
     session.commit()
     for copy in copies:
@@ -779,11 +780,13 @@ def create_copy(
 
     session.add(new_copy)
     session.flush()
+    versions = decks.follow_copies(session, [(new_copy, None)])
     activity.record(
         session,
         "add",
-        activity.summarize(session, [printing_id], "Added"),
+        activity.summarize(session, [printing_id], "Added") + decks.versions_text(versions),
         created=[new_copy],
+        entry_printings=versions,
     )
     session.commit()
     session.refresh(new_copy)
@@ -814,11 +817,14 @@ def update_copy(
     if before:
         fields = [field for field in before if field != "home_location_id"]
         verb = f"Changed {activity.describe_fields(fields)} of"
+        versions = decks.follow_copies(session, [(existing_copy, before)])
         activity.record(
             session,
             "edit",
-            activity.summarize(session, [existing_copy.printing_id], verb),
+            activity.summarize(session, [existing_copy.printing_id], verb)
+            + decks.versions_text(versions),
             updated=[(existing_copy, before)],
+            entry_printings=versions,
         )
     session.commit()
     session.refresh(existing_copy)
@@ -1383,6 +1389,7 @@ def import_manabox_collection(
 
     session.add_all(new_copies)
     session.flush()
+    versions = decks.follow_copies(session, [(copy, None) for copy in new_copies])
     activity.record(
         session,
         "import",
@@ -1391,8 +1398,10 @@ def import_manabox_collection(
             [copy.printing_id for copy in new_copies],
             "Imported" if request.source == "manabox" else "Added",
             " from ManaBox" if request.source == "manabox" else " from a list",
-        ),
+        )
+        + decks.versions_text(versions),
         created=new_copies,
+        entry_printings=versions,
     )
     session.commit()
 

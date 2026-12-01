@@ -32,6 +32,8 @@ ist, Stand 01.12.2026. Details und Entscheidungen stehen in [ROADMAP.md](ROADMAP
 ## Deckbuilding
 
 - Deck-Editor: Karten aus dem Katalog, Anzahl, Druckwahl, Besitzstatus je Karte.
+- Die Deckliste zeigt die Version der Karten, die im Deck stecken: Beim Bauen oder
+  Zuordnen nimmt jeder Eintrag den Druck seiner Exemplare an (mit Rückgängig).
 - Decklisten importieren und exportieren (Moxfield, Arena, MTGO, Archidekt samt Kategorien).
 - Kategorien mit Vorlagen (Commander, 60 Karten) und Drag & Drop; Ansichten als Stapel,
   Liste oder Text.
