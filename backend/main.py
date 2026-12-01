@@ -1405,15 +1405,19 @@ def import_manabox_collection(
         activity.summarize(
             session,
             [copy.printing_id for copy in new_copies],
-            "Imported",
-            " from ManaBox",
+            "Imported" if request.source == "manabox" else "Added",
+            " from ManaBox" if request.source == "manabox" else " from a list",
         ),
         created=new_copies,
     )
     session.commit()
 
     return {
-        "message": "ManaBox collection imported.",
+        "message": (
+            "ManaBox collection imported."
+            if request.source == "manabox"
+            else f"Added {len(new_copies):,} {'copy' if len(new_copies) == 1 else 'copies'} from the list."
+        ),
         "printings": len(scryfall_ids),
         "copies": len(new_copies),
     }

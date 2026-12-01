@@ -94,12 +94,19 @@ def _printing_view(printing: Printing) -> ResolvedPrinting:
         set_code=printing.set_code,
         collector_number=printing.collector_number,
         image_uri=printing.image_uri,
+        small_image_uri=printing.small_image_uri,
+        set_name=printing.set_name,
+        finishes=[finish for finish in (printing.finish_options or "").split(",") if finish],
+        eur_price=printing.eur_price,
+        eur_foil_price=printing.eur_foil_price,
+        eur_etched_price=printing.eur_etched_price,
     )
 
 
-def _listed_printing(
+def _set_printings(
     session: Session, card_id: int, set_code: str, collector_number: str | None
-) -> Printing | None:
+) -> list[Printing]:
+    """The card's printings in the set, only the one numbered so if given."""
     printings = session.exec(
         select(Printing).where(
             Printing.card_id == card_id,
@@ -109,6 +116,13 @@ def _listed_printing(
     if collector_number is not None:
         wanted = collector_number.casefold()
         printings = [p for p in printings if p.collector_number.casefold() == wanted]
+    return list(printings)
+
+
+def _listed_printing(
+    session: Session, card_id: int, set_code: str, collector_number: str | None
+) -> Printing | None:
+    printings = _set_printings(session, card_id, set_code, collector_number)
     # Without a number, the lowest one of the set.
     return min(
         printings,
@@ -174,7 +188,20 @@ def owned_printings(session: Session, card_ids: set[int]) -> dict[int, int]:
     return owned
 
 
-def resolve(session: Session, lines: list[CardNameQuery]) -> list[CardMatch]:
+def _strict_printing(session: Session, card_id: int, line: CardNameQuery):
+    """(printing, missing, ambiguous) for a line, guessing nothing: the
+    printing it names by set and number, or the set's only one of the card."""
+    if not line.set_code:
+        return None, False, False
+    printings = _set_printings(session, card_id, line.set_code, line.collector_number)
+    if len(printings) == 1:
+        return printings[0], False, False
+    return None, not printings, len(printings) > 1
+
+
+def resolve(
+    session: Session, lines: list[CardNameQuery], strict: bool = False
+) -> list[CardMatch]:
     index = name_index(session)
     card_ids = {line_index: index.find(line.name) for line_index, line in enumerate(lines)}
     found = {i for i in card_ids.values() if i is not None}
@@ -183,8 +210,12 @@ def resolve(session: Session, lines: list[CardNameQuery]) -> list[CardMatch]:
         for card in session.exec(select(Card).where(col(Card.id).in_(found))).all()
     }
     # For lines without a printing: the one you own most copies of.
-    owned = owned_printings(session, found)
-    latest = latest_printings(session, [card for card in cards.values() if card.id not in owned])
+    owned = {} if strict else owned_printings(session, found)
+    latest = (
+        {}
+        if strict
+        else latest_printings(session, [card for card in cards.values() if card.id not in owned])
+    )
 
     results = []
     for line_index, line in enumerate(lines):
@@ -192,8 +223,11 @@ def resolve(session: Session, lines: list[CardNameQuery]) -> list[CardMatch]:
         if card is None:
             results.append(CardMatch())
             continue
-        printing, source, missing = None, None, False
-        if line.set_code:
+        printing, source, missing, ambiguous = None, None, False, False
+        if strict:
+            printing, missing, ambiguous = _strict_printing(session, card.id, line)
+            source = "listed" if printing else None
+        elif line.set_code:
             printing = _listed_printing(session, card.id, line.set_code, line.collector_number)
             source, missing = ("listed", False) if printing else (None, True)
         if printing is None and card.id in owned:
@@ -212,6 +246,7 @@ def resolve(session: Session, lines: list[CardNameQuery]) -> list[CardMatch]:
                 printing=_printing_view(printing) if printing else None,
                 printing_source=source,
                 listed_printing_missing=missing,
+                listed_printing_ambiguous=ambiguous,
             )
         )
     return results
@@ -229,4 +264,4 @@ def resolve_cards(request: CardResolveRequest, session: Session = Depends(get_se
             status_code=503,
             detail=f"The local card catalog is not ready, so cards cannot be looked up yet. {detail}",
         )
-    return resolve(session, request.lines)
+    return resolve(session, request.lines, strict=request.strict)

@@ -6,6 +6,8 @@ export interface ManaBoxCopyImport {
   purchase_price: string | null;
   purchase_date: string | null;
   notes: string | null;
+  /** Where the copies go; unassigned if left out. */
+  location_id?: number | null;
 }
 
 export interface ManaBoxPrintingImport {

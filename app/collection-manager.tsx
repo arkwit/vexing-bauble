@@ -83,6 +83,7 @@ import { deckStatuses, type DeckStatus } from "./deck-status";
 import ExportDialog from "./export-dialog";
 import HistoryView from "./history-view";
 import ManaBoxImportDialog from "./manabox-import-dialog";
+import ListImportDialog from "./list-import-dialog";
 
 type CollectionManagerProps = {
   initialCollection: Card[];
@@ -881,6 +882,7 @@ export default function CollectionManager({
   const settingsError = savedCopyDefaults.error;
   const [settingsDraft, setSettingsDraft] = useState(copyDefaults);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isListImportOpen, setIsListImportOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [deckListOpen, setDeckListOpen] = useState(false);
@@ -2201,6 +2203,11 @@ export default function CollectionManager({
     setNotice(message);
   }
 
+  function handleListImported(message: string) {
+    setIsListImportOpen(false);
+    setNotice(message);
+  }
+
   async function handleBulkEdit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const updates: BulkCopyUpdateInput = {};
@@ -2562,6 +2569,17 @@ export default function CollectionManager({
             disabled={busy}
           >
             ↑ Import ManaBox CSV
+          </button>
+          <button
+            className="secondary-button list-import-button"
+            onClick={() => {
+              setNotice("");
+              setIsListImportOpen(true);
+            }}
+            disabled={busy}
+            title="Add new copies from a pasted list, e.g. a precon's deck list"
+          >
+            + Add from a list
           </button>
           <button
             className="secondary-button export-button"
@@ -4495,6 +4513,17 @@ export default function CollectionManager({
           refreshCollection={refreshCollection}
           onClose={() => setIsImportOpen(false)}
           onImported={handleManaBoxImported}
+        />
+      )}
+
+      {isListImportOpen && (
+        <ListImportDialog
+          collection={collection}
+          locations={locations}
+          initialLocationId={activeLocation?.kind === "storage" ? activeLocation.id : null}
+          refreshCollection={refreshCollection}
+          onClose={() => setIsListImportOpen(false)}
+          onImported={handleListImported}
         />
       )}
 

@@ -1,7 +1,7 @@
 # Neue Funktionen seit dem 26.11.2026
 
 Was seit Beginn der Weiterentwicklung (erster eigener Commit am 26.11.2026) dazugekommen
-ist, Stand 29.11.2026. Details und Entscheidungen stehen in [ROADMAP.md](ROADMAP.md).
+ist, Stand 01.12.2026. Details und Entscheidungen stehen in [ROADMAP.md](ROADMAP.md).
 
 ## Grundlage
 
@@ -14,6 +14,9 @@ ist, Stand 29.11.2026. Details und Entscheidungen stehen in [ROADMAP.md](ROADMAP
 - ManaBox-Import ohne Duplikate, mit Vorschau „neu / schon da / nicht mehr im Export“.
 - Export als CSV (ManaBox- und Moxfield-Format) und Datenbank-Backup per Knopf.
 - Verlauf aller Änderungen mit schrittweisem Rückgängig.
+- Karten aus einer eingefügten Liste hinzufügen, z. B. ein Precon. Importiert wird erst,
+  wenn jede Zeile Druck, Sprache und Zustand hat; das geht für alle Zeilen auf einmal
+  oder einzeln. Optional wird ein Gesamtpreis nach Marktwert verteilt.
 
 ## Lagerorte, Decks, Verleih
 

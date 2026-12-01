@@ -144,6 +144,9 @@ class CollectionFingerprint(SQLModel):
 
 class ManaBoxImportRequest(SQLModel):
     printings: list[ManaBoxPrintingImport] = Field(min_length=1)
+    # Where the copies come from, for the History entry: a ManaBox export or
+    # a pasted list (AP 7.1).
+    source: Literal["manabox", "list"] = "manabox"
     # The collection the import was planned against. If copies were added or
     # deleted since, the plan is stale and the import is refused.
     expected_collection: CollectionFingerprint | None = None
@@ -403,6 +406,9 @@ class CardNameQuery(SQLModel):
 
 class CardResolveRequest(SQLModel):
     lines: list[CardNameQuery] = Field(min_length=1, max_length=2000)
+    # Strict: only the printing a line names, by set and number or by a set
+    # holding the card once; nothing is guessed (adding copies, AP 7.1).
+    strict: bool = False
 
 
 class ResolvedPrinting(SQLModel):
@@ -411,6 +417,13 @@ class ResolvedPrinting(SQLModel):
     set_code: str
     collector_number: str
     image_uri: str | None = None
+    small_image_uri: str | None = None
+    set_name: str | None = None
+    # Scryfall's finishes: "nonfoil", "foil", "etched".
+    finishes: list[str] = Field(default_factory=list)
+    eur_price: Decimal | None = None
+    eur_foil_price: Decimal | None = None
+    eur_etched_price: Decimal | None = None
 
 
 class ResolvedCard(SQLModel):
@@ -428,8 +441,12 @@ class CardMatch(SQLModel):
     # Where the printing comes from: "listed" (as the line names it), "owned"
     # (the printing you have most copies of) or "latest".
     printing_source: Literal["listed", "owned", "latest"] | None = None
-    # The line names a printing the catalog lacks; another one stands in.
+    # The line names a printing the catalog lacks; another one stands in
+    # (none when strict).
     listed_printing_missing: bool = False
+    # Strict only: the line names a set that holds the card more than once,
+    # and no collector number.
+    listed_printing_ambiguous: bool = False
 
 
 class ProxyCardsRequest(SQLModel):

@@ -40,7 +40,7 @@ describe("readDeckList", () => {
 
     assert.deepEqual(lines, [
       line(6, "Lightning Bolt"),
-      line(1, "Sol Ring", [], "c21", "263"),
+      { ...line(1, "Sol Ring", [], "c21", "263"), finish: "Foil" },
       line(1, "Opt", ["Draw"]),
       line(2, "Lightning Bolt", ["Sideboard"]),
       line(1, "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki", ["Sideboard"]),
@@ -64,8 +64,8 @@ describe("readDeckList", () => {
     assert.deepEqual(lines, [
       line(1, "Sol Ring", ["Ramp", "Artifacts"], "c21", "263"),
       line(1, "Lightning Greaves", ["Maybeboard"], "c21", "252"),
-      line(1, "Arcane Signet", ["Ramp", "Sideboard"], "c21", "236"),
-      line(1, "Atraxa, Praetors' Voice", ["Commander"], "2x2", "190"),
+      { ...line(1, "Arcane Signet", ["Ramp", "Sideboard"], "c21", "236"), finish: "Foil" },
+      { ...line(1, "Atraxa, Praetors' Voice", ["Commander"], "2x2", "190"), finish: "Foil" },
     ]);
     assert.deepEqual(
       categories.map((category) => [category.name, category.countsInDeck, category.countsInPrice]),
@@ -75,6 +75,26 @@ describe("readDeckList", () => {
         ["Artifacts", true, true],
         ["Maybeboard", false, false],
         ["Sideboard", false, true],
+      ]
+    );
+  });
+
+  test("keeps foil and etched copies apart from nonfoil ones", () => {
+    const { lines } = readDeckList(
+      [
+        "1 Sol Ring (C21) 263",
+        "1 Sol Ring (C21) 263 *F*",
+        "1 Sol Ring (C21) 263 *f*",
+        "1 Sol Ring (CMM) 400 *E*",
+      ].join("\n")
+    );
+
+    assert.deepEqual(
+      lines.map((item) => [item.setCode, item.quantity, item.finish]),
+      [
+        ["c21", 1, undefined],
+        ["c21", 2, "Foil"],
+        ["cmm", 1, "Etched"],
       ]
     );
   });

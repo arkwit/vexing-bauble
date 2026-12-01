@@ -344,7 +344,9 @@ export interface CollectionFingerprint {
  */
 export async function importManaBoxCollection(
   printings: ManaBoxPrintingImport[],
-  expectedCollection?: CollectionFingerprint
+  expectedCollection?: CollectionFingerprint,
+  /** For the History entry: "Imported … from ManaBox" or "Added … from a list". */
+  source: "manabox" | "list" = "manabox"
 ): Promise<{ message: string; printings: number; copies: number }> {
   return backendFetch("/collection/import", {
     method: "POST",
@@ -352,6 +354,7 @@ export async function importManaBoxCollection(
     body: JSON.stringify({
       printings,
       expected_collection: expectedCollection ?? null,
+      source,
     }),
   });
 }
@@ -573,27 +576,45 @@ export interface CardMatch {
     type_line: string | null;
     mana_cost: string | null;
   } | null;
-  printing: {
-    id: number;
-    scryfall_id: string;
-    set_code: string;
-    collector_number: string;
-    image_uri: string | null;
-  } | null;
+  printing: ResolvedPrinting | null;
   /** As listed, the one you own most copies of, or the latest. */
   printing_source: "listed" | "owned" | "latest" | null;
-  /** The list names a printing the catalog lacks; another stands in. */
+  /** The list names a printing the catalog lacks; another stands in (none
+   * when strict). */
   listed_printing_missing: boolean;
+  /** Strict only: the set holds the card more than once, and the line has
+   * no collector number. */
+  listed_printing_ambiguous?: boolean;
 }
 
-/** The catalog's card (and a printing) for each line of a list, in order. */
+export interface ResolvedPrinting {
+  id: number;
+  scryfall_id: string;
+  set_code: string;
+  collector_number: string;
+  image_uri: string | null;
+  small_image_uri?: string | null;
+  set_name?: string | null;
+  /** Scryfall's: "nonfoil", "foil", "etched". */
+  finishes?: string[];
+  eur_price?: string | number | null;
+  eur_foil_price?: string | number | null;
+  eur_etched_price?: string | number | null;
+}
+
+/**
+ * The catalog's card (and a printing) for each line of a list, in order.
+ * `strict`: only the printing a line names (by set and number, or a set
+ * holding the card once); otherwise the one you own most of, or the latest.
+ */
 export async function resolveCards(
-  lines: { name: string; set_code: string | null; collector_number: string | null }[]
+  lines: { name: string; set_code: string | null; collector_number: string | null }[],
+  { strict = false }: { strict?: boolean } = {}
 ): Promise<CardMatch[]> {
   return backendFetch("/cards/resolve", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ lines }),
+    body: JSON.stringify({ lines, strict }),
   });
 }
 

@@ -8,6 +8,8 @@ export interface DeckListLine {
   /** Category names, the primary one first: from Archidekt's "[Ramp,Draw]",
    * a section like "Sideboard" or MTGO's "SB:". */
   categories: string[];
+  /** Moxfield's and Archidekt's "*F*" and "*E*"; left out for nonfoil. */
+  finish?: "Foil" | "Etched";
 }
 
 /** A category as a list defines it. */
@@ -240,6 +242,7 @@ export function readDeckList(
 
     // Trailing annotations: foil markers (*F*), categories ([Ramp]), tags (^x^).
     let bracketed: ReturnType<typeof readCategories> | null = null;
+    let finish: DeckListLine["finish"];
     let previous;
     do {
       previous = rest;
@@ -250,6 +253,10 @@ export function readDeckList(
           bracketed = readCategories(value.slice(1, -1));
         } else if (value.toUpperCase() === "*CMDR*") {
           lineCategories = ["Commander"];
+        } else if (value.toUpperCase() === "*F*") {
+          finish = "Foil";
+        } else if (value.toUpperCase() === "*E*") {
+          finish = "Etched";
         }
         rest = rest.slice(0, -whole.length).trim();
       }
@@ -277,12 +284,20 @@ export function readDeckList(
       setCode,
       collectorNumber,
       named.join(",").toLocaleLowerCase(),
+      finish ?? "",
     ].join("|");
     const existing = merged.get(key);
     if (existing) {
       existing.quantity += quantity;
     } else {
-      merged.set(key, { quantity, name, setCode, collectorNumber, categories: named });
+      merged.set(key, {
+        quantity,
+        name,
+        setCode,
+        collectorNumber,
+        categories: named,
+        ...(finish ? { finish } : {}),
+      });
     }
   }
 

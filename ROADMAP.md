@@ -59,7 +59,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 6.2 | Preisalarme | S | 6.1 | ✓ |
 | 6.3 | Tauschliste | M | 3.1 | ✓ |
 | **7** | **Karten erfassen** | | | |
-| 7.1 | Karten aus einer Liste hinzufügen | M | 1.3 | offen |
+| 7.1 | Karten aus einer Liste hinzufügen | M | 1.3 | ✓ |
 | 7.2 | Als Deck anlegen (Häkchen) | S | 7.1, 2.3 | offen |
 | 7.3 | ManaBox-CSV in einen Ort importieren | S–M | 1.1 | offen |
 
@@ -664,6 +664,31 @@ Exemplare. Tauschmarkierungen der alten Exemplare gehen verloren.
   - eine Liste ohne Set-Codes erst importiert werden kann, wenn jede Zeile einen Druck
     hat, und „Set für alle: C21“ das für alle Karten aus C21 auf einmal erledigt,
   - ein Rückgängig alle Exemplare wieder entfernt.
+- Umgesetzt: Knopf „+ Add from a list“ in jeder Sammlungsansicht; auf der Seite eines
+  Lagerorts ist er als Ziel vorgewählt. Dialog in `app/list-import-dialog.tsx`, Logik in
+  `app/list-import.ts`.
+  - `POST /cards/resolve` hat den Schalter `strict`: Dann gilt nur der Druck, den die Zeile
+    nennt (Set und Nummer oder ein Set, das die Karte genau einmal hat). Sonst bleibt der
+    Druck leer, mit `listed_printing_missing` oder `listed_printing_ambiguous`. Die Antwort
+    enthält jetzt auch Setname, Ausführungen und Preise des Drucks.
+  - „Set für alle“ fragt jede Karte im gewählten Set nach. Hat das Set die Karte mehrfach,
+    bleibt ein Druck aus diesem Set stehen; ein Druck aus einem anderen Set wird geleert,
+    damit man einen des Sets wählt. Karten, die es dort nicht gibt, behalten ihren Druck,
+    und die Zeile sagt das.
+  - Eine nicht gefundene Karte ordnet man über die Katalogsuche zu. Danach ist auch ihr
+    Druck zu wählen; die Suche gibt keinen vor.
+  - Der Parser (`app/deck-list.ts`) liest `*F*` und `*E*` jetzt als Ausführung mit;
+    Foil- und Nonfoil-Zeilen derselben Karte bleiben getrennt.
+  - Ohne Gesamtpreis bekommt jedes Exemplar wie bei jedem Import den Marktpreis von heute
+    als Kaufpreis; der Dialog sagt das. Ein Gesamtpreis wird nach Marktwert auf den Cent
+    genau verteilt.
+  - `POST /collection/import` nimmt `source: "list"`; der Verlauf heißt dann „Added …
+    from a list“.
+- Im Browser (Chrome ohne Fenster) auf einer Kopie der echten Datenbank geprüft. Eine
+  AFC-Liste mit Foil-Commander, Zeilen ohne Set, einem falschen `*F*`, einer unbekannten
+  Karte und Basics: Vor der Wahl von Sprache und Zustand war „Add“ gesperrt. „Set für
+  alle: AFC“ setzte 6 Zeilen. Angelegt wurden 7 Exemplare im vorgewählten Lagerort; 20 €
+  Gesamtpreis ergaben in der Summe genau 20,00 €. Dazu das Layout auf dem Handy (390 px).
 
 ### AP 7.2 Als Deck anlegen · S
 - Im Dialog aus AP 7.1 gibt es das Häkchen „Als Deck anlegen“, standardmäßig aus. Ist es
