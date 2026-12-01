@@ -21,6 +21,7 @@ to go; borrowers are compared whatever the case.
 
 from typing import Any
 
+from fastapi import HTTPException
 from sqlmodel import Session, col, select
 
 from models import Location, OwnedCopy
@@ -29,6 +30,25 @@ STORAGE = "storage"
 DECK = "deck"
 LENT = "lent"
 KINDS = (STORAGE, DECK, LENT)
+
+DUPLICATE_LOCATION_NAME = "A location with that name already exists."
+
+
+def normalize_location_name(
+    session: Session, name: str, exclude_location_id: int | None = None
+) -> str:
+    normalized_name = name.strip()
+    if not normalized_name:
+        raise HTTPException(status_code=422, detail="Location name cannot be empty.")
+
+    # Compared in Python: SQLite's lower() folds only ASCII letters, so
+    # "Übersicht" and "übersicht" would not match in SQL.
+    folded_name = normalized_name.casefold()
+    for location in session.exec(select(Location)).all():
+        if location.id != exclude_location_id and location.name.casefold() == folded_name:
+            raise HTTPException(status_code=409, detail=DUPLICATE_LOCATION_NAME)
+
+    return normalized_name
 
 
 def placement(

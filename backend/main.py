@@ -90,29 +90,13 @@ async def refresh_catalog_regularly() -> None:
             start_catalog_sync()
 
 
-DUPLICATE_LOCATION_NAME = "A location with that name already exists."
+DUPLICATE_LOCATION_NAME = locations.DUPLICATE_LOCATION_NAME
+normalize_location_name = locations.normalize_location_name
 
 
 def validate_location_id(session: Session, location_id: int | None) -> None:
     if location_id is not None and session.get(Location, location_id) is None:
         raise HTTPException(status_code=404, detail="Location not found.")
-
-
-def normalize_location_name(
-    session: Session, name: str, exclude_location_id: int | None = None
-) -> str:
-    normalized_name = name.strip()
-    if not normalized_name:
-        raise HTTPException(status_code=422, detail="Location name cannot be empty.")
-
-    # Compared in Python: SQLite's lower() folds only ASCII letters, so
-    # "Übersicht" and "übersicht" would not match in SQL.
-    folded_name = normalized_name.casefold()
-    for location in session.exec(select(Location)).all():
-        if location.id != exclude_location_id and location.name.casefold() == folded_name:
-            raise HTTPException(status_code=409, detail=DUPLICATE_LOCATION_NAME)
-
-    return normalized_name
 
 
 def check_borrower(

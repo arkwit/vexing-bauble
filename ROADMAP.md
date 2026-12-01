@@ -60,7 +60,7 @@ Größen: **S** = ein abgeschlossener kleiner Schritt · **M** = mehrere Teilsch
 | 6.3 | Tauschliste | M | 3.1 | ✓ |
 | **7** | **Karten erfassen** | | | |
 | 7.1 | Karten aus einer Liste hinzufügen | M | 1.3 | ✓ |
-| 7.2 | Als Deck anlegen (Häkchen) | S | 7.1, 2.3 | offen |
+| 7.2 | Als Deck anlegen (Häkchen) | S | 7.1, 2.3 | ✓ |
 | 7.3 | ManaBox-CSV in einen Ort importieren | S–M | 1.1 | offen |
 
 ## Zielbild Datenmodell
@@ -704,6 +704,22 @@ Exemplare. Tauschmarkierungen der alten Exemplare gehen verloren.
 - **Fertig, wenn** ein Commander-Precon mit Häkchen als Deck „built“ ist, ohne fehlende
   Karten, „Take apart“ die Exemplare in den Heimat-Lagerort bringt, und ohne Häkchen nur
   Exemplare im Lagerort entstehen.
+- Umgesetzt: Häkchen „Create a deck from this list“ unter „Where they go“, mit Name und
+  Format; das Format ist „Commander“, wenn die Liste einen Commander-Abschnitt hat. Der
+  gewählte Lagerort heißt dann „When taken apart, they go to“. Nach dem Anlegen öffnet
+  sich das Deck.
+  - Neuer Endpunkt `POST /decks/from-list` (`backend/decks.py`): Deck, Deckliste und
+    Exemplare in einer Transaktion. Der Kern des Deck-Imports steckt jetzt in
+    `apply_list()`, den beide Endpunkte nutzen. Die Prüfung auf doppelte Ortsnamen liegt
+    jetzt in `locations.py`.
+  - Der Verlaufseintrag nutzt `created_location`, jetzt mit der Art des Ortes. Rückgängig
+    löscht die Exemplare und entfernt das Deck samt Liste. Wurden später weitere Karten
+    ins Deck gelegt oder die Liste neu importiert, muss das zuerst zurück.
+  - In die Deckliste kommt jede Zeile mit gefundener Karte, auch abgewählte (Basics,
+    Maybeboard); ohne gewählten Druck passt jeder Druck der Karte.
+- Im Browser auf einer Kopie der echten Datenbank geprüft: Eine AFC-Liste mit Commander,
+  8 Mountains und Maybeboard ergab ein Deck mit Status „built“, 0 fehlenden Karten und
+  Heimat-Lagerort an allen 4 Exemplaren; Rückgängig entfernte Deck, Liste und Exemplare.
 
 ### AP 7.3 ManaBox-CSV in einen Ort importieren · S–M
 - Auf der Seite eines Lagerorts oder Decks gibt es „Import cards“ für eine ManaBox-CSV.

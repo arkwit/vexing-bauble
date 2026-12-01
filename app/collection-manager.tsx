@@ -4521,9 +4521,13 @@ export default function CollectionManager({
           collection={collection}
           locations={locations}
           initialLocationId={activeLocation?.kind === "storage" ? activeLocation.id : null}
-          refreshCollection={refreshCollection}
+          refreshCollection={refreshCollectionAndLocations}
           onClose={() => setIsListImportOpen(false)}
           onImported={handleListImported}
+          onDeckCreated={(deckId, message) => {
+            setIsListImportOpen(false);
+            navigateWithNotice(`location:${deckId}`, message);
+          }}
         />
       )}
 

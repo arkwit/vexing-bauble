@@ -7,8 +7,10 @@ import {
   applySet,
   applyToAll,
   buildRows,
+  deckFromList,
   distributePrice,
   effectiveFinish,
+  hasCommander,
   importPayload,
   rowIssues,
   type ListRow,
@@ -274,5 +276,69 @@ describe("importPayload", () => {
         ["c21-236", "Nonfoil", "1.50", 1],
       ]
     );
+  });
+});
+
+describe("deckFromList", () => {
+  const list = readDeckList(
+    [
+      "Commander",
+      "1 Prosper, Tome-Bound (AFC) 2",
+      "Deck",
+      "1 Sol Ring (AFC) 215",
+      "8 Mountain",
+      "1 Mystery Card",
+      "Maybeboard",
+      "1 Opt",
+    ].join("\n")
+  );
+  const rows = complete(
+    buildRows(list.lines, [
+      match("Prosper, Tome-Bound", printing(1, "afc", "2", { finishes: ["foil"], eur_foil_price: "4.00" })),
+      match("Sol Ring", printing(2, "afc", "215")),
+      match("Mountain", null, { typeLine: "Basic Land — Mountain" }),
+      notFound,
+      match("Opt", null, { typeLine: "Instant" }),
+    ])
+  ).map((row) => (row.line.name === "Mystery Card" ? { ...row, selected: false } : row));
+
+  test("lists every card with a card found, copies only the selected ones", () => {
+    const input = deckFromList(rows, list.categories, {
+      name: " Dungeons ",
+      format: "Commander",
+      homeLocationId: 4,
+      purchaseDate: "",
+      totalPriceCents: 500,
+    });
+
+    assert.equal(input.name, "Dungeons");
+    assert.equal(input.home_location_id, 4);
+    assert.deepEqual(input.categories, [
+      { name: "Commander", counts_in_deck: true, counts_in_price: true },
+      { name: "Maybeboard", counts_in_deck: false, counts_in_price: false },
+    ]);
+    assert.deepEqual(
+      input.entries.map((entry) => [entry.card_id, entry.printing_id, entry.quantity, entry.categories, entry.match_any_printing]),
+      [
+        ["Prosper, Tome-Bound".length, 1, 1, ["Commander"], false],
+        ["Sol Ring".length, 2, 1, [], false],
+        // Basic lands and the maybeboard: listed, without copies.
+        ["Mountain".length, null, 8, [], true],
+        ["Opt".length, null, 1, ["Maybeboard"], true],
+      ]
+    );
+    assert.deepEqual(
+      input.copies.map((copy) => [copy.printing_id, copy.finish, copy.language, copy.purchase_price, copy.quantity]),
+      [
+        [1, "Foil", "German", "4.00", 1],
+        [2, "Nonfoil", "German", "1.00", 1],
+      ]
+    );
+  });
+
+  test("a Commander section makes a Commander deck", () => {
+    assert.equal(hasCommander(list.categories), true);
+    const noCommander = readDeckList(["4 Lightning Bolt", "Sideboard", "2 Pyroblast"].join("\n"));
+    assert.equal(hasCommander(noCommander.categories), false);
   });
 });

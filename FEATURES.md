@@ -16,7 +16,8 @@ ist, Stand 01.12.2026. Details und Entscheidungen stehen in [ROADMAP.md](ROADMAP
 - Verlauf aller Änderungen mit schrittweisem Rückgängig.
 - Karten aus einer eingefügten Liste hinzufügen, z. B. ein Precon. Importiert wird erst,
   wenn jede Zeile Druck, Sprache und Zustand hat; das geht für alle Zeilen auf einmal
-  oder einzeln. Optional wird ein Gesamtpreis nach Marktwert verteilt.
+  oder einzeln. Optional wird ein Gesamtpreis nach Marktwert verteilt. Mit einem Häkchen
+  wird daraus gleich ein Deck, in dem die Karten liegen.
 
 ## Lagerorte, Decks, Verleih
 

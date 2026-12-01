@@ -7134,6 +7134,33 @@ a:focus-visible {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.list-import-deck-option {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.list-import-deck-option input {
+  margin-top: 2px;
+  accent-color: var(--green);
+}
+
+.list-import-deck-option span {
+  display: grid;
+  gap: 3px;
+}
+
+.list-import-deck-option strong {
+  font-size: 13px;
+}
+
+.list-import-deck-option small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .list-import-all legend,
 .list-import-target legend {
   padding: 0 4px;

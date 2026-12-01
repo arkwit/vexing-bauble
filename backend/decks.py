@@ -34,10 +34,12 @@ from models import (
     OwnedCopy,
     Printing,
 )
+from services.pricing import current_euro_price
 from schemas import (
     CategoryBatch,
     CategoryOrder,
     DeckBuild,
+    DeckFromList,
     DeckNeed,
     DeckTakeApart,
     DeckCategoryCreate,
@@ -749,12 +751,38 @@ def take_apart(deck_id: int, data: DeckTakeApart, session: Session = Depends(get
 
 @router.post("/{deck_id}/import", response_model=DeckImportResult)
 def import_list(deck_id: int, data: DeckImport, session: Session = Depends(get_session)):
-    """Adds a list to the deck's list, or replaces it. Lines of the same
-    card, printing and main category merge, and join the deck's entry as
-    target() says; categories are found by name, whatever the case, or
-    created. Logged, so that undo puts the list back as it was."""
+    """Adds a list to the deck's list, or replaces it (see apply_list).
+    Logged, so that undo puts the list back as it was."""
     deck = get_deck(session, deck_id)
+    imported, listed_before, snapshot = apply_list(session, deck_id, data)
 
+    if data.replace and listed_before:
+        summary = (
+            f"Replaced the deck list of {deck.name} with {cards_text(imported)} "
+            f"(it had {cards_text(listed_before)})"
+        )
+    elif listed_before:
+        summary = f"Added {cards_text(imported)} to the deck list of {deck.name}"
+    else:
+        summary = f"Imported {cards_text(imported)} as the deck list of {deck.name}"
+    activity.record(
+        session,
+        "deck_import",
+        summary,
+        deck_list={"deck_id": deck_id, "name": deck.name, "before": snapshot},
+    )
+    session.commit()
+    return DeckImportResult(message=summary, deck=read_deck(deck_id, session))
+
+
+def apply_list(
+    session: Session, deck_id: int, data: DeckImport
+) -> tuple[int, int, dict[str, list[Any]]]:
+    """Adds a list to the deck's list, or replaces it, without committing.
+    Lines of the same card, printing and main category merge, and join the
+    deck's entry as target() says; categories are found by name, whatever the
+    case, or created. Returns the cards imported, the cards listed before and
+    the list before, as rows for the History entry."""
     # Everything is checked before anything changes.
     card_ids = {item.card_id for item in data.entries}
     known_cards = set(session.exec(select(Card.id).where(col(Card.id).in_(card_ids))).all())
@@ -875,23 +903,65 @@ def import_list(deck_id: int, data: DeckImport, session: Session = Depends(get_s
         link_categories(session, entry, category_ids)
 
     imported = sum(item.quantity for item in data.entries)
-    if data.replace and listed_before:
-        summary = (
-            f"Replaced the deck list of {deck.name} with {cards_text(imported)} "
-            f"(it had {cards_text(listed_before)})"
-        )
-    elif listed_before:
-        summary = f"Added {cards_text(imported)} to the deck list of {deck.name}"
-    else:
-        summary = f"Imported {cards_text(imported)} as the deck list of {deck.name}"
-    activity.record(
+    return imported, listed_before, snapshot
+
+
+@router.post("/from-list", response_model=DeckImportResult, status_code=201)
+def create_from_list(data: DeckFromList, session: Session = Depends(get_session)):
+    """A new deck with a pasted list as its deck list and the copies bought
+    for it inside (AP 7.2): a precon. The copies call `home_location_id` home
+    for taking the deck apart. One History entry; undoing it deletes the
+    copies and removes the deck with its list."""
+    name = locations.normalize_location_name(session, data.name)
+    if data.home_location_id is not None:
+        home = session.get(Location, data.home_location_id)
+        if home is None or home.kind != locations.STORAGE:
+            raise HTTPException(
+                status_code=422, detail="The copies' home must be a storage location."
+            )
+    printing_ids = {item.printing_id for item in data.copies}
+    printings = {
+        printing.id: printing
+        for printing in session.exec(
+            select(Printing).where(col(Printing.id).in_(printing_ids))
+        ).all()
+    }
+    if set(printings) != printing_ids:
+        raise HTTPException(status_code=404, detail="Printing not found.")
+
+    deck = Location(name=name, kind=locations.DECK, format=(data.format or "").strip() or None)
+    session.add(deck)
+    session.flush()
+    imported, _, _ = apply_list(
         session,
-        "deck_import",
-        summary,
-        deck_list={"deck_id": deck_id, "name": deck.name, "before": snapshot},
+        deck.id,
+        DeckImport(replace=False, categories=data.categories, entries=data.entries),
     )
+    copies = [
+        OwnedCopy(
+            printing_id=item.printing_id,
+            location_id=deck.id,
+            home_location_id=data.home_location_id,
+            condition=item.condition,
+            finish=item.finish,
+            language=item.language,
+            purchase_price=item.purchase_price
+            if item.purchase_price is not None
+            else current_euro_price(printings[item.printing_id], item.finish),
+            purchase_date=item.purchase_date,
+        )
+        for item in data.copies
+        for _ in range(item.quantity)
+    ]
+    session.add_all(copies)
+    session.flush()
+
+    summary = f"Created the deck {deck.name} from a list of {cards_text(imported)}"
+    if copies:
+        summary += f", with {copies_text(len(copies))} in it"
+    activity.record(session, "deck_from_list", summary, created=copies, created_location=deck)
     session.commit()
-    return DeckImportResult(message=summary, deck=read_deck(deck_id, session))
+    return DeckImportResult(message=summary, deck=read_deck(deck.id, session))
 
 
 @router.post("/{deck_id}/categories", response_model=DeckCategoryRead, status_code=201)

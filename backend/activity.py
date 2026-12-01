@@ -222,6 +222,7 @@ def record(
         payload["created_location"] = {
             "id": created_location.id,
             "name": created_location.name,
+            "kind": created_location.kind,
         }
     if converted is not None:
         payload["converted"] = {
@@ -348,7 +349,11 @@ def undo_effect(payload: dict[str, Any]) -> str:
             else f"deletes the {count:,} copies it created"
         )
     if "created_location" in payload:
-        parts.append(f"removes {payload['created_location']['name']}")
+        created = payload["created_location"]
+        if created.get("kind") == locations.DECK:
+            parts.append(f"removes the deck {created['name']} with its list")
+        else:
+            parts.append(f"removes {created['name']}")
     if not parts:
         return "Changes nothing."
     text = ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
@@ -497,7 +502,7 @@ def undo(session: Session, activity_id: int) -> ActivityLog:
             session.delete(copy)
 
     if "created_location" in payload:
-        # Created for this action (a new loan), and empty again now.
+        # Created for this action (a new loan or deck), and empty again now.
         session.flush()
         created = session.get(Location, payload["created_location"]["id"])
         still_used = session.exec(
@@ -507,6 +512,8 @@ def undo(session: Session, activity_id: int) -> ActivityLog:
             )
         ).first() if created is not None else None
         if created is not None and still_used is None:
+            if created.kind == locations.DECK:
+                _drop_deck_list(session, created.id)
             session.delete(created)
 
     entry.undone_at = _now()

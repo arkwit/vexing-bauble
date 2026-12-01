@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Card } from "@/types/card";
 import type { ScryfallCard } from "@/types/scryfall";
 import {
+  createDeckFromList,
   getCardPrintings,
   importManaBoxCollection,
   resolveCards,
@@ -13,7 +14,7 @@ import CatalogCardPicker from "./catalog-card-picker";
 import { CardImage, CardPlaceholder } from "./components/card-image";
 import Modal from "./components/modal";
 import { checkableLines, MAX_LINES, type InvalidLine } from "./deck-editor";
-import { readDeckList } from "./deck-list";
+import { readDeckList, type DeckListCategory } from "./deck-list";
 import {
   applySet,
   applyToAll,
@@ -22,9 +23,11 @@ import {
   cardFromMatch,
   CONDITIONS,
   copyValue,
+  deckFromList,
   effectiveFinish,
   FINISHES,
   fromCatalog,
+  hasCommander,
   importPayload,
   LANGUAGES,
   MAX_QUANTITY,
@@ -44,9 +47,12 @@ type ListImportDialogProps = {
   locations: Location[];
   /** Preselected target: the storage location whose page is open. */
   initialLocationId: number | null;
+  /** Reloads copies and locations (a new deck is a location). */
   refreshCollection: () => Promise<unknown>;
   onClose: () => void;
   onImported: (message: string) => void;
+  /** "Create a deck from this list" made one (AP 7.2). */
+  onDeckCreated: (deckId: number, message: string) => void;
 };
 
 const PLACEHOLDER = `1 Sol Ring (C21) 263
@@ -178,11 +184,16 @@ export default function ListImportDialog({
   refreshCollection,
   onClose,
   onImported,
+  onDeckCreated,
 }: ListImportDialogProps) {
   const storage = locations.filter((location) => location.kind === "storage");
   const [text, setText] = useState("");
   const [rows, setRows] = useState<ListRow[] | null>(null);
   const [invalid, setInvalid] = useState<InvalidLine[]>([]);
+  const [listCategories, setListCategories] = useState<DeckListCategory[]>([]);
+  const [asDeck, setAsDeck] = useState(false);
+  const [deckName, setDeckName] = useState("");
+  const [deckFormat, setDeckFormat] = useState("");
   const [setCode, setSetCode] = useState("");
   const [setMessage, setSetMessage] = useState("");
   const [onlyIncomplete, setOnlyIncomplete] = useState(false);
@@ -195,6 +206,15 @@ export default function ListImportDialog({
   const [totalPrice, setTotalPrice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  // A refusal (e.g. a deck name in use) shows at the end of a long list,
+  // behind the buttons; bring it into view.
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }, [error]);
 
   const owned = useMemo(() => ownedCounts(collection), [collection]);
   const selected = rows?.filter((row) => row.selected) ?? [];
@@ -206,6 +226,9 @@ export default function ListImportDialog({
   const priceInvalid =
     totalPriceCents !== null && (!Number.isFinite(totalPriceCents) || totalPriceCents < 0);
   const shown = rows?.filter((row) => !onlyIncomplete || rowIssues(row).length > 0) ?? [];
+  // The deck list holds every line with a card, the ones left out too.
+  const listedCards = rows?.reduce((total, row) => total + (row.card ? row.quantity : 0), 0) ?? 0;
+  const deckNameMissing = asDeck && !deckName.trim();
 
   function updateRow(id: string, change: Partial<ListRow>) {
     setRows((current) => current?.map((row) => (row.id === id ? { ...row, ...change } : row)) ?? null);
@@ -240,6 +263,10 @@ export default function ListImportDialog({
         : [];
       setRows(buildRows(valid, matches));
       setInvalid(leftOut);
+      setListCategories(list.categories);
+      if (!deckFormat && hasCommander(list.categories)) {
+        setDeckFormat("Commander");
+      }
       setSetMessage("");
       setOnlyIncomplete(false);
     } catch (checkError) {
@@ -318,6 +345,20 @@ export default function ListImportDialog({
     setBusy(true);
     setError("");
     try {
+      if (asDeck) {
+        const result = await createDeckFromList(
+          deckFromList(rows, listCategories, {
+            name: deckName,
+            format: deckFormat,
+            homeLocationId: locationId ? Number(locationId) : null,
+            purchaseDate,
+            totalPriceCents,
+          })
+        );
+        await refreshCollection();
+        onDeckCreated(result.deck.id, `${result.message}. You can undo it in History.`);
+        return;
+      }
       const payload = importPayload(rows, {
         locationId: locationId ? Number(locationId) : null,
         purchaseDate,
@@ -637,8 +678,44 @@ export default function ListImportDialog({
 
           <fieldset className="list-import-target" disabled={busy}>
             <legend>Where they go</legend>
+            <label className="list-import-deck-option">
+              <input
+                type="checkbox"
+                checked={asDeck}
+                onChange={(event) => setAsDeck(event.target.checked)}
+              />
+              <span>
+                <strong>Create a deck from this list</strong>
+                <small>
+                  The deck list gets all {plural(listedCards, "card", "cards")} of the list, in
+                  its sections, the ones left out too; the copies go into the deck.
+                </small>
+              </span>
+            </label>
+            {asDeck && (
+              <>
+                <label className="field">
+                  <span>Deck name</span>
+                  <input
+                    value={deckName}
+                    maxLength={80}
+                    placeholder="e.g. Dungeons of Death"
+                    onChange={(event) => setDeckName(event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>Format</span>
+                  <input
+                    value={deckFormat}
+                    maxLength={40}
+                    placeholder="e.g. Commander"
+                    onChange={(event) => setDeckFormat(event.target.value)}
+                  />
+                </label>
+              </>
+            )}
             <label className="field">
-              <span>Location</span>
+              <span>{asDeck ? "When taken apart, they go to" : "Location"}</span>
               <select value={locationId} onChange={(event) => setLocationId(event.target.value)}>
                 <option value="">Unassigned</option>
                 {storage.map((location) => (
@@ -677,7 +754,7 @@ export default function ListImportDialog({
           </p>
 
           {error && (
-            <p className="inline-error" role="alert">
+            <p ref={errorRef} className="inline-error list-import-error" role="alert">
               {error}
             </p>
           )}
@@ -694,18 +771,30 @@ export default function ListImportDialog({
               type="button"
               className="primary-button"
               onClick={() => void runImport()}
-              disabled={busy || copies === 0 || incomplete.length > 0 || priceInvalid}
+              disabled={
+                busy ||
+                (copies === 0 && !asDeck) ||
+                incomplete.length > 0 ||
+                priceInvalid ||
+                deckNameMissing
+              }
               title={
                 incomplete.length > 0
                   ? `${plural(incomplete.length, "line needs", "lines need")} something first`
-                  : undefined
+                  : deckNameMissing
+                    ? "Name the deck first"
+                    : undefined
               }
             >
               {busy
                 ? "Adding..."
                 : incomplete.length > 0
                   ? `${plural(incomplete.length, "line", "lines")} to complete`
-                  : `Add ${plural(copies, "copy", "copies")}`}
+                  : deckNameMissing
+                    ? "Name the deck"
+                    : asDeck
+                      ? `Create the deck with ${plural(copies, "copy", "copies")}`
+                      : `Add ${plural(copies, "copy", "copies")}`}
             </button>
           </div>
         </>

@@ -119,3 +119,95 @@ class AddFromListTests(DeckTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeckFromListTests(DeckTestCase):
+    def create(self, status: int = 201, **body) -> dict:
+        request = {
+            "name": "Precon",
+            "format": "Commander",
+            "home_location_id": self.box,
+            "categories": [{"name": "Commander", "counts_in_deck": True, "counts_in_price": True}],
+            "entries": [
+                {"card_id": self.bolt, "printing_id": 2, "quantity": 1, "categories": ["Commander"]},
+                {"card_id": self.counter, "printing_id": 3, "quantity": 2},
+                # Listed, but no copy bought: a basic land or a maybeboard card.
+                {"card_id": self.bolt, "printing_id": None, "quantity": 3,
+                 "categories": ["Maybeboard"], "match_any_printing": True},
+            ],
+            "copies": [
+                {"printing_id": 2, "condition": "Near Mint", "finish": "Foil",
+                 "language": "German", "purchase_price": "5.00", "quantity": 1},
+                {"printing_id": 3, "condition": "Lightly Played", "finish": "Nonfoil",
+                 "language": "German", "quantity": 2},
+            ],
+            **body,
+        }
+        response = self.client.post("/decks/from-list", json=request)
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def copies(self) -> list[tuple]:
+        with self.session() as session:
+            return [
+                (copy.printing_id, copy.location_id, copy.home_location_id, copy.finish,
+                 copy.language, copy.condition, copy.purchase_price)
+                for copy in session.exec(select(OwnedCopy).order_by(OwnedCopy.id)).all()
+            ]
+
+    def test_the_deck_gets_the_list_and_the_copies(self):
+        result = self.create()
+
+        deck = result["deck"]
+        self.assertEqual(result["message"],
+                         "Created the deck Precon from a list of 6 cards, with 3 copies in it")
+        self.assertEqual((deck["name"], deck["format"]), ("Precon", "Commander"))
+        names = {category["id"]: category["name"] for category in deck["categories"]}
+        self.assertEqual(
+            sorted((entry["card_name"], entry["quantity"],
+                    [names[item["category_id"]] for item in entry["categories"]])
+                   for entry in deck["entries"]),
+            [("Counterspell", 2, []), ("Lightning Bolt", 1, ["Commander"]),
+             ("Lightning Bolt", 3, ["Maybeboard"])],
+        )
+        self.assertEqual(self.copies(), [
+            (2, deck["id"], self.box, "Foil", "German", "Near Mint", Decimal("5.00")),
+            (3, deck["id"], self.box, "Nonfoil", "German", "Lightly Played", None),
+            (3, deck["id"], self.box, "Nonfoil", "German", "Lightly Played", None),
+        ])
+
+    def test_undo_removes_the_deck_its_list_and_the_copies(self):
+        deck_id = self.create()["deck"]["id"]
+
+        [entry] = self.client.get("/activity").json()
+        self.assertEqual(entry["undo_effect"],
+                         "Deletes the 3 copies it created and removes the deck Precon with its list.")
+        response = self.client.post(f"/activity/{entry['id']}/undo")
+        self.assertEqual(response.status_code, 200, response.text)
+
+        self.assertEqual(self.copies(), [])
+        self.assertEqual(self.client.get(f"/decks/{deck_id}").status_code, 404)
+        self.assertNotIn("Precon", [location["name"] for location in self.client.get("/locations").json()])
+
+    def test_undo_waits_for_later_changes_to_the_deck(self):
+        deck_id = self.create()["deck"]["id"]
+        # Another copy moved into the deck later.
+        copy = self.client.post("/printings/1/copies", json={
+            "printing_id": 1, "condition": "Near Mint", "finish": "Nonfoil", "language": "English"})
+        self.client.put(f"/copies/{copy.json()['id']}", json={
+            "condition": "Near Mint", "finish": "Nonfoil", "language": "English",
+            "location_id": deck_id})
+
+        created = [e for e in self.client.get("/activity").json() if e["action"] == "deck_from_list"][0]
+        self.assertIn("first", created["blocked_by"])
+        self.assertEqual(self.client.post(f"/activity/{created['id']}/undo").status_code, 409)
+
+    def test_nothing_is_created_for_a_taken_name_or_a_wrong_home(self):
+        self.create(status=409, name="box")
+        self.create(status=422, home_location_id=self.deck)
+        self.create(status=404, copies=[{"printing_id": 999, "condition": "Near Mint",
+                                         "finish": "Nonfoil", "language": "German"}])
+
+        self.assertEqual(self.copies(), [])
+        self.assertEqual(sorted(location["name"] for location in self.client.get("/locations").json()),
+                         ["Box", "Izzet"])

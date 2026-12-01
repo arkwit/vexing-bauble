@@ -362,6 +362,31 @@ class DeckImportResult(SQLModel):
     deck: DeckRead
 
 
+class DeckListCopies(SQLModel):
+    """Copies of a printing bought with a deck, e.g. a precon (AP 7.2)."""
+
+    printing_id: int
+    condition: str = Field(min_length=1, max_length=40)
+    finish: str = Field(min_length=1, max_length=40)
+    language: str = Field(min_length=1, max_length=40)
+    # Today's market price if left out, as with every import.
+    purchase_price: Decimal | None = None
+    purchase_date: date | None = None
+    quantity: int = Field(default=1, ge=1, le=999)
+
+
+class DeckFromList(SQLModel):
+    """A new deck from a pasted list, with the copies bought for it (AP 7.2)."""
+
+    name: str = Field(min_length=1, max_length=80)
+    format: str | None = Field(default=None, max_length=40)
+    # Where the copies go when the deck is taken apart; a storage location.
+    home_location_id: int | None = None
+    categories: list[DeckImportCategory] = Field(default_factory=list)
+    entries: list[DeckImportEntry] = Field(min_length=1, max_length=2000)
+    copies: list[DeckListCopies] = Field(default_factory=list, max_length=2000)
+
+
 class DeckNeed(SQLModel):
     """Copies of a card a deck's list asks for, in the categories building
     gathers (those that count towards the deck or its price)."""

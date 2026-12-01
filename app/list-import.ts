@@ -8,8 +8,8 @@
 
 import type { Card } from "@/types/card";
 import type { ScryfallCard } from "@/types/scryfall";
-import type { CardMatch, ResolvedPrinting } from "./actions";
-import type { DeckListLine } from "./deck-list";
+import type { CardMatch, DeckFromListInput, ResolvedPrinting } from "./actions";
+import type { DeckListCategory, DeckListLine } from "./deck-list";
 import { isBasicLand } from "./deck-view";
 import type { ManaBoxPrintingImport } from "./manabox-csv";
 
@@ -357,46 +357,117 @@ export interface ImportOptions {
   totalPriceCents: number | null;
 }
 
-/** The copies of the selected rows for POST /collection/import; throws if
- * a selected row is incomplete. */
-export function importPayload(rows: ListRow[], options: ImportOptions): ManaBoxPrintingImport[] {
+interface CopyGroup {
+  printing: ListPrinting;
+  condition: string;
+  finish: string;
+  language: string;
+  purchase_price: string | null;
+  purchase_date: string | null;
+  quantity: number;
+}
+
+/** The copies of the selected rows, alike ones together; throws if a
+ * selected row is incomplete. */
+function copyGroups(rows: ListRow[], options: Omit<ImportOptions, "locationId">): CopyGroup[] {
   const selected = rows.filter((row) => row.selected);
   if (selected.some((row) => rowIssues(row).length > 0)) {
     throw new Error("Complete every line first.");
   }
   const prices =
     options.totalPriceCents === null ? null : distributePrice(selected, options.totalPriceCents);
-  const printings = new Map<string, ManaBoxPrintingImport>();
+  const groups: CopyGroup[] = [];
   for (const row of selected) {
-    const scryfallId = row.printing!.scryfallId;
-    const printing = printings.get(scryfallId) ?? { scryfall_id: scryfallId, copies: [] };
-    printings.set(scryfallId, printing);
     const rowPrices = prices?.get(row.id) ?? Array.from({ length: row.quantity }, () => null);
     for (const cents of rowPrices) {
       const values = {
+        printing: row.printing!,
         condition: row.condition!,
         finish: effectiveFinish(row)!,
         language: row.language!,
         purchase_price: cents === null ? null : (cents / 100).toFixed(2),
         purchase_date: options.purchaseDate || null,
-        notes: null,
-        location_id: options.locationId,
       };
-      const same = printing.copies.find(
-        (copy) =>
-          copy.condition === values.condition &&
-          copy.finish === values.finish &&
-          copy.language === values.language &&
-          copy.purchase_price === values.purchase_price
+      const same = groups.find(
+        (group) =>
+          group.printing.id === values.printing.id &&
+          group.condition === values.condition &&
+          group.finish === values.finish &&
+          group.language === values.language &&
+          group.purchase_price === values.purchase_price
       );
       if (same) {
         same.quantity += 1;
       } else {
-        printing.copies.push({ ...values, quantity: 1 });
+        groups.push({ ...values, quantity: 1 });
       }
     }
   }
+  return groups;
+}
+
+/** The copies of the selected rows for POST /collection/import; throws if
+ * a selected row is incomplete. */
+export function importPayload(rows: ListRow[], options: ImportOptions): ManaBoxPrintingImport[] {
+  const printings = new Map<string, ManaBoxPrintingImport>();
+  for (const { printing, quantity, ...values } of copyGroups(rows, options)) {
+    const item = printings.get(printing.scryfallId) ?? {
+      scryfall_id: printing.scryfallId,
+      copies: [],
+    };
+    printings.set(printing.scryfallId, item);
+    item.copies.push({ ...values, notes: null, location_id: options.locationId, quantity });
+  }
   return [...printings.values()];
+}
+
+/**
+ * A new deck from the list (AP 7.2), for POST /decks/from-list. Its list
+ * holds every line with a card, the ones left out too (basic lands, the
+ * maybeboard), in their categories; only the selected rows become copies,
+ * which go into the deck and call `homeLocationId` home.
+ */
+export function deckFromList(
+  rows: ListRow[],
+  categories: DeckListCategory[],
+  options: Omit<ImportOptions, "locationId"> & {
+    name: string;
+    format: string;
+    homeLocationId: number | null;
+  }
+): DeckFromListInput {
+  const listed = rows.filter((row) => row.card);
+  const used = new Set(
+    listed.flatMap((row) => row.line.categories.map((name) => name.toLocaleLowerCase()))
+  );
+  return {
+    name: options.name.trim(),
+    format: options.format.trim() || null,
+    home_location_id: options.homeLocationId,
+    categories: categories
+      .filter((category) => used.has(category.name.toLocaleLowerCase()))
+      .map((category) => ({
+        name: category.name,
+        counts_in_deck: category.countsInDeck,
+        counts_in_price: category.countsInPrice,
+      })),
+    entries: listed.map((row) => ({
+      card_id: row.card!.id,
+      printing_id: row.printing?.id ?? null,
+      quantity: Math.min(Math.max(Math.trunc(row.quantity) || 1, 1), MAX_QUANTITY),
+      categories: row.line.categories,
+      match_any_printing: row.printing === null,
+    })),
+    copies: copyGroups(rows, options).map(({ printing, ...values }) => ({
+      printing_id: printing.id,
+      ...values,
+    })),
+  };
+}
+
+/** Whether the list makes a Commander deck: it has a Commander section. */
+export function hasCommander(categories: DeckListCategory[]) {
+  return categories.some((category) => category.name.toLocaleLowerCase() === "commander");
 }
 
 /** "C21 #263". */

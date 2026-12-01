@@ -645,6 +645,36 @@ export async function importDeckList(
   });
 }
 
+export interface DeckFromListInput {
+  name: string;
+  format: string | null;
+  /** Where the copies go when the deck is taken apart; a storage location. */
+  home_location_id: number | null;
+  categories: DeckImportInput["categories"];
+  entries: DeckImportInput["entries"];
+  copies: {
+    printing_id: number;
+    condition: string;
+    finish: string;
+    language: string;
+    purchase_price: string | null;
+    purchase_date: string | null;
+    quantity: number;
+  }[];
+}
+
+/** A new deck with the list as its deck list and the copies bought for it
+ * inside (a precon); it can be undone in History. */
+export async function createDeckFromList(
+  input: DeckFromListInput
+): Promise<{ message: string; deck: DeckView }> {
+  return backendFetch("/decks/from-list", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
 /** Lends copies; an open loan to the same person takes them in. */
 export async function lendCopies(
   copyIds: number[],
