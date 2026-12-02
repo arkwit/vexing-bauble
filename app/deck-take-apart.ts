@@ -1,5 +1,6 @@
 // Taking a deck apart (AP 4.2): which copies go back, grouped by the storage
 // location they call home, and what goes back into the land box.
+import { compareText } from "./locale";
 import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { DeckView, Location } from "./actions";
 import { gathers, PROXY_FINISH } from "./deck-build";
@@ -128,11 +129,11 @@ export function planTakeApart(
     groups: [...groups.values()]
       .map((group) => ({
         ...group,
-        items: group.items.sort((a, b) => a.card.name.localeCompare(b.card.name)),
+        items: group.items.sort((a, b) => compareText(a.card.name, b.card.name)),
       }))
       // Homes by name, those without one last.
-      .sort((a, b) => Number(a.homeId === null) - Number(b.homeId === null) || a.name.localeCompare(b.name)),
-    landBox: landBox.sort((a, b) => a.name.localeCompare(b.name)),
+      .sort((a, b) => Number(a.homeId === null) - Number(b.homeId === null) || compareText(a.name, b.name)),
+    landBox: landBox.sort((a, b) => compareText(a.name, b.name)),
     copies: going.length,
   };
 }

@@ -1,5 +1,6 @@
 // Logic behind the deck editor: which printing to suggest, and how a pasted
 // list becomes an import (deck-import-dialog.tsx, POST /decks/{id}/import).
+import { compareText } from "./locale";
 import type { Card } from "@/types/card";
 import type { ScryfallCard } from "@/types/scryfall";
 import type { CardMatch, DeckImportInput } from "./actions";
@@ -61,7 +62,7 @@ export function printingOptions(printings: ScryfallCard[], owned: Map<number, nu
     .sort(
       (left, right) =>
         right.owned - left.owned ||
-        (right.printing.released_at ?? "").localeCompare(left.printing.released_at ?? "")
+        compareText(right.printing.released_at ?? "", left.printing.released_at ?? "")
     );
 }
 

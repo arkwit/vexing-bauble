@@ -1,6 +1,6 @@
 "use client";
 
-import { APP_LOCALE } from "./locale";
+import { APP_LOCALE, compareText } from "./locale";
 import { useMemo, useState } from "react";
 import type { Card } from "@/types/card";
 import { takeDeckApart, type DeckView, type Location } from "./actions";
@@ -63,7 +63,7 @@ export default function DeckTakeApartDialog({
   const plan = plans[mode];
   const storage = locations
     .filter((location) => location.kind === "storage")
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => compareText(a.name, b.name));
   const everything = new Set(plan.groups.flatMap((group) => group.items.map((item) => item.key)));
   const moves = returnMoves(plan, ticked, targets);
 

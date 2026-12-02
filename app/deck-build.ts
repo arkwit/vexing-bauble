@@ -3,6 +3,7 @@
 // preferred printing from storage, another printing from storage (then
 // unassigned copies), the same for proxies, a copy from another deck (one
 // that can spare it first), else nothing: not owned, or lent out.
+import { compareText } from "./locale";
 import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { DeckCategoryView, DeckNeed, DeckView, Location } from "./actions";
 import { PROXY_FINISH, summarizeDeck, type DeckRow } from "./deck-view";
@@ -322,7 +323,7 @@ export function pickList(plan: BuildPlan, selections: Record<string, string>): P
   const order = { storage: 0, unassigned: 1, deck: 2 };
   return [...groups.values()]
     .map((group) => {
-      group.items.sort((a, b) => a.source.card.name.localeCompare(b.source.card.name));
+      group.items.sort((a, b) => compareText(a.source.card.name, b.source.card.name));
       if (group.kind === "deck") {
         // What the deck can spare was counted before any choice.
         const taken = new Map<number, { name: string; count: number }>();
@@ -341,7 +342,7 @@ export function pickList(plan: BuildPlan, selections: Record<string, string>): P
       }
       return group;
     })
-    .sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name));
+    .sort((a, b) => order[a.kind] - order[b.kind] || compareText(a.name, b.name));
 }
 
 /** The proxy swaps still on offer: those whose real copy no slot has taken

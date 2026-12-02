@@ -1,5 +1,6 @@
 "use client";
 
+import { compareText } from "../locale";
 import { useEffect, useMemo, useState } from "react";
 import type { ScryfallCard } from "@/types/scryfall";
 import {
@@ -96,7 +97,7 @@ export function useCardPrintings(card: ScryfallCard | null) {
           setState({
             oracleId,
             printings: [...printings].sort((left, right) =>
-              (right.released_at ?? "").localeCompare(left.released_at ?? "")
+              compareText(right.released_at ?? "", left.released_at ?? "")
             ),
             error: "",
           });

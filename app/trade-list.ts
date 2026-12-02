@@ -4,6 +4,7 @@
 // keep none, the most valuable copies are offered first (the cheapest stay),
 // and what decks need is what "Build deck" gathers (not the maybeboard).
 // Basic lands are never surplus and proxies never trade.
+import { compareText } from "./locale";
 import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { DeckNeed, Location } from "./actions";
 import { csvCell } from "./collection-export";
@@ -92,7 +93,7 @@ export function tradeList(collection: Card[], locations: Location[], needs: Deck
 function byValue(a: TradeRow, b: TradeRow) {
   return (
     (b.price ?? -1) - (a.price ?? -1) ||
-    a.card.name.localeCompare(b.card.name) ||
+    compareText(a.card.name, b.card.name) ||
     a.copy.id - b.copy.id
   );
 }

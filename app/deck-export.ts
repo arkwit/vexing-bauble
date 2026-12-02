@@ -1,5 +1,6 @@
 // A deck list as text for Archidekt, Moxfield, MTG Arena and the like. Each
 // format reads back in with readDeckList (deck-list.ts).
+import { compareText } from "./locale";
 import type { DeckCategoryView, DeckEntryView, DeckView } from "./actions";
 
 export type DeckTextFormat = "printings" | "archidekt" | "names";
@@ -93,7 +94,7 @@ function archidektCategory(category: DeckCategoryView) {
 }
 
 const byCardName = (left: DeckEntryView, right: DeckEntryView) =>
-  left.card_name.localeCompare(right.card_name);
+  compareText(left.card_name, right.card_name);
 
 export function deckListText(deck: DeckView, format: DeckTextFormat): string {
   const categories = new Map(deck.categories.map((category) => [category.id, category]));

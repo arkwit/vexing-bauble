@@ -2,6 +2,7 @@
 // several decks want, from what every deck's list asks for (GET /decks/needs)
 // and where your copies are. Basic lands never count: not as missing, not as
 // a conflict (ROADMAP, Leitprinzip 6).
+import { compareText } from "./locale";
 import type { Card } from "@/types/card";
 import type { DeckNeed, Location } from "./actions";
 
@@ -128,15 +129,15 @@ export function deckConflicts(
     rows.set(need.card_id, row);
   }
 
-  const all = [...rows.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const all = [...rows.values()].sort((a, b) => compareText(a.name, b.name));
   for (const row of all) {
-    row.decks.sort((a, b) => a.name.localeCompare(b.name));
+    row.decks.sort((a, b) => compareText(a.name, b.name));
   }
   const onLoan = (row: ConflictRow) => Math.min(row.short, row.lent);
   return {
     shared: all
       .filter((row) => row.decks.length > 1)
-      .sort((a, b) => b.short - a.short || a.name.localeCompare(b.name)),
+      .sort((a, b) => b.short - a.short || compareText(a.name, b.name)),
     shortages: all
       .filter((row) => row.short - onLoan(row) > 0)
       .map((row) => ({ cardId: row.cardId, name: row.name, quantity: row.short - onLoan(row) })),

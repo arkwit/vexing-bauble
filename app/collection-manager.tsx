@@ -1,6 +1,6 @@
 "use client";
 
-import { APP_LOCALE } from "./locale";
+import { APP_LOCALE, compareText } from "./locale";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -1383,7 +1383,7 @@ export default function CollectionManager({
                   })
                 )
               )
-            ).sort((left, right) => left.localeCompare(right))
+            ).sort(compareText)
           : []);
       optionsByField.set(field.key, options);
     }
@@ -1445,7 +1445,7 @@ export default function CollectionManager({
       })
       .sort((left, right) => {
         const direction = sortDirection === "asc" ? 1 : -1;
-        const compareNames = () => left.card.name.localeCompare(right.card.name);
+        const compareNames = () => compareText(left.card.name, right.card.name);
 
         if (sortBy === "quantity") {
           return (
@@ -1456,7 +1456,7 @@ export default function CollectionManager({
         }
         if (sortBy === "set") {
           return (
-            left.printing.set_code.localeCompare(right.printing.set_code) *
+            compareText(left.printing.set_code, right.printing.set_code) *
               direction ||
             compareNames() * direction
           );
@@ -1471,7 +1471,7 @@ export default function CollectionManager({
             return leftDate === null ? 1 : -1;
           }
           return (
-            leftDate.localeCompare(rightDate) * direction ||
+            compareText(leftDate, rightDate) * direction ||
             compareNames() * direction
           );
         }
@@ -2169,7 +2169,7 @@ export default function CollectionManager({
       });
       setLocations((current) =>
         [...current, location].sort((left, right) =>
-          left.name.localeCompare(right.name)
+          compareText(left.name, right.name)
         )
       );
       setNewLocationDraft(emptyLocationDraft);
@@ -2215,7 +2215,7 @@ export default function CollectionManager({
       setLocations((current) =>
         current
           .map((item) => (item.id === location.id ? location : item))
-          .sort((left, right) => left.name.localeCompare(right.name))
+          .sort((left, right) => compareText(left.name, right.name))
       );
       setEditingLocationId(null);
       setEditingLocationDraft(emptyLocationDraft);

@@ -1,5 +1,6 @@
 // Compares a parsed ManaBox export with the collection, so that importing the
 // same export again adds nothing and a newer export adds only what is new.
+import { compareText } from "./locale";
 import type { Card, OwnedCopy } from "@/types/card";
 import type { CollectionFingerprint } from "./actions";
 import {
@@ -295,8 +296,8 @@ export function planManaBoxImport(
   }
 
   const byName = (left: CopyGroup, right: CopyGroup) =>
-    left.name.localeCompare(right.name) ||
-    left.setCode.localeCompare(right.setCode);
+    compareText(left.name, right.name) ||
+    compareText(left.setCode, right.setCode);
 
   return {
     printings: [...toCreate].map(([scryfallId, copies]) => ({

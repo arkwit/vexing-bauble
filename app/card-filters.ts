@@ -1,3 +1,4 @@
+import { compareText } from "./locale";
 import type { Card, Printing } from "@/types/card";
 
 export type FilterOperator =
@@ -617,7 +618,7 @@ export function getCardTypeSuggestions(cards: Card[]) {
   }
 
   const sortAlphabetically = (values: Set<string>) =>
-    Array.from(values).sort((left, right) => left.localeCompare(right));
+    Array.from(values).sort(compareText);
 
   return {
     supertypes: sortAlphabetically(supertypes),

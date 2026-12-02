@@ -1,5 +1,6 @@
 // What a deck page shows: the deck list grouped by primary category, how much
 // of each entry is physically in the deck, and where the rest could come from.
+import { compareText } from "./locale";
 import type { Card } from "@/types/card";
 import type { DeckEntryView, DeckView, Location } from "./actions";
 
@@ -113,7 +114,7 @@ function sourcesByCard(deck: DeckView, collection: Card[], locations: Location[]
         (left, right) =>
           SOURCE_ORDER.indexOf(left.kind) - SOURCE_ORDER.indexOf(right.kind) ||
           right.count - left.count ||
-          left.name.localeCompare(right.name)
+          compareText(left.name, right.name)
       )
     );
   }
