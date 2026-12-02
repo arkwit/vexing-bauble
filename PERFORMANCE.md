@@ -75,7 +75,7 @@ gezeichneten Bild mit der Änderung. Die Suche tippt „d“, dann „ragon“, 
 | P1 | Produktionsmodus im Alltag | S | Kein Übersetzen beim Seitenaufruf, schnelleres Zeichnen | ✓ |
 | P2 | Sammlung schlanker und schneller laden | M | `/collection` von 650 ms auf < 150 ms, von 7,6 MB auf < 3 MB | ✓ (6,0 MB) |
 | P3 | Seitenwechsel ohne erneutes Laden | M | Seitenwechsel ohne 650 ms Wartezeit und ohne 7,6 MB | ✓ (Wiederbesuche) |
-| P4 | Änderungen ohne Komplett-Neuladen | M | Markieren, Bearbeiten, Verschieben von 2 s auf < 0,3 s | |
+| P4 | Änderungen ohne Komplett-Neuladen | M | Markieren, Bearbeiten, Verschieben von 2 s auf < 0,3 s | ✓ Daten; Zeit 0,67 s, Rest in P5 |
 | P5 | Raster zeichnet nur, was sichtbar ist | M | `/collection` von 4 s auf < 1,5 s, Tippen < 100 ms | |
 | P6 | SQLite: WAL und fehlender Index | S | Kein Blockieren beim Katalog-Abgleich | |
 | P7 | Katalog-Abgleich günstiger | M | Abgleich deutlich kürzer, App bleibt währenddessen flüssig | |
@@ -222,6 +222,25 @@ jeder Änderung, und jedes Mal kostet das 650 ms und 7,6 MB.
 - **Fertig, wenn** „For trade“, Bearbeiten, Verschieben und Löschen einer Kopie unter
   300 ms sichtbar sind und ein Test belegt, dass das Fortschreiben dieselbe Sammlung ergibt
   wie ein Neuladen.
+- **Ergebnis (02.12.):** Daten erreicht, Zeit noch nicht (wartet auf P5).
+  - `app/collection-updates.ts`: `applyCopyChanges()` schreibt neue, geänderte und
+    gelöschte Kopien in die Sammlung, in der Form von `GET /collection` (Kopien nach ID,
+    leere Drucke und Karten fallen weg, Unverändertes bleibt dasselbe Objekt). Gehört eine
+    Kopie zu einem Druck, den die Seite noch nicht hat, lädt sie neu. Ein Test vergleicht
+    nach jedem von 300 zufälligen Schritten mit einem Neuladen.
+  - Fortgeschrieben statt neu geladen: Hinzufügen (auch „Add another“), Bearbeiten,
+    „For trade“, Löschen einer Kopie, Mehrfach-Bearbeiten (auch Verschieben),
+    Mehrfach-Markieren und -Löschen. Die Routen ändern nur die angefragten Kopien (dazu
+    Deck-Einträge, die nicht Teil der Sammlung sind); die Orte-Liste ändert sich dabei
+    nicht. Weiter neu geladen: Import, Rückgängig, Orte, Decks, Verleihen, Druck- und
+    Tauschseite, Katalog-Abgleich.
+  - Gemessen: „For trade“ 1,12 → 0,67 s (zurück 1,03 → 0,82 s). Aufgeschlüsselt: Server
+    ~20 ms, dafür zeichnet React alle 3.185 Kacheln zweimal neu, 264 ms für den
+    „busy“-Zustand beim Klick und 364 ms für die neue Sammlung. Unter 300 ms kommt es erst
+    mit memoisierten Kacheln bzw. einem Raster, das nur Sichtbares zeichnet (P5).
+  - Nach einer Änderung lädt die Seite, wenn man sie verlässt und wieder öffnet, einmal
+    neu: Ihr Datenstand bleibt der zuletzt geladene, weil die Schreib-Routen keinen neuen
+    mitliefern (sicher, kostet einmal 1 MB).
 
 ## P5 Raster zeichnet nur, was sichtbar ist · M
 
@@ -286,7 +305,7 @@ Seitenwechseln als am 29.11.). Spätere Pakete messen gegen diese Spalte.
 | `/` bereit (erster Aufruf) | 3,7 s | 2,1 s | < 1,5 s | P2: 1,74 s (wiederholt 0,69 s) |
 | `/collection` bereit | 4,1–4,6 s | 4,4–5,1 s | < 1,5 s | P2: 3,8–4,0 s |
 | DOM-Knoten `/collection` | 77.000 | 77.173 | < 10.000 | |
-| „For trade“ bis sichtbar | 2,0 s | 1,8–2,1 s | < 0,3 s | P2: 1,1–1,3 s |
+| „For trade“ bis sichtbar | 2,0 s | 1,8–2,1 s | < 0,3 s | P2: 1,1–1,3 s; P4: 0,67 s |
 | Suche: Zeichen / Leeren | 0,5 s / 1,7 s | 0,44 s / 1,41 s | < 0,1 s / < 0,3 s | P2: 0,28 s / 1,43 s |
 | Seitenwechsel zu `/collection` | – | 3,0–4,0 s | | P2: 2,6 s; P3: Wiederbesuch 1,95 s ohne Laden |
 | JS-Heap nach 6 Seitenwechseln | 153 MB | 109 MB (63.773 Knoten) | < 80 MB | P2: 104 MB; P3: 96 MB |

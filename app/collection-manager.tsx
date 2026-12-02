@@ -85,6 +85,7 @@ import ExportDialog from "./export-dialog";
 import HistoryView from "./history-view";
 import ManaBoxImportDialog from "./manabox-import-dialog";
 import ListImportDialog from "./list-import-dialog";
+import { applyCopyChanges, type CopyChanges } from "./collection-updates";
 
 type CollectionManagerProps = {
   initialCollection: Card[];
@@ -1508,6 +1509,28 @@ export default function CollectionManager({
     return updatedCollection;
   }
 
+  /** Writes copy changes the backend confirmed into the collection instead
+   * of loading all of it again (PERFORMANCE.md, P4), or loads it if a copy
+   * belongs to a printing this page does not have yet. The data version
+   * stays the one loaded last, so after leaving, the page reloads once when
+   * it shows again. */
+  async function updateCollection(changes: CopyChanges) {
+    const updatedCollection = applyCopyChanges(collection, changes);
+    if (updatedCollection === null) {
+      return refreshCollection();
+    }
+    setCollection(updatedCollection);
+    const printingIds = new Set(
+      updatedCollection.flatMap((card) =>
+        card.printings.map((printing) => printing.id)
+      )
+    );
+    setSelectedPrintingIds((current) =>
+      current.filter((id) => printingIds.has(id))
+    );
+    return updatedCollection;
+  }
+
   function syncActiveEntry(updatedCollection: Card[], entry: CollectionEntry) {
     // Opened from the grid: the copies in this view, as when it opened.
     // Opened elsewhere (a price alert) or on a page without a location: the
@@ -1607,8 +1630,8 @@ export default function CollectionManager({
 
     try {
       const { printing } = await importScryfallPrinting(selectedCard.id);
-      await createOwnedCopy(printing.id, toCopyInput(addDraft));
-      await refreshCollection();
+      const added = await createOwnedCopy(printing.id, toCopyInput(addDraft));
+      await updateCollection({ added: [added] });
       setIsAddOpen(false);
       setSearchQuery("");
       setPrintingQuery("");
@@ -1650,13 +1673,13 @@ export default function CollectionManager({
     );
 
     try {
-      await createOwnedCopy(
+      const added = await createOwnedCopy(
         entry.printing.id,
         toCopyInput(
           createCopyDraft(copyDefaults, finish, activeLocationDraftValue)
         )
       );
-      const updatedCollection = await refreshCollection();
+      const updatedCollection = await updateCollection({ added: [added] });
       if (activeEntry) {
         syncActiveEntry(updatedCollection, entry);
       }
@@ -1681,8 +1704,8 @@ export default function CollectionManager({
     setDialogError("");
 
     try {
-      await updateOwnedCopy(copyId, toCopyInput(editDraft));
-      const updatedCollection = await refreshCollection();
+      const updated = await updateOwnedCopy(copyId, toCopyInput(editDraft));
+      const updatedCollection = await updateCollection({ updated: [updated] });
       if (activeEntry) {
         syncActiveEntry(updatedCollection, activeEntry);
       }
@@ -1702,8 +1725,10 @@ export default function CollectionManager({
     setBusy(true);
     setDialogError("");
     try {
-      await updateManyOwnedCopies([copy.id], { for_trade: !copy.for_trade });
-      const refreshedCollection = await refreshCollection();
+      const updated = await updateManyOwnedCopies([copy.id], {
+        for_trade: !copy.for_trade,
+      });
+      const refreshedCollection = await updateCollection({ updated });
       syncActiveEntry(refreshedCollection, activeEntry);
       setNotice(copy.for_trade ? "Copy taken off the trade list." : "Copy put on the trade list.");
     } catch (error) {
@@ -1726,7 +1751,7 @@ export default function CollectionManager({
 
     try {
       await deleteOwnedCopy(copy.id);
-      const refreshedCollection = await refreshCollection();
+      const refreshedCollection = await updateCollection({ deleted: [copy.id] });
       syncActiveEntry(refreshedCollection, activeEntry);
       setNotice("Copy removed from your collection.");
     } catch (error) {
@@ -2180,8 +2205,8 @@ export default function CollectionManager({
     setBusy(true);
     setPageError("");
     try {
-      await updateManyOwnedCopies(copyIds, { for_trade: true });
-      await refreshCollection();
+      const updated = await updateManyOwnedCopies(copyIds, { for_trade: true });
+      await updateCollection({ updated });
       setNotice(
         `Marked ${copyIds.length} ${copyIds.length === 1 ? "copy" : "copies"} for trade. You can undo it in History.`
       );
@@ -2264,7 +2289,7 @@ export default function CollectionManager({
         selectedCopyIds,
         updates
       );
-      await refreshCollection();
+      await updateCollection({ updated: updatedCopies });
       setSelectedPrintingIds([]);
       setBulkEditOpen(false);
       setNotice(`Updated ${updatedCopies.length.toLocaleString()} copies.`);
@@ -2303,7 +2328,7 @@ export default function CollectionManager({
 
     try {
       const result = await deleteManyOwnedCopies(selectedCopyIds);
-      await refreshCollection();
+      await updateCollection({ deleted: selectedCopyIds });
       setSelectedPrintingIds([]);
       setNotice(`Removed ${result.deleted.toLocaleString()} copies.`);
     } catch (error) {
