@@ -45,7 +45,7 @@ danach wird die Kopie weiterverwendet, `--fresh` kopiert neu), baut das Frontend
 Backend (8001, ohne Katalog-Abgleich) und Produktions-Frontend (3001):
 
 ```powershell
-node scripts/perf/serve.mjs            # --no-build: letzten Build starten
+node scripts/perf/serve.mjs            # --no-build: letzten Build starten, --dev: next dev
 ```
 
 In einer zweiten Konsole, **zuerst das Frontend** (die ersten Seitenaufrufe nach dem Start
@@ -72,7 +72,7 @@ gezeichneten Bild mit der Änderung. Die Suche tippt „d“, dann „ragon“, 
 | AP | Arbeitspaket | Größe | Erwarteter Gewinn | Stand |
 |---|---|---|---|---|
 | P0 | Messbasis | S | Vergleichbare Zahlen für alle weiteren Pakete | ✓ |
-| P1 | Produktionsmodus im Alltag | S | Kein Übersetzen beim Seitenaufruf, schnelleres Zeichnen | |
+| P1 | Produktionsmodus im Alltag | S | Kein Übersetzen beim Seitenaufruf, schnelleres Zeichnen | ✓ |
 | P2 | Sammlung schlanker und schneller laden | M | `/collection` von 650 ms auf < 150 ms, von 7,6 MB auf < 3 MB | |
 | P3 | Seitenwechsel ohne erneutes Laden | M | Seitenwechsel ohne 650 ms Wartezeit und ohne 7,6 MB | |
 | P4 | Änderungen ohne Komplett-Neuladen | M | Markieren, Bearbeiten, Verschieben von 2 s auf < 0,3 s | |
@@ -103,6 +103,18 @@ gezeichneten Bild mit der Änderung. Die Suche tippt „d“, dann „ragon“, 
 - **Fertig, wenn** `.\run_server.ps1` ohne Schalter die App ohne Übersetzungspausen
   startet, `-Dev` wie bisher funktioniert und ein geänderter Quelltext vor dem Start einen
   neuen Build auslöst.
+- **Ergebnis (02.12.):** umgesetzt; gebaut wird, wenn eine Datei in `app/`, `types/`,
+  `public/`, `next.config.ts`, `package-lock.json` oder `tsconfig.json` neuer ist als der
+  letzte Build (Tests ausgenommen). Gemessen mit `serve.mjs --dev` gegen den Build:
+
+  | Messwert | `next dev` (bisher) | `next start` (jetzt) |
+  |---|---|---|
+  | `/` bereit, erster Aufruf | 4,6 s | 2,1 s |
+  | `/collection` bereit | 6,7–14,6 s | 4,4–5,1 s |
+  | „For trade“ bis sichtbar | 8,7 s | 2,1 s |
+  | Suche: Zeichen / Leeren | 1,05 s / 3,84 s | 0,44 s / 1,41 s |
+  | Seitenwechsel zu `/collection` | 9,9 s | 3,0–4,0 s |
+  | JS-Heap nach 6 Seitenwechseln | 148 MB | 109 MB |
 
 ## P2 Sammlung schlanker und schneller laden · M
 

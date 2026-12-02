@@ -2,10 +2,12 @@
 // copy of the real database, the backend on port 8001 and a production build
 // of the frontend on port 3001. Stop it with Ctrl+C.
 //
-// Usage: node scripts/perf/serve.mjs [--fresh] [--no-build]
+// Usage: node scripts/perf/serve.mjs [--fresh] [--no-build] [--dev]
 //   --fresh     copy the real database again (otherwise the last copy is kept,
 //               so that measurements of different packages use the same data)
 //   --no-build  start the last production build instead of building first
+//   --dev       the development server (next dev) instead of a build; only
+//               while no other next dev runs, as both would use .next/dev
 //
 // Then measure with scripts/perf/backend.py and scripts/perf/frontend.mjs.
 import { spawn, spawnSync } from "node:child_process";
@@ -64,7 +66,8 @@ if (args.has("--fresh") || !existsSync(copy)) {
   console.log(`Using the existing copy ${copy} (--fresh copies again).`);
 }
 
-if (!args.has("--no-build")) {
+const dev = args.has("--dev");
+if (!dev && !args.has("--no-build")) {
   // next dev writes to .next/dev, so this build does not disturb a running
   // dev server. Prerendering stops at the first backend fetch, but the URL
   // has to be set to get there (as in .github/workflows/build-pi.yml).
@@ -89,7 +92,7 @@ const servers = [
       VEXING_BAUBLE_CATALOG_SYNC: "off",
     },
   }),
-  spawn(process.execPath, [nextBin, "start", "-p", String(FRONTEND_PORT)], {
+  spawn(process.execPath, [nextBin, dev ? "dev" : "start", "-p", String(FRONTEND_PORT)], {
     cwd: root,
     stdio: "inherit",
     env: { ...process.env, BACKEND_URL: `http://127.0.0.1:${BACKEND_PORT}` },
