@@ -75,8 +75,8 @@ gezeichneten Bild mit der Änderung. Die Suche tippt „d“, dann „ragon“, 
 | P1 | Produktionsmodus im Alltag | S | Kein Übersetzen beim Seitenaufruf, schnelleres Zeichnen | ✓ |
 | P2 | Sammlung schlanker und schneller laden | M | `/collection` von 650 ms auf < 150 ms, von 7,6 MB auf < 3 MB | ✓ (6,0 MB) |
 | P3 | Seitenwechsel ohne erneutes Laden | M | Seitenwechsel ohne 650 ms Wartezeit und ohne 7,6 MB | ✓ (Wiederbesuche) |
-| P4 | Änderungen ohne Komplett-Neuladen | M | Markieren, Bearbeiten, Verschieben von 2 s auf < 0,3 s | ✓ Daten; Zeit 0,67 s, Rest in P5 |
-| P5 | Raster zeichnet nur, was sichtbar ist | M | `/collection` von 4 s auf < 1,5 s, Tippen < 100 ms | |
+| P4 | Änderungen ohne Komplett-Neuladen | M | Markieren, Bearbeiten, Verschieben von 2 s auf < 0,3 s | ✓ (mit P5: 0,1 s) |
+| P5 | Raster zeichnet nur, was sichtbar ist | M | `/collection` von 4 s auf < 1,5 s, Tippen < 100 ms | ✓ |
 | P6 | SQLite: WAL und fehlender Index | S | Kein Blockieren beim Katalog-Abgleich | |
 | P7 | Katalog-Abgleich günstiger | M | Abgleich deutlich kürzer, App bleibt währenddessen flüssig | |
 | P8 | Feinschliff | S–M | Weniger Neuzeichnen, weniger Speicher | |
@@ -255,6 +255,27 @@ jeder Änderung, und jedes Mal kostet das 650 ms und 7,6 MB.
   Tippen nie auf das Raster wartet.
 - **Fertig, wenn** `/collection` unter 1,5 s bereit ist, unter 10.000 DOM-Knoten hat und
   jedes Zeichen in der Suche unter 100 ms erscheint.
+- **Entscheidung (02.12.):** Nachladen beim Scrollen statt Fenster-Technik: keine neue
+  Abhängigkeit, das CSS-Raster bleibt; in Kauf genommen, dass weites Scrollen wieder viele
+  Kacheln ins DOM bringt und Strg+F nur geladene Kacheln findet.
+- **Ergebnis (02.12.):** erreicht, `/collection` beim ersten Aufruf knapp.
+  - Die Kachel ist eine eigene, memoisierte Komponente (`CardTile`); Öffnen und Auswählen
+    sind stabile Callbacks, die Auswahl ein Set. Das Raster zeichnet 120 Kacheln und je
+    120 weitere, sobald man sich auf 1.500 px seinem Ende nähert (IntersectionObserver).
+    Eine neue Suche, ein Filter oder eine Sortierung beginnt wieder bei 120 (auch zurück
+    zur Liste vor einer Suche: sonst zeichnete sie alles zuvor Geladene auf einmal).
+    Suchtext und Scryfall-Suche laufen über `useDeferredValue`. „Alle Treffer
+    auswählen“, Trefferzahl und Auswahl gelten weiter für alle Treffer.
+  - Von Hand geprüft: Scrollen lädt bis zur letzten der 3.185 Kacheln; Suchen und Leeren
+    nach weitem Scrollen 174 ms.
+  - Gemessen (drei Läufe): `/collection` bereit 1,31–1,77 s beim ersten, 0,99–1,41 s beim
+    wiederholten Aufruf (vorher 3,8–4,0 s); 3.234 statt 77.173 DOM-Knoten, 12,6 statt
+    56 MB JS-Heap. „For trade“ 0,10–0,15 s (P4-Ziel jetzt erreicht). Suche: Zeichen
+    0,01 s, Treffer 0,08–0,13 s, Leeren 0,10–0,12 s. Seitenwechsel 0,4–0,65 s, Wiederbesuch
+    von `/collection` 0,17 s. Nach sechs Seitenwechseln 3.600 Knoten und 53 MB.
+  - Was beim ersten Aufruf bleibt, ist nicht mehr das Raster: `/` und `/trade` brauchen
+    gleich lange. Jede Seite bettet die Sammlung ein (7 MB entpackt), die der Browser
+    einlesen muss – der größere Schritt aus P3 (gemeinsame Sammlung im Layout).
 
 ## P6 SQLite: WAL und fehlender Index · S
 
@@ -303,9 +324,9 @@ Seitenwechseln als am 29.11.). Spätere Pakete messen gegen diese Spalte.
 |---|---|---|---|---|
 | `GET /collection` | 650 ms, 7,6 MB | 612–726 ms, 7,8 MB | < 150 ms, < 3 MB | P2: 146 ms nach Änderung, 5 ms gespeichert, 6,0 MB |
 | `/` bereit (erster Aufruf) | 3,7 s | 2,1 s | < 1,5 s | P2: 1,74 s (wiederholt 0,69 s) |
-| `/collection` bereit | 4,1–4,6 s | 4,4–5,1 s | < 1,5 s | P2: 3,8–4,0 s |
-| DOM-Knoten `/collection` | 77.000 | 77.173 | < 10.000 | |
-| „For trade“ bis sichtbar | 2,0 s | 1,8–2,1 s | < 0,3 s | P2: 1,1–1,3 s; P4: 0,67 s |
-| Suche: Zeichen / Leeren | 0,5 s / 1,7 s | 0,44 s / 1,41 s | < 0,1 s / < 0,3 s | P2: 0,28 s / 1,43 s |
-| Seitenwechsel zu `/collection` | – | 3,0–4,0 s | | P2: 2,6 s; P3: Wiederbesuch 1,95 s ohne Laden |
-| JS-Heap nach 6 Seitenwechseln | 153 MB | 109 MB (63.773 Knoten) | < 80 MB | P2: 104 MB; P3: 96 MB |
+| `/collection` bereit | 4,1–4,6 s | 4,4–5,1 s | < 1,5 s | P2: 3,8–4,0 s; P5: 1,3–1,8 s (wiederholt 1,0–1,4 s) |
+| DOM-Knoten `/collection` | 77.000 | 77.173 | < 10.000 | P5: 3.234 |
+| „For trade“ bis sichtbar | 2,0 s | 1,8–2,1 s | < 0,3 s | P2: 1,1–1,3 s; P4: 0,67 s; P5: 0,10–0,15 s |
+| Suche: Zeichen / Leeren | 0,5 s / 1,7 s | 0,44 s / 1,41 s | < 0,1 s / < 0,3 s | P2: 0,28 s / 1,43 s; P5: 0,01 s / 0,11 s |
+| Seitenwechsel zu `/collection` | – | 3,0–4,0 s | | P2: 2,6 s; P3: Wiederbesuch 1,95 s ohne Laden; P5: 0,55–0,65 s, Wiederbesuch 0,17 s |
+| JS-Heap nach 6 Seitenwechseln | 153 MB | 109 MB (63.773 Knoten) | < 80 MB | P2: 104 MB; P3: 96 MB; P5: 53 MB (3.600 Knoten) |

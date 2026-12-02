@@ -1296,6 +1296,11 @@ a:focus-visible {
   gap: 30px 26px;
 }
 
+/* Below the grid while more tiles are to come; scrolling near it draws them. */
+.card-grid-more {
+  height: 1px;
+}
+
 .card-item {
   position: relative;
   min-width: 0;

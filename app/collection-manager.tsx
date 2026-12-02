@@ -3,7 +3,15 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   createLocation,
   createOwnedCopy,
@@ -832,6 +840,165 @@ function LocationCoverPreview({ location }: { location: LocationDraft }) {
   );
 }
 
+/** Tiles the grid draws at first and adds each time you scroll near its end. */
+const TILE_PAGE = 120;
+
+type CardTileProps = {
+  card: Card;
+  printing: Printing;
+  selectionMode: boolean;
+  isSelected: boolean;
+  locationById: Map<number, Location>;
+  onOpen: (entry: CollectionEntry) => void;
+  onToggleSelection: (printingId: number) => void;
+};
+
+// One tile of the grid. Memoized: a change elsewhere on the page (a dialog,
+// the busy state, one copy) draws only the tiles whose props changed, not
+// all of them (PERFORMANCE.md, P5).
+const CardTile = memo(function CardTile({
+  card,
+  printing,
+  selectionMode,
+  isSelected,
+  locationById,
+  onOpen,
+  onToggleSelection,
+}: CardTileProps) {
+  const imageUrl = printing.image_uri;
+  const quantity = printing.copies.length;
+  const foreignLanguages = getForeignLanguages(printing.copies);
+  const valuation = getPrintingValuation(printing);
+  const absoluteChange = formatPriceChange(
+    valuation.absoluteChange
+  );
+  const relativeChange = formatPercentChange(
+    valuation.relativeChange
+  );
+  const rarityClass = `rarity-${printing.rarity?.toLowerCase() ?? "common"}`;
+  const foil = printing.copies.some((copy) =>
+    ["foil", "etched"].includes(copy.finish.toLowerCase())
+  );
+
+  return (
+    <article className={`card-item${isSelected ? " selected" : ""}`}>
+      <button
+        className={`card-art-button${foil ? " foil-card" : ""}`}
+        aria-label={
+          selectionMode
+            ? `${isSelected ? "Deselect" : "Select"} ${card.name}`
+            : `View ${card.name} details`
+        }
+        aria-pressed={selectionMode ? isSelected : undefined}
+        onClick={() =>
+          selectionMode
+            ? onToggleSelection(printing.id)
+            : onOpen({ card, printing })
+        }
+      >
+        <CardImage
+          className="card-art"
+          src={imageUrl}
+          alt={card.name}
+          fallback={
+            <CardPlaceholder
+              name={card.name}
+              detail={card.type_line ?? "MAGIC CARD"}
+            />
+          }
+        />
+        {foil && (
+          <span className="foil-sheen" aria-hidden="true" />
+        )}
+        <span className="quantity-badge">{quantity}</span>
+        {(() => {
+          const loans = [
+            ...new Set(
+              printing.copies
+                .map((copy) =>
+                  copy.location_id === null
+                    ? undefined
+                    : locationById.get(copy.location_id)
+                )
+                .filter((location) => location?.kind === "lent")
+            ),
+          ] as Location[];
+          return loans.length > 0 ? (
+            <span
+              className="lent-badge"
+              title={loans.map(describeLoan).join("; ")}
+            >
+              {loans.length === 1 && loans[0].borrower
+                ? `Lent to ${loans[0].borrower}`
+                : "Lent"}
+            </span>
+          ) : null;
+        })()}
+        {foreignLanguages.length > 0 && (
+          <span
+            className="language-badge"
+            title={`Owned in ${foreignLanguages.join(", ")}`}
+          >
+            {foreignLanguages.length === 1
+              ? getLanguageLabel(foreignLanguages[0])
+              : `${getLanguageLabel(foreignLanguages[0])}+${foreignLanguages.length - 1}`}
+          </span>
+        )}
+        <span
+          className="market-price-badge"
+          title="Current market price per copy"
+        >
+          {formatEuroAmount(valuation.currentValue) ?? "— €"}
+        </span>
+      </button>
+      {selectionMode && (
+        <span
+          className="card-selection-mark"
+          aria-hidden="true"
+        >
+          {isSelected ? "✓" : ""}
+        </span>
+      )}
+      <div
+        className="card-valuation"
+        title="Average market value and price change per owned copy, using Scryfall EUR prices and recorded purchase prices."
+      >
+        <div className="card-printing-meta">
+          <Image
+            className={`set-symbol ${rarityClass}`}
+            src={`https://svgs.scryfall.io/sets/${printing.set_code.toLowerCase()}.svg`}
+            alt=""
+            aria-hidden="true"
+            width={16}
+            height={16}
+            loading="lazy"
+            unoptimized
+            style={{ width: 16, height: 16 }}
+            onError={(event) => {
+              event.currentTarget.style.visibility = "hidden";
+            }}
+          />
+          <strong>{printing.set_code.toUpperCase()}</strong>
+          <span>#{printing.collector_number}</span>
+        </div>
+        <span
+          className={
+            valuation.absoluteChange === null ||
+            valuation.absoluteChange === 0
+              ? "neutral"
+              : valuation.absoluteChange > 0
+                ? "positive"
+                : "negative"
+          }
+        >
+          {absoluteChange ?? "unavailable"} (
+          {relativeChange ?? "—"})
+        </span>
+      </div>
+    </article>
+  );
+});
+
 export default function CollectionManager({
   initialCollection,
   initialCollectionVersion,
@@ -1225,9 +1392,13 @@ export default function CollectionManager({
     () => getCardTypeSuggestions(visibleCollection),
     [visibleCollection]
   );
+  // Typing shows at once; the grid follows when React has time, so a letter
+  // never waits for thousands of tiles (P5).
+  const deferredSearchFilter = useDeferredValue(searchFilter);
+  const deferredScryfallQuery = useDeferredValue(scryfallQuery);
   const scryfallSearch = useMemo(
-    () => parseScryfallSearch(scryfallQuery),
-    [scryfallQuery]
+    () => parseScryfallSearch(deferredScryfallQuery),
+    [deferredScryfallQuery]
   );
   const activeFilterCount = filterGroups.reduce(
     (count, group) =>
@@ -1239,7 +1410,7 @@ export default function CollectionManager({
       ? scryfallQuery.trim().length > 0
       : searchFilter.trim().length > 0 || activeFilterCount > 0;
   const entries = useMemo(() => {
-    const normalizedFilter = searchFilter.trim().toLocaleLowerCase();
+    const normalizedFilter = deferredSearchFilter.trim().toLocaleLowerCase();
 
     return visibleCollection
       .flatMap((card) =>
@@ -1346,7 +1517,7 @@ export default function CollectionManager({
   }, [
     visibleCollection,
     searchMode,
-    searchFilter,
+    deferredSearchFilter,
     scryfallSearch,
     filterGroups,
     filterGroupOperator,
@@ -1365,6 +1536,59 @@ export default function CollectionManager({
         .filter(({ printing }) => selectedPrintingIds.includes(printing.id)),
     [visibleCollection, selectedPrintingIds]
   );
+  const selectedPrintingSet = useMemo(
+    () => new Set(selectedPrintingIds),
+    [selectedPrintingIds]
+  );
+
+  // The grid draws TILE_PAGE tiles and the next ones as you scroll near its
+  // end, instead of all of them at once (P5). A new search, filter or sort
+  // starts again at the top.
+  const tileListKey = JSON.stringify([
+    searchMode,
+    deferredSearchFilter,
+    deferredScryfallQuery,
+    filterGroups,
+    filterGroupOperator,
+    selectedColors,
+    useColorIdentity,
+    colorMatchMode,
+    sortBy,
+    sortDirection,
+  ]);
+  const [shownTiles, setShownTiles] = useState({
+    key: tileListKey,
+    count: TILE_PAGE,
+  });
+  // Forgotten, not just passed over: back to the list before a search, the
+  // grid would otherwise draw all the tiles scrolled to before at once.
+  if (shownTiles.key !== tileListKey) {
+    setShownTiles({ key: tileListKey, count: TILE_PAGE });
+  }
+  const tileCount = shownTiles.key === tileListKey ? shownTiles.count : TILE_PAGE;
+  const shownEntries = useMemo(
+    () => entries.slice(0, tileCount),
+    [entries, tileCount]
+  );
+  const moreTilesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const marker = moreTilesRef.current;
+    if (!marker) {
+      return;
+    }
+    // Still in reach after the next tiles came: the new observer reports it
+    // at once, and more follow.
+    const observer = new IntersectionObserver(
+      (observed) => {
+        if (observed.some((item) => item.isIntersecting)) {
+          setShownTiles({ key: tileListKey, count: tileCount + TILE_PAGE });
+        }
+      },
+      { rootMargin: "0px 0px 1500px 0px" }
+    );
+    observer.observe(marker);
+    return () => observer.disconnect();
+  }, [tileListKey, tileCount, shownEntries.length, entries.length]);
   const selectedCopyIds = selectedEntries.flatMap(({ printing }) =>
     printing.copies.map((copy) => copy.id)
   );
@@ -2163,13 +2387,17 @@ export default function CollectionManager({
     setSettingsDraft(standardCopyDefaults);
   }
 
-  function openManageDialog(entry: CollectionEntry, scope: "view" | "all" = "view") {
-    setNotice("");
-    setDialogError("");
-    setEditingCopyId(null);
-    setActiveEntryScope(scope);
-    setActiveEntry(entry);
-  }
+  // Stable, so that the memoized tiles keep their props (P5).
+  const openManageDialog = useCallback(
+    (entry: CollectionEntry, scope: "view" | "all" = "view") => {
+      setNotice("");
+      setDialogError("");
+      setEditingCopyId(null);
+      setActiveEntryScope(scope);
+      setActiveEntry(entry);
+    },
+    []
+  );
 
   function findEntry(printingId: number): CollectionEntry | undefined {
     for (const card of collection) {
@@ -2217,13 +2445,13 @@ export default function CollectionManager({
     }
   }
 
-  function togglePrintingSelection(printingId: number) {
+  const togglePrintingSelection = useCallback((printingId: number) => {
     setSelectedPrintingIds((current) =>
       current.includes(printingId)
         ? current.filter((id) => id !== printingId)
         : [...current, printingId]
     );
-  }
+  }, []);
 
   function toggleVisibleSelection() {
     const visibleIds = entries.map(({ printing }) => printing.id);
@@ -3785,146 +4013,26 @@ export default function CollectionManager({
         )}
 
         {entries.length > 0 ? (
-          <div className={`card-grid${selectionMode ? " selection-mode" : ""}`}>
-            {entries.map(({ card, printing }) => {
-              const imageUrl = printing.image_uri;
-              const quantity = printing.copies.length;
-              const foreignLanguages = getForeignLanguages(printing.copies);
-              const valuation = getPrintingValuation(printing);
-              const absoluteChange = formatPriceChange(
-                valuation.absoluteChange
-              );
-              const relativeChange = formatPercentChange(
-                valuation.relativeChange
-              );
-              const rarityClass = `rarity-${printing.rarity?.toLowerCase() ?? "common"}`;
-              const foil = printing.copies.some((copy) =>
-                ["foil", "etched"].includes(copy.finish.toLowerCase())
-              );
-              const isSelected = selectedPrintingIds.includes(printing.id);
-
-              return (
-                <article
-                  className={`card-item${isSelected ? " selected" : ""}`}
+          <>
+            <div className={`card-grid${selectionMode ? " selection-mode" : ""}`}>
+              {shownEntries.map(({ card, printing }) => (
+                <CardTile
                   key={printing.id}
-                >
-                  <button
-                    className={`card-art-button${foil ? " foil-card" : ""}`}
-                    aria-label={
-                      selectionMode
-                        ? `${isSelected ? "Deselect" : "Select"} ${card.name}`
-                        : `View ${card.name} details`
-                    }
-                    aria-pressed={selectionMode ? isSelected : undefined}
-                    onClick={() =>
-                      selectionMode
-                        ? togglePrintingSelection(printing.id)
-                        : openManageDialog({ card, printing })
-                    }
-                  >
-                    <CardImage
-                      className="card-art"
-                      src={imageUrl}
-                      alt={card.name}
-                      fallback={
-                        <CardPlaceholder
-                          name={card.name}
-                          detail={card.type_line ?? "MAGIC CARD"}
-                        />
-                      }
-                    />
-                    {foil && (
-                      <span className="foil-sheen" aria-hidden="true" />
-                    )}
-                    <span className="quantity-badge">{quantity}</span>
-                    {(() => {
-                      const loans = [
-                        ...new Set(
-                          printing.copies
-                            .map((copy) =>
-                              copy.location_id === null
-                                ? undefined
-                                : locationById.get(copy.location_id)
-                            )
-                            .filter((location) => location?.kind === "lent")
-                        ),
-                      ] as Location[];
-                      return loans.length > 0 ? (
-                        <span
-                          className="lent-badge"
-                          title={loans.map(describeLoan).join("; ")}
-                        >
-                          {loans.length === 1 && loans[0].borrower
-                            ? `Lent to ${loans[0].borrower}`
-                            : "Lent"}
-                        </span>
-                      ) : null;
-                    })()}
-                    {foreignLanguages.length > 0 && (
-                      <span
-                        className="language-badge"
-                        title={`Owned in ${foreignLanguages.join(", ")}`}
-                      >
-                        {foreignLanguages.length === 1
-                          ? getLanguageLabel(foreignLanguages[0])
-                          : `${getLanguageLabel(foreignLanguages[0])}+${foreignLanguages.length - 1}`}
-                      </span>
-                    )}
-                    <span
-                      className="market-price-badge"
-                      title="Current market price per copy"
-                    >
-                      {formatEuroAmount(valuation.currentValue) ?? "— €"}
-                    </span>
-                  </button>
-                  {selectionMode && (
-                    <span
-                      className="card-selection-mark"
-                      aria-hidden="true"
-                    >
-                      {isSelected ? "✓" : ""}
-                    </span>
-                  )}
-                  <div
-                    className="card-valuation"
-                    title="Average market value and price change per owned copy, using Scryfall EUR prices and recorded purchase prices."
-                  >
-                    <div className="card-printing-meta">
-                      <Image
-                        className={`set-symbol ${rarityClass}`}
-                        src={`https://svgs.scryfall.io/sets/${printing.set_code.toLowerCase()}.svg`}
-                        alt=""
-                        aria-hidden="true"
-                        width={16}
-                        height={16}
-                        loading="lazy"
-                        unoptimized
-                        style={{ width: 16, height: 16 }}
-                        onError={(event) => {
-                          event.currentTarget.style.visibility = "hidden";
-                        }}
-                      />
-                      <strong>{printing.set_code.toUpperCase()}</strong>
-                      <span>#{printing.collector_number}</span>
-                    </div>
-                    <span
-                      className={
-                        valuation.absoluteChange === null ||
-                        valuation.absoluteChange === 0
-                          ? "neutral"
-                          : valuation.absoluteChange > 0
-                            ? "positive"
-                            : "negative"
-                      }
-                    >
-                      {absoluteChange ?? "unavailable"} (
-                      {relativeChange ?? "—"})
-                    </span>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                  card={card}
+                  printing={printing}
+                  selectionMode={selectionMode}
+                  isSelected={selectedPrintingSet.has(printing.id)}
+                  locationById={locationById}
+                  onOpen={openManageDialog}
+                  onToggleSelection={togglePrintingSelection}
+                />
+              ))}
+            </div>
+            {shownEntries.length < entries.length && (
+              // Comes into reach while scrolling: the next tiles are drawn.
+              <div ref={moreTilesRef} className="card-grid-more" aria-hidden="true" />
+            )}
+          </>
         ) : (
           <div className="empty-state">
             <span className="empty-mark" aria-hidden="true">✳</span>
