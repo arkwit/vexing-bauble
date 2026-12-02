@@ -38,11 +38,40 @@ Raster, das nur zeichnet, was sichtbar ist (P5).
   Verhalten unverändert; ein Commit je Paket, die Zahlen in die Commit-Nachricht.
 - Die Zahlen nach jedem Paket in die Tabelle unten („Fortschritt“) eintragen.
 
+## Messen (seit P0)
+
+In einer eigenen Konsole die Messumgebung starten; sie kopiert die echte Datenbank (einmal,
+danach wird die Kopie weiterverwendet, `--fresh` kopiert neu), baut das Frontend und startet
+Backend (8001, ohne Katalog-Abgleich) und Produktions-Frontend (3001):
+
+```powershell
+node scripts/perf/serve.mjs            # --no-build: letzten Build starten
+```
+
+In einer zweiten Konsole, **zuerst das Frontend** (die ersten Seitenaufrufe nach dem Start
+zählen als „erster Aufruf“), danach das Backend:
+
+```powershell
+node scripts/perf/frontend.mjs         # --json datei.json schreibt die Rohwerte
+backend\.venv\Scripts\python scripts\perf\backend.py
+```
+
+Beenden mit Strg+C in der ersten Konsole, oder `scripts\perf\stop.ps1`. Für eine neue
+Messung die Messumgebung neu starten. Die Werte schwanken zwischen zwei Läufen um etwa
+±15 %; bei knappen Ergebnissen zweimal messen.
+
+Wie gemessen wird: „Bereit“ ist der Zeitpunkt, ab dem die Seite gezeigt wird und der
+Haupt-Thread eine Sekunde lang ohne lange Aufgabe (> 50 ms) war, ab Beginn der Navigation.
+DOM-Knoten und JS-Heap nach einer Speicherbereinigung (Chrome-DevTools-Protokoll,
+Textknoten und verborgene Seiten zählen mit). HTML-Größe übertragen (komprimiert), in
+Klammern entpackt. „For trade“ und die Suche: vom Klick bzw. Tastendruck bis zum
+gezeichneten Bild mit der Änderung. Die Suche tippt „d“, dann „ragon“, und leert dann.
+
 ## Übersicht
 
 | AP | Arbeitspaket | Größe | Erwarteter Gewinn | Stand |
 |---|---|---|---|---|
-| P0 | Messbasis | S | Vergleichbare Zahlen für alle weiteren Pakete | |
+| P0 | Messbasis | S | Vergleichbare Zahlen für alle weiteren Pakete | ✓ |
 | P1 | Produktionsmodus im Alltag | S | Kein Übersetzen beim Seitenaufruf, schnelleres Zeichnen | |
 | P2 | Sammlung schlanker und schneller laden | M | `/collection` von 650 ms auf < 150 ms, von 7,6 MB auf < 3 MB | |
 | P3 | Seitenwechsel ohne erneutes Laden | M | Seitenwechsel ohne 650 ms Wartezeit und ohne 7,6 MB | |
@@ -182,12 +211,17 @@ jeder Änderung, und jedes Mal kostet das 650 ms und 7,6 MB.
 
 ## Fortschritt
 
-| Messwert | Ausgangslage | Ziel | Erreicht |
-|---|---|---|---|
-| `GET /collection` | 650 ms, 7,6 MB | < 150 ms, < 3 MB | |
-| `/` bereit (erster Aufruf) | 3,7 s | < 1,5 s | |
-| `/collection` bereit | 4,1–4,6 s | < 1,5 s | |
-| DOM-Knoten `/collection` | 77.000 | < 10.000 | |
-| „For trade“ bis sichtbar | 2,0 s | < 0,3 s | |
-| Suche: Zeichen / Leeren | 0,5 s / 1,7 s | < 0,1 s / < 0,3 s | |
-| JS-Heap nach 6 Seitenwechseln | 153 MB | < 80 MB | |
+„P0“ sind die Werte der Messskripte vom 02.12.2026 auf derselben Datenbank (inzwischen nach
+Phase 7 neu aufgebaut: ein Deck, keine Lagerorte, daher weniger Knoten nach den
+Seitenwechseln als am 29.11.). Spätere Pakete messen gegen diese Spalte.
+
+| Messwert | Ausgangslage | P0 | Ziel | Erreicht |
+|---|---|---|---|---|
+| `GET /collection` | 650 ms, 7,6 MB | 612–726 ms, 7,8 MB | < 150 ms, < 3 MB | |
+| `/` bereit (erster Aufruf) | 3,7 s | 2,1 s | < 1,5 s | |
+| `/collection` bereit | 4,1–4,6 s | 4,4–5,1 s | < 1,5 s | |
+| DOM-Knoten `/collection` | 77.000 | 77.173 | < 10.000 | |
+| „For trade“ bis sichtbar | 2,0 s | 1,8–2,1 s | < 0,3 s | |
+| Suche: Zeichen / Leeren | 0,5 s / 1,7 s | 0,44 s / 1,41 s | < 0,1 s / < 0,3 s | |
+| Seitenwechsel zu `/collection` | – | 3,0–4,0 s | | |
+| JS-Heap nach 6 Seitenwechseln | 153 MB | 109 MB (63.773 Knoten) | < 80 MB | |

@@ -1,5 +1,6 @@
 import asyncio
 from datetime import date
+import os
 import shutil
 import tempfile
 from contextlib import asynccontextmanager
@@ -183,9 +184,13 @@ def serialize_location(session: Session, location: Location) -> LocationRead:
 async def lifespan(app: FastAPI):
     global catalog_refresh_task
     create_db_and_tables()
-    if initialize_catalog_status():
+    # The performance measurements (scripts/perf) turn the automatic catalog
+    # sync off: it would write to the database while they measure.
+    automatic_sync = os.environ.get("VEXING_BAUBLE_CATALOG_SYNC") != "off"
+    if initialize_catalog_status() and automatic_sync:
         start_catalog_sync()
-    catalog_refresh_task = asyncio.create_task(refresh_catalog_regularly())
+    if automatic_sync:
+        catalog_refresh_task = asyncio.create_task(refresh_catalog_regularly())
 
     yield
 
