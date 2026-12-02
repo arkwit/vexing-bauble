@@ -73,7 +73,7 @@ gezeichneten Bild mit der Änderung. Die Suche tippt „d“, dann „ragon“, 
 |---|---|---|---|---|
 | P0 | Messbasis | S | Vergleichbare Zahlen für alle weiteren Pakete | ✓ |
 | P1 | Produktionsmodus im Alltag | S | Kein Übersetzen beim Seitenaufruf, schnelleres Zeichnen | ✓ |
-| P2 | Sammlung schlanker und schneller laden | M | `/collection` von 650 ms auf < 150 ms, von 7,6 MB auf < 3 MB | |
+| P2 | Sammlung schlanker und schneller laden | M | `/collection` von 650 ms auf < 150 ms, von 7,6 MB auf < 3 MB | ✓ (6,0 MB) |
 | P3 | Seitenwechsel ohne erneutes Laden | M | Seitenwechsel ohne 650 ms Wartezeit und ohne 7,6 MB | |
 | P4 | Änderungen ohne Komplett-Neuladen | M | Markieren, Bearbeiten, Verschieben von 2 s auf < 0,3 s | |
 | P5 | Raster zeichnet nur, was sichtbar ist | M | `/collection` von 4 s auf < 1,5 s, Tippen < 100 ms | |
@@ -139,6 +139,40 @@ jeder Änderung, und jedes Mal kostet das 650 ms und 7,6 MB.
   (Vergleichstest mit vollem und schlankem `filter_data`).
 - **Fertig, wenn** `/collection` unter 150 ms (kalt) bzw. 10 ms (zwischengespeichert)
   braucht, unter 3 MB groß ist und alle Filter und Suchen unverändert arbeiten.
+- **Ergebnis (02.12.):** Zeit erreicht, Größe nicht ganz.
+  - `backend/collection_data.py` baut die Antwort aus zwei Abfragen (die Kopien sortiert
+    in schmalen Zeilen, die Drucke samt Karten je einmal) und schreibt das JSON selbst; die
+    Antwort ist bytegleich mit der alten (auf der echten Datenkopie verglichen). Das
+    verschlankte `filter_data` wird je gespeichertem Text gemerkt, weil es sich nur mit dem
+    Katalog-Abgleich ändert. Die Datenbank wird per Memory-Mapping gelesen
+    (`database.py`): Die eigenen Karten liegen verstreut in der 220-MB-Datei, und SQLites
+    2-MB-Cache las sie bei jeder Abfrage neu (95 statt 26 ms).
+  - Zwischenspeicher: `database.data_version()` zählt jede Verbindung, die geschrieben hat,
+    wenn sie in den Pool zurückgeht (dann ist ihr Commit lesbar). So gilt er für alle
+    Routen und den Katalog-Abgleich, ohne dass eine Route daran denken muss.
+  - `filter_data` verlustfrei verschlankt: `false`-Flags weg (Scryfall hat sie immer, fehlt
+    = false), Legalitäten nach Status gruppiert (`{"legal": ["commander", …]}`; nur
+    `not_legal` wegzulassen hätte „Explorer: Not legal“ geändert, denn Scryfall kennt
+    Explorer nicht), Kopien der Spalten `set_code`, `set_name`, `rarity`,
+    `collector_number` weg (auf allen 120.187 Drucken identisch), `artist_ids` (ungelesen)
+    weg, von `prices` nur `usd`, `eur`, `eur_foil`, `eur_etched`. Filter und Suche lesen
+    Set-Name und Seltenheit nun aus dem Druck.
+  - Tests: `backend/tests/test_collection_data.py` (Form wie `CardCollectionRead`,
+    Reihenfolge, Zwischenspeicher verfällt nach Änderungen über die API und über eigene
+    Sitzungen) und `app/collection-data.test.ts`: 51 echte Katalogkarten mit Sonderfällen,
+    alle Filterfelder mit allen Werten und Operatoren, alle Format/Legalitäts-Paare, die
+    Auswahllisten und rund 120 Suchen finden auf schlankem und vollem `filter_data`
+    dasselbe. Einmalig zusätzlich: alter Code auf vollen Daten gegen neuen auf schlanken
+    (5.458 Regeln, 117 Suchen, 31.846 Treffer) – gleich.
+  - Gemessen: `/collection` aus dem Speicher 5–6 ms, nach einer Änderung 146 ms, erster
+    Aufbau nach dem Start ~300 ms; 6,0 MB statt 7,8 MB. **Unter 3 MB** geht so nicht: Schon
+    die Felder außerhalb von `filter_data` sind inzwischen 3,15 MB (Kopien mit
+    `home_location_id`, `for_trade`, Preise mit zehn Nachkommastellen). Dafür müsste sich
+    die Form der Antwort ändern (z. B. leere Felder weglassen); erst angehen, falls die
+    späteren Messungen es nahelegen.
+  - Im Frontend: `/`, `/trade`, `/print` bereit nach 0,7 s statt 1,4 s (wiederholter
+    Aufruf), „For trade“ 1,27 s statt 2,1 s, Seitenwechsel 0,6–0,75 s statt 1,0–1,3 s,
+    zu `/collection` 2,6 s statt 3,0–4,0 s.
 
 ## P3 Seitenwechsel ohne erneutes Laden · M
 
@@ -229,11 +263,11 @@ Seitenwechseln als am 29.11.). Spätere Pakete messen gegen diese Spalte.
 
 | Messwert | Ausgangslage | P0 | Ziel | Erreicht |
 |---|---|---|---|---|
-| `GET /collection` | 650 ms, 7,6 MB | 612–726 ms, 7,8 MB | < 150 ms, < 3 MB | |
-| `/` bereit (erster Aufruf) | 3,7 s | 2,1 s | < 1,5 s | |
-| `/collection` bereit | 4,1–4,6 s | 4,4–5,1 s | < 1,5 s | |
+| `GET /collection` | 650 ms, 7,6 MB | 612–726 ms, 7,8 MB | < 150 ms, < 3 MB | P2: 146 ms nach Änderung, 5 ms gespeichert, 6,0 MB |
+| `/` bereit (erster Aufruf) | 3,7 s | 2,1 s | < 1,5 s | P2: 1,74 s (wiederholt 0,69 s) |
+| `/collection` bereit | 4,1–4,6 s | 4,4–5,1 s | < 1,5 s | P2: 3,8–4,0 s |
 | DOM-Knoten `/collection` | 77.000 | 77.173 | < 10.000 | |
-| „For trade“ bis sichtbar | 2,0 s | 1,8–2,1 s | < 0,3 s | |
-| Suche: Zeichen / Leeren | 0,5 s / 1,7 s | 0,44 s / 1,41 s | < 0,1 s / < 0,3 s | |
-| Seitenwechsel zu `/collection` | – | 3,0–4,0 s | | |
-| JS-Heap nach 6 Seitenwechseln | 153 MB | 109 MB (63.773 Knoten) | < 80 MB | |
+| „For trade“ bis sichtbar | 2,0 s | 1,8–2,1 s | < 0,3 s | P2: 1,1–1,3 s |
+| Suche: Zeichen / Leeren | 0,5 s / 1,7 s | 0,44 s / 1,41 s | < 0,1 s / < 0,3 s | P2: 0,28 s / 1,43 s |
+| Seitenwechsel zu `/collection` | – | 3,0–4,0 s | | P2: 2,6 s |
+| JS-Heap nach 6 Seitenwechseln | 153 MB | 109 MB (63.773 Knoten) | < 80 MB | P2: 104 MB |

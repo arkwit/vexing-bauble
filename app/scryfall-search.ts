@@ -4,6 +4,7 @@ import {
   getCardColors,
   getFilterField,
   getFilterFieldValue,
+  getLegality,
 } from "./card-filters";
 
 type SearchPredicate = {
@@ -742,22 +743,9 @@ function getPredicateValues(
         ? String(printing.filter_data.released_at).slice(0, 4)
         : undefined;
     case "set":
-      return [
-        printing.set_code,
-        printing.filter_data?.set,
-        printing.filter_data?.set_name,
-      ];
+      return [printing.set_code, printing.set_name];
     case "border":
       return getFilterFieldValue(card, printing, getFilterField("border_color"));
-    case "format":
-    case "banned":
-    case "restricted": {
-      const legalities = card.filter_data?.legalities;
-      if (!legalities || typeof legalities !== "object") {
-        return undefined;
-      }
-      return legalities;
-    }
     default: {
       const filterField = FILTER_FIELDS.find((candidate) => candidate.key === field);
       return filterField
@@ -792,11 +780,7 @@ function evaluatePredicate(
     field === "banned" ||
     field === "restricted"
   ) {
-    const legalities = card.filter_data?.legalities;
-    const legality =
-      legalities && typeof legalities === "object"
-        ? (legalities as Record<string, unknown>)[normalize(value)]
-        : undefined;
+    const legality = getLegality(card, normalize(value));
     matches =
       field === "banned"
         ? legality === "banned"

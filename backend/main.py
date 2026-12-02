@@ -8,7 +8,7 @@ from pathlib import Path
 
 from anyio import from_thread
 from fastapi import FastAPI, Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
@@ -17,6 +17,7 @@ import httpx
 
 import activity
 import card_names
+import collection_data
 import decks
 import locations
 import price_alerts
@@ -1112,61 +1113,12 @@ def import_scryfall_printing(
 
 @app.get("/collection", response_model=list[CardCollectionRead])
 def get_collection(session: Session = Depends(get_session)):
-    owned_rows = session.exec(
-        select(Card, Printing, OwnedCopy)
-        .join(Printing, Printing.card_id == Card.id)
-        .join(OwnedCopy, OwnedCopy.printing_id == Printing.id)
-        .order_by(
-            Card.name,
-            Printing.set_code,
-            Printing.collector_number,
-            OwnedCopy.id,
-        )
-    ).all()
-
-    collection_by_card: dict[int, dict] = {}
-    printings_by_id: dict[int, dict] = {}
-
-    for card, printing, copy in owned_rows:
-        if card.id is None or printing.id is None:
-            raise HTTPException(
-                status_code=500, detail="Collection record has no database ID."
-            )
-
-        card_data = collection_by_card.setdefault(
-            card.id,
-            {
-                "id": card.id,
-                "oracle_id": card.oracle_id,
-                "name": card.name,
-                "mana_cost": card.mana_cost,
-                "type_line": card.type_line,
-                "oracle_text": card.oracle_text,
-                "filter_data": card.filter_data,
-                "printings": [],
-            },
-        )
-        printing_data = printings_by_id.get(printing.id)
-        if printing_data is None:
-            printing_data = {
-                "id": printing.id,
-                "scryfall_id": printing.scryfall_id,
-                "set_code": printing.set_code,
-                "collector_number": printing.collector_number,
-                "set_name": printing.set_name,
-                "rarity": printing.rarity,
-                "image_uri": printing.image_uri,
-                "eur_price": printing.eur_price,
-                "eur_foil_price": printing.eur_foil_price,
-                "eur_etched_price": printing.eur_etched_price,
-                "filter_data": printing.filter_data,
-                "copies": [],
-            }
-            printings_by_id[printing.id] = printing_data
-            card_data["printings"].append(printing_data)
-        printing_data["copies"].append(copy)
-
-    return list(collection_by_card.values())
+    # Built and kept in memory by collection_data.py, without validation
+    # against the response model (the tests do that).
+    return Response(
+        content=collection_data.collection_json(session),
+        media_type="application/json",
+    )
 
 
 @app.get("/activity", response_model=list[ActivityRead])

@@ -5,8 +5,10 @@ Start the measuring setup first (node scripts/perf/serve.mjs), then:
     python scripts/perf/backend.py [--base http://127.0.0.1:8001] [--runs 3] [--json out.json]
 
 Each endpoint is called --runs times; the table shows the first call, the best
-one and the size of the answer. Only the standard library is used, so any
-Python 3 works.
+one and the size of the answer. "GET /collection (nach Änderung)" marks a copy
+for trade and takes the mark back, reading the collection after each, as the
+backend builds it anew after a change. Only the standard library is used, so
+any Python 3 works.
 """
 
 import argparse
@@ -74,6 +76,23 @@ def main() -> None:
     _, payload = call(base, "GET", "/locations")
     locations = json.loads(payload)
     deck = next((location for location in locations if location["kind"] == "deck"), None)
+
+    # After a change the collection is built anew; the backend keeps it in
+    # memory until then (P2). Marks a copy for trade and takes it back.
+    copy = printings[0]["copies"][0]
+    rebuilt = []
+    for for_trade in (not copy["for_trade"], copy["for_trade"]):
+        call(base, "PUT", "/copies/bulk", {"copy_ids": [copy["id"]], "for_trade": for_trade})
+        elapsed, payload = call(base, "GET", "/collection")
+        rebuilt.append(elapsed)
+    results.append(
+        {
+            "endpoint": "GET /collection (nach Änderung)",
+            "first_ms": round(rebuilt[0], 1),
+            "best_ms": round(min(rebuilt), 1),
+            "bytes": len(payload),
+        }
+    )
 
     # The most valuable printing has a price history worth reading.
     priced = max(printings, key=lambda printing: float(printing.get("eur_price") or 0))

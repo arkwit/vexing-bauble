@@ -46,7 +46,7 @@ const warhammerCard = makeCard(
   [
     makePrinting(30, "40k", "2", [], {
       rarity: "mythic",
-      filter_data: { set_name: "Warhammer 40,000 Commander" },
+      set_name: "Warhammer 40,000 Commander",
     }),
   ],
   {

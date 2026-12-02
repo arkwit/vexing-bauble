@@ -1,4 +1,6 @@
 import os
+import sys
+import threading
 from pathlib import Path
 
 from sqlalchemy import Engine, event
@@ -13,6 +15,7 @@ DATABASE_PATH = Path(
     or Path(__file__).resolve().parent / "collection.db"
 )
 DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
+MEMORY_MAP_BYTES = (1 << 30) if sys.maxsize > 2**32 else (1 << 28)
 
 
 def create_database_engine(url: str) -> Engine:
@@ -26,6 +29,8 @@ def create_database_engine(url: str) -> Engine:
         url, connect_args={"check_same_thread": False, "timeout": 30}
     )
     event.listen(database_engine, "connect", _use_write_ahead_log)
+    event.listen(database_engine, "before_cursor_execute", _note_write)
+    event.listen(database_engine.pool, "checkin", _count_finished_write)
     return database_engine
 
 
@@ -36,6 +41,46 @@ def _use_write_ahead_log(dbapi_connection, _connection_record) -> None:
     # ran. With a write-ahead log, reads see the last commit and never wait.
     # The database file remembers the mode.
     dbapi_connection.execute("PRAGMA journal_mode=WAL")
+    # Read the file through memory mapping, from the operating system's file
+    # cache: the catalog makes it some 220 MB, your cards lie scattered in it,
+    # and SQLite's own 2 MB cache read them anew with every request
+    # (GET /collection's queries took 95 instead of 26 ms). Each connection
+    # maps the file, so a 32-bit system (a Raspberry Pi may run one) maps
+    # less to keep address space free; if mapping fails, SQLite reads as
+    # before.
+    dbapi_connection.execute(f"PRAGMA mmap_size={MEMORY_MAP_BYTES}")
+
+
+# How often a connection that wrote has finished: GET /collection keeps its
+# answer until this changes (collection_data.py).
+_data_version = 0
+_data_version_lock = threading.Lock()
+
+
+def data_version() -> int:
+    """Changes after every write through an engine of create_database_engine.
+
+    Read it before reading the data it stands for: a write that finishes in
+    between changes it again, so an answer kept under the old number is
+    thrown away rather than kept stale. Anything but a SELECT counts as a
+    write; counting too often only costs a rebuild.
+    """
+    return _data_version
+
+
+def _note_write(connection, _cursor, statement, _parameters, _context, _executemany) -> None:
+    if statement.lstrip()[:6].upper() != "SELECT":
+        connection.info["wrote"] = True
+
+
+def _count_finished_write(_dbapi_connection, connection_record) -> None:
+    # A connection goes back to the pool after its transaction has committed
+    # or rolled back, so the new data is readable by the time the number
+    # changes.
+    if connection_record.info.pop("wrote", False):
+        global _data_version
+        with _data_version_lock:
+            _data_version += 1
 
 
 engine = create_database_engine(DATABASE_URL)

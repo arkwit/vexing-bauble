@@ -192,18 +192,20 @@ export const FILTER_FIELDS: FilterField[] = [
     source: "printing",
     property: "set_code",
   },
+  // Set name and rarity are the printing's own: /collection leaves Scryfall's
+  // copies of them out of filter_data (backend/collection_data.py).
   {
     key: "set_name",
     label: "Set name",
     kind: "select",
-    source: "printing-data",
+    source: "printing",
     property: "set_name",
   },
   {
     key: "rarity",
     label: "Rarity",
     kind: "select",
-    source: "printing-data",
+    source: "printing",
     property: "rarity",
     options: ["common", "uncommon", "rare", "special", "mythic"],
   },
@@ -670,6 +672,29 @@ export function getCardColors(
   );
 }
 
+/**
+ * A card's status in a format ("legal", "not_legal", "restricted" or
+ * "banned"), or undefined if Scryfall does not list the format. /collection
+ * sends the legalities grouped by status, {"legal": ["commander", ...]}, to
+ * save space; Scryfall's own form, {"commander": "legal", ...}, works too.
+ */
+export function getLegality(card: Card, format: string): string | undefined {
+  const legalities = card.filter_data?.legalities;
+  if (!legalities || typeof legalities !== "object") {
+    return undefined;
+  }
+  for (const [key, value] of Object.entries(legalities)) {
+    if (Array.isArray(value)) {
+      if (value.includes(format)) {
+        return key;
+      }
+    } else if (key === format) {
+      return typeof value === "string" ? value : undefined;
+    }
+  }
+  return undefined;
+}
+
 export function getFilterFieldValue(
   card: Card,
   printing: Printing,
@@ -706,6 +731,10 @@ export function getFilterFieldValue(
       : undefined;
   }, source);
 
+  // /collection leaves these flags out when false; Scryfall always has them.
+  if (field.kind === "boolean" && value === undefined) {
+    return false;
+  }
   if (field.key === "mana_value" && value === undefined) {
     return data.cmc;
   }
@@ -765,14 +794,9 @@ function matchesRule(
     if (!rule.format) {
       return false;
     }
-    const legalities = card.filter_data?.legalities;
-    if (!legalities || typeof legalities !== "object") {
-      return false;
-    }
-    const legality = (legalities as Record<string, unknown>)[rule.format];
+    const legality = getLegality(card, rule.format);
     return (
-      typeof legality === "string" &&
-      normalize(legality) === normalize(rule.value)
+      legality !== undefined && normalize(legality) === normalize(rule.value)
     );
   }
 

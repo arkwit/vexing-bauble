@@ -268,7 +268,7 @@ export default function DeckListDialog({
                     match.slots.length > 1
                       ? `${match.cardName} (${index + 1}/${match.slots.length})`
                       : match.cardName;
-                  const setName = shown.printing.filter_data?.set_name;
+                  const setName = shown.printing.set_name;
                   const options = slot.versions.map((version) => {
                     const usedElsewhere =
                       (selectionCounts.get(version.key) ?? 0) -
