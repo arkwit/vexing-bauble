@@ -17,8 +17,9 @@
 // - Typing "d" into the grid's search: until the letter is on screen and until
 //   the result count has changed; after the rest of "dragon", clearing the
 //   search until the count is back.
-// - Six page changes through the side menu, then DOM nodes and JS heap after
-//   a garbage collection.
+// - Six page changes through the side menu, with the bytes each received,
+//   then DOM nodes and JS heap after a garbage collection; then two changes
+//   back to pages visited before.
 //
 // The measurement changes the database: "For trade" is clicked twice, so the
 // copy ends where it started. Measure a copy only, never the real collection.
@@ -256,9 +257,15 @@ async function measurePageChanges(browser) {
   const context = await browser.createBrowserContext();
   const page = await newPage(context);
   await loadPage(page, "/");
-  const route = ["/collection", "/trade", "/print", "/unassigned", "/history", "/"];
-  const changes = [];
-  for (const target of route) {
+  // Bytes received per page change: a page that reloads the collection
+  // receives it in full.
+  const network = await page.createCDPSession();
+  await network.send("Network.enable");
+  let received = 0;
+  network.on("Network.loadingFinished", (event) => (received += event.encodedDataLength));
+
+  async function change(target) {
+    received = 0;
     // Pages left behind stay in the document, hidden; use the visible menu.
     await page.evaluate((href) => {
       const link = [...document.querySelectorAll(`a.side-navigation-link[href="${href}"]`)].find(
@@ -278,11 +285,18 @@ async function measurePageChanges(browser) {
     const shownAt = await page.evaluate(() => performance.now());
     const settled = await settle(page, shownAt);
     const start = await page.evaluate(() => window.__perf.mark);
-    changes.push({ target, ms: Math.round(settled - start) });
+    return { target, ms: Math.round(settled - start), bytes: received };
+  }
+
+  const changes = [];
+  for (const target of ["/collection", "/trade", "/print", "/unassigned", "/history", "/"]) {
+    changes.push(await change(target));
   }
   const { nodes, heapBytes } = await memory(page);
+  // Back to pages visited before, with nothing changed in between.
+  const revisits = [await change("/collection"), await change("/trade")];
   await context.close();
-  return { changes, nodes, heapBytes };
+  return { changes, revisits, nodes, heapBytes };
 }
 
 function seconds(ms) {
@@ -323,9 +337,10 @@ try {
     `Suche: Zeichen sichtbar ${seconds(search.letterMs)}, Treffer ${seconds(search.resultsMs)}, ` +
       `Leeren ${seconds(search.clearMs)}`
   );
-  console.log(
-    `Seitenwechsel: ${pageChanges.changes.map(({ target, ms }) => `${target} ${seconds(ms)}`).join(", ")}`
-  );
+  const describe = (changes) =>
+    changes.map(({ target, ms, bytes }) => `${target} ${seconds(ms)} (${megabytes(bytes)})`).join(", ");
+  console.log(`Seitenwechsel (empfangen): ${describe(pageChanges.changes)}`);
+  console.log(`Wieder besucht: ${describe(pageChanges.revisits)}`);
   console.log(
     `Nach 6 Seitenwechseln: ${thousands(pageChanges.nodes)} DOM-Knoten, ` +
       `${megabytes(pageChanges.heapBytes)} JS-Heap`

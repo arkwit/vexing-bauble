@@ -74,7 +74,7 @@ gezeichneten Bild mit der Änderung. Die Suche tippt „d“, dann „ragon“, 
 | P0 | Messbasis | S | Vergleichbare Zahlen für alle weiteren Pakete | ✓ |
 | P1 | Produktionsmodus im Alltag | S | Kein Übersetzen beim Seitenaufruf, schnelleres Zeichnen | ✓ |
 | P2 | Sammlung schlanker und schneller laden | M | `/collection` von 650 ms auf < 150 ms, von 7,6 MB auf < 3 MB | ✓ (6,0 MB) |
-| P3 | Seitenwechsel ohne erneutes Laden | M | Seitenwechsel ohne 650 ms Wartezeit und ohne 7,6 MB | |
+| P3 | Seitenwechsel ohne erneutes Laden | M | Seitenwechsel ohne 650 ms Wartezeit und ohne 7,6 MB | ✓ (Wiederbesuche) |
 | P4 | Änderungen ohne Komplett-Neuladen | M | Markieren, Bearbeiten, Verschieben von 2 s auf < 0,3 s | |
 | P5 | Raster zeichnet nur, was sichtbar ist | M | `/collection` von 4 s auf < 1,5 s, Tippen < 100 ms | |
 | P6 | SQLite: WAL und fehlender Index | S | Kein Blockieren beim Katalog-Abgleich | |
@@ -189,6 +189,25 @@ jeder Änderung, und jedes Mal kostet das 650 ms und 7,6 MB.
   (158.000 Knoten, 153 MB nach sechs Seitenwechseln).
 - **Fertig, wenn** ein Wechsel zwischen zwei schon besuchten Seiten ohne Aufruf von
   `/collection` auskommt, solange sich nichts geändert hat.
+- **Ergebnis (02.12.):** erreicht, mit dem kleinen Schritt.
+  - Befund: Die verborgenen Seiten wurden gar nicht wieder angezeigt. Der Router holte
+    bei jedem Wechsel, auch zu einer schon besuchten Seite, die Seite neu vom Server – mit
+    der ganzen Sammlung (6 MB entpackt, 1 MB übertragen), weil Next 16 dynamische Seiten
+    nicht im Router-Cache hält (`staleTimes.dynamic` ist 0).
+  - Jetzt: `experimental.staleTimes.dynamic: 3600` in `next.config.ts`. `/collection`
+    liefert im Header `X-Collection-Version` den Datenstand, `GET /collection/version`
+    den aktuellen (beides aus `database.data_version()` plus einer Kennung je
+    Backend-Start). Jede Seite merkt sich den Stand ihrer Daten
+    (`getCollectionSnapshot()`) und prüft ihn bei jedem Anzeigen; nur wenn er sich
+    geändert hat, lädt sie Sammlung und Orte neu. Geprüft auch beim ersten Anzeigen, weil
+    der Router-Cache eine Seite aus älteren Daten aufbauen kann. Von Hand geprüft: Eine
+    Markierung auf `/collection` erscheint beim Wiederbesuch der Tauschseite.
+  - Gemessen (Wiederbesuch, nichts geändert): `/` 0,54 → 0,23 s, `/trade` 0,73 → 0,29 s,
+    `/collection` 2,33 → 1,95 s (das Einblenden der 77.000 Knoten, P5), jeweils 0 statt
+    1 MB empfangen. JS-Heap nach 6 Seitenwechseln 104 → 96 MB.
+  - Offen, der größere Schritt: Erstbesuche einer Seite laden die Sammlung weiter mit
+    (1–3,5 MB empfangen), und jede besuchte Seite hält eine eigene Kopie. Eine gemeinsame
+    Sammlung im Layout würde beides beheben; lohnt sich eher nach P4 und P5.
 
 ## P4 Änderungen ohne Komplett-Neuladen · M
 
@@ -269,5 +288,5 @@ Seitenwechseln als am 29.11.). Spätere Pakete messen gegen diese Spalte.
 | DOM-Knoten `/collection` | 77.000 | 77.173 | < 10.000 | |
 | „For trade“ bis sichtbar | 2,0 s | 1,8–2,1 s | < 0,3 s | P2: 1,1–1,3 s |
 | Suche: Zeichen / Leeren | 0,5 s / 1,7 s | 0,44 s / 1,41 s | < 0,1 s / < 0,3 s | P2: 0,28 s / 1,43 s |
-| Seitenwechsel zu `/collection` | – | 3,0–4,0 s | | P2: 2,6 s |
-| JS-Heap nach 6 Seitenwechseln | 153 MB | 109 MB (63.773 Knoten) | < 80 MB | P2: 104 MB |
+| Seitenwechsel zu `/collection` | – | 3,0–4,0 s | | P2: 2,6 s; P3: Wiederbesuch 1,95 s ohne Laden |
+| JS-Heap nach 6 Seitenwechseln | 153 MB | 109 MB (63.773 Knoten) | < 80 MB | P2: 104 MB; P3: 96 MB |

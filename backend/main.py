@@ -1114,11 +1114,21 @@ def import_scryfall_printing(
 @app.get("/collection", response_model=list[CardCollectionRead])
 def get_collection(session: Session = Depends(get_session)):
     # Built and kept in memory by collection_data.py, without validation
-    # against the response model (the tests do that).
+    # against the response model (the tests do that). The header tells which
+    # data version it shows, for GET /collection/version.
+    version, body = collection_data.collection_json(session)
     return Response(
-        content=collection_data.collection_json(session),
+        content=body,
         media_type="application/json",
+        headers={"X-Collection-Version": version},
     )
+
+
+@app.get("/collection/version")
+def get_collection_version():
+    """Whether the collection has changed since a page loaded it: any write
+    to the database changes the version (PERFORMANCE.md, P3)."""
+    return {"version": collection_data.version_tag()}
 
 
 @app.get("/activity", response_model=list[ActivityRead])

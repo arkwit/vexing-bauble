@@ -12,7 +12,8 @@ import {
   deleteOwnedCopy,
   getLocations,
   getCardCatalogStatus,
-  getCollection,
+  getCollectionSnapshot,
+  getCollectionVersion,
   getDeckNeeds,
   importScryfallPrinting,
   searchCardCatalog,
@@ -87,6 +88,8 @@ import ListImportDialog from "./list-import-dialog";
 
 type CollectionManagerProps = {
   initialCollection: Card[];
+  /** The data version initialCollection shows (getCollectionSnapshot). */
+  initialCollectionVersion: string;
   initialLocations: Location[];
   initialLocationView: string;
 };
@@ -830,6 +833,7 @@ function LocationCoverPreview({ location }: { location: LocationDraft }) {
 
 export default function CollectionManager({
   initialCollection,
+  initialCollectionVersion,
   initialLocations,
   initialLocationView,
 }: CollectionManagerProps) {
@@ -837,7 +841,9 @@ export default function CollectionManager({
   const locationImageRequestRef = useRef(0);
   const filterIdRef = useRef(0);
   const catalogRefreshStartedRef = useRef(false);
-  const hasMountedRef = useRef(false);
+  // The data version the collection on this page shows, never newer than it:
+  // set only together with a collection loaded with it.
+  const collectionVersionRef = useRef(initialCollectionVersion);
   const [collection, setCollection] = useState(initialCollection);
   const [locations, setLocations] = useState(initialLocations);
   const selectedLocationView = initialLocationView;
@@ -1000,9 +1006,10 @@ export default function CollectionManager({
         ) {
           catalogRefreshStartedRef.current = false;
           try {
-            const refreshedCollection = await getCollection();
+            const refreshed = await getCollectionSnapshot();
             if (active) {
-              setCollection(refreshedCollection);
+              collectionVersionRef.current = refreshed.version;
+              setCollection(refreshed.collection);
             }
           } catch (error) {
             if (active) {
@@ -1054,35 +1061,43 @@ export default function CollectionManager({
     // With cacheComponents, Next keeps this page mounted but hidden in React
     // <Activity> after navigating away, and re-runs effects when it is shown
     // again. New props would not reset the state above, and another page may
-    // have changed copies or locations meanwhile, so reload both.
-    if (!hasMountedRef.current) {
-      hasMountedRef.current = true;
-      return;
-    }
-
+    // have changed copies or locations meanwhile, so reload both, but only if
+    // the data version has changed since this page loaded them: reloading
+    // costs more than the page change itself (PERFORMANCE.md, P3). Checked
+    // when the page first shows too: Next's router cache (staleTimes in
+    // next.config.ts) may build it from a page loaded minutes ago.
     let active = true;
-    Promise.all([getCollection(), getLocations()]).then(
-      ([updatedCollection, updatedLocations]) => {
-        if (!active) {
-          return;
+    getCollectionVersion()
+      .then((version) =>
+        version === collectionVersionRef.current
+          ? null
+          : Promise.all([getCollectionSnapshot(), getLocations()])
+      )
+      .then(
+        (updated) => {
+          if (!active || updated === null) {
+            return;
+          }
+          const [{ collection: updatedCollection, version }, updatedLocations] =
+            updated;
+          collectionVersionRef.current = version;
+          setCollection(updatedCollection);
+          setLocations(updatedLocations);
+          const printingIds = new Set(
+            updatedCollection.flatMap((card) =>
+              card.printings.map((printing) => printing.id)
+            )
+          );
+          setSelectedPrintingIds((current) =>
+            current.filter((id) => printingIds.has(id))
+          );
+        },
+        (error) => {
+          if (active) {
+            setPageError(getErrorMessage(error));
+          }
         }
-        setCollection(updatedCollection);
-        setLocations(updatedLocations);
-        const printingIds = new Set(
-          updatedCollection.flatMap((card) =>
-            card.printings.map((printing) => printing.id)
-          )
-        );
-        setSelectedPrintingIds((current) =>
-          current.filter((id) => printingIds.has(id))
-        );
-      },
-      (error) => {
-        if (active) {
-          setPageError(getErrorMessage(error));
-        }
-      }
-    );
+      );
 
     return () => {
       active = false;
@@ -1478,7 +1493,9 @@ export default function CollectionManager({
   }
 
   async function refreshCollection() {
-    const updatedCollection = await getCollection();
+    const { collection: updatedCollection, version } =
+      await getCollectionSnapshot();
+    collectionVersionRef.current = version;
     setCollection(updatedCollection);
     const printingIds = new Set(
       updatedCollection.flatMap((card) =>

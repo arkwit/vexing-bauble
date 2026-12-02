@@ -12,6 +12,7 @@ data finds the same cards (app/collection-data.test.ts).
 """
 
 import json
+import secrets
 import threading
 from datetime import date
 from decimal import Decimal
@@ -268,20 +269,32 @@ def build_collection_json(session: Session) -> str:
 _answers: "WeakKeyDictionary[Engine, tuple[int, bytes]]" = WeakKeyDictionary()
 _build_lock = threading.Lock()
 
+# Tells this run of the backend from the last: after a restart, the data
+# version counts from 0 again.
+_RUN = secrets.token_hex(4)
 
-def collection_json(session: Session) -> bytes:
-    """The collection as JSON, from memory unless the database has changed."""
+
+def version_tag(version: int | None = None) -> str:
+    """The data version as the frontend sees it, e.g. "3f9a1c2e-17"; the
+    current one without an argument. A page that holds the collection of one
+    tag reloads it only when the tag has changed (PERFORMANCE.md, P3)."""
+    return f"{_RUN}-{data_version() if version is None else version}"
+
+
+def collection_json(session: Session) -> tuple[str, bytes]:
+    """The collection as JSON, from memory unless the database has changed,
+    with the tag of the data version it was built at. The data may be newer
+    than the tag (a write can finish while it is built), never older, so a
+    page comparing tags reloads once too often at worst."""
     engine = session.get_bind()
     version = data_version()
     answer = _answers.get(engine)
-    if answer is not None and answer[0] == version:
-        return answer[1]
-    # One build at a time: requests arriving meanwhile take its result.
-    with _build_lock:
-        version = data_version()
-        answer = _answers.get(engine)
-        if answer is not None and answer[0] == version:
-            return answer[1]
-        body = build_collection_json(session).encode("utf-8")
-        _answers[engine] = (version, body)
-        return body
+    if answer is None or answer[0] != version:
+        # One build at a time: requests arriving meanwhile take its result.
+        with _build_lock:
+            version = data_version()
+            answer = _answers.get(engine)
+            if answer is None or answer[0] != version:
+                answer = (version, build_collection_json(session).encode("utf-8"))
+                _answers[engine] = answer
+    return version_tag(answer[0]), answer[1]

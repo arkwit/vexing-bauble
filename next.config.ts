@@ -18,6 +18,13 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     agentFeedback: true,
+    // Pages visited before come from the browser's router cache for an hour
+    // instead of being rendered again with the whole collection (6 MB) on
+    // every page change. They check the collection's data version when shown
+    // and reload only if it changed (PERFORMANCE.md, P3).
+    staleTimes: {
+      dynamic: 3600,
+    },
   },
   // Binders became locations (AP 2.1); old bookmarks keep working.
   async redirects() {

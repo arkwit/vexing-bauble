@@ -124,10 +124,10 @@ function formatBackendError(body: string) {
   return body;
 }
 
-async function backendFetch<T>(
+async function backendResponse(
   path: string,
   init?: RequestInit
-): Promise<T> {
+): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`${getBackendUrl()}${path}`, {
@@ -153,7 +153,14 @@ async function backendFetch<T>(
 
     throw new Error(`${operation} failed (HTTP ${response.status}): ${message}`);
   }
+  return response;
+}
 
+async function backendFetch<T>(
+  path: string,
+  init?: RequestInit
+): Promise<T> {
+  const response = await backendResponse(path, init);
   // 204 No Content (e.g. deleting a deck entry) has no body to parse.
   if (response.status === 204) {
     return undefined as T;
@@ -161,8 +168,22 @@ async function backendFetch<T>(
   return response.json();
 }
 
-export async function getCollection(): Promise<Card[]> {
-  return backendFetch<Card[]>("/collection");
+/** The collection and the data version it shows. A page keeps the version
+ * and, shown again, reloads only if getCollectionVersion() differs. */
+export type CollectionSnapshot = { collection: Card[]; version: string };
+
+export async function getCollectionSnapshot(): Promise<CollectionSnapshot> {
+  const response = await backendResponse("/collection");
+  return {
+    collection: await response.json(),
+    version: response.headers.get("X-Collection-Version") ?? "",
+  };
+}
+
+/** Changes with every change to the database (PERFORMANCE.md, P3). */
+export async function getCollectionVersion(): Promise<string> {
+  const { version } = await backendFetch<{ version: string }>("/collection/version");
+  return version;
 }
 
 export async function getLocations(): Promise<Location[]> {

@@ -246,6 +246,20 @@ class CollectionTests(ApiTestCase):
             self.assertEqual(self.collection()[0]["printings"][0]["eur_price"], "0.1000000000")
             self.assertEqual(build.call_count, 2)
 
+    def test_the_version_changes_with_the_data_only(self):
+        def version() -> str:
+            return self.client.get("/collection/version").json()["version"]
+
+        shown = self.client.get("/collection").headers["x-collection-version"]
+        self.assertEqual(version(), shown)
+        self.client.get("/copies")
+        self.assertEqual(version(), shown)
+
+        self.client.put("/copies/bulk", json={"copy_ids": [1], "for_trade": True})
+        changed = version()
+        self.assertNotEqual(changed, shown)
+        self.assertEqual(self.client.get("/collection").headers["x-collection-version"], changed)
+
     def test_reading_does_not_change_the_data_version(self):
         version = database.data_version()
         self.collection()
