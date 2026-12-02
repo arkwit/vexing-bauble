@@ -23,14 +23,24 @@
 //
 // The measurement changes the database: "For trade" is clicked twice, so the
 // copy ends where it started, but History records both. Measure a copy only,
-// never the real collection. --read-only leaves "For trade" out and changes
-// nothing, e.g. to measure the app on the Raspberry Pi.
+// never the real collection: without --read-only, only the measuring setup's
+// frontend (port 3001) is measured. --read-only leaves "For trade" out and
+// changes nothing, e.g. to measure the app on the Raspberry Pi.
 import { existsSync, writeFileSync } from "node:fs";
 import puppeteer from "puppeteer-core";
 
+const MEASURING_SETUP = "http://localhost:3001";
 const options = parseArguments(process.argv.slice(2));
-const base = (options.base ?? "http://localhost:3001").replace(/\/+$/, "");
+const base = (options.base ?? MEASURING_SETUP).replace(/\/+$/, "");
 const QUIET_MS = 1000;
+
+if (!("read-only" in options) && ![MEASURING_SETUP, "http://127.0.0.1:3001"].includes(base)) {
+  console.error(
+    `${base} is not the measuring setup (${MEASURING_SETUP}), and measuring "For trade" ` +
+      "would change its database: add --read-only."
+  );
+  process.exit(2);
+}
 
 function parseArguments(args) {
   const parsed = {};

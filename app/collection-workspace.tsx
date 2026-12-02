@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getLocations, getCollectionSnapshot } from "./actions";
+import { getCollectionState } from "./actions";
 import CollectionManager from "./collection-manager";
 
 type CollectionWorkspaceProps = {
@@ -11,10 +11,7 @@ export default async function CollectionWorkspace({
   initialLocationView,
   locationId,
 }: CollectionWorkspaceProps) {
-  const [snapshot, locations] = await Promise.all([
-    getCollectionSnapshot(),
-    getLocations(),
-  ]);
+  const { collection, locations, version } = await getCollectionState();
 
   if (
     locationId !== undefined &&
@@ -27,8 +24,8 @@ export default async function CollectionWorkspace({
   return (
     <CollectionManager
       key={initialLocationView}
-      initialCollection={snapshot.collection}
-      initialCollectionVersion={snapshot.version}
+      initialCollection={collection}
+      initialCollectionVersion={version}
       initialLocations={locations}
       initialLocationView={initialLocationView}
     />

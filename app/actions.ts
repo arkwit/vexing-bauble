@@ -4,6 +4,7 @@ import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { ScryfallCard } from "@/types/scryfall";
 import type { StorageType } from "./components/location-icon";
 import type { ManaBoxPrintingImport } from "./manabox-csv";
+import { olderVersion } from "./collection-updates";
 
 export interface Location {
   id: number;
@@ -168,15 +169,29 @@ async function backendFetch<T>(
   return response.json();
 }
 
-/** The collection and the data version it shows. A page keeps the version
- * and, shown again, reloads only if getCollectionVersion() differs. */
-export type CollectionSnapshot = { collection: Card[]; version: string };
+/** The collection, the locations and the data version both show at least.
+ * A page keeps the version and, shown again, reloads both only if
+ * getCollectionVersion() differs. */
+export type CollectionState = {
+  collection: Card[];
+  locations: Location[];
+  version: string;
+};
 
-export async function getCollectionSnapshot(): Promise<CollectionSnapshot> {
-  const response = await backendResponse("/collection");
+export async function getCollectionState(): Promise<CollectionState> {
+  const [collectionResponse, locationsResponse] = await Promise.all([
+    backendResponse("/collection"),
+    backendResponse("/locations"),
+  ]);
   return {
-    collection: await response.json(),
-    version: response.headers.get("X-Collection-Version") ?? "",
+    collection: await collectionResponse.json(),
+    locations: await locationsResponse.json(),
+    // Each answer shows its version or newer data. A write can land between
+    // the two, so only the older version holds for both.
+    version: olderVersion(
+      collectionResponse.headers.get("X-Collection-Version") ?? "",
+      locationsResponse.headers.get("X-Collection-Version") ?? ""
+    ),
   };
 }
 
@@ -184,10 +199,6 @@ export async function getCollectionSnapshot(): Promise<CollectionSnapshot> {
 export async function getCollectionVersion(): Promise<string> {
   const { version } = await backendFetch<{ version: string }>("/collection/version");
   return version;
-}
-
-export async function getLocations(): Promise<Location[]> {
-  return backendFetch<Location[]>("/locations");
 }
 
 export async function createLocation(input: LocationInput): Promise<Location> {

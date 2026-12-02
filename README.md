@@ -3,8 +3,10 @@ The frontent is started by `npm run dev`
 
 On Windows, `.\run_server.ps1` starts both. Without a switch, the frontend runs
 as a production build (`next start`), which is several times faster than the
-development server; it builds first whenever a source file is newer than the
-last build, so restart it to see a change. `.\run_server.ps1 -Dev` starts the
+development server; it builds first whenever a source file was changed, added
+or deleted since the last build, so restart it to see a change. It does not
+build while another production server of this folder runs, as the build would
+break it. `.\run_server.ps1 -Dev` starts the
 development server (`next dev`), which shows changes at once.
 
 ## Local card catalog

@@ -6,12 +6,14 @@
 //   --fresh     copy the real database again (otherwise the last copy is kept,
 //               so that measurements of different packages use the same data)
 //   --no-build  start the last production build instead of building first
+//               (the build is refused while the everyday app runs as a
+//               production build: both use .next, see buildersAndServers)
 //   --dev       the development server (next dev) instead of a build; only
 //               while no other next dev runs, as both would use .next/dev
 //
 // Then measure with scripts/perf/backend.py and scripts/perf/frontend.mjs.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -66,11 +68,50 @@ if (args.has("--fresh") || !existsSync(copy)) {
   console.log(`Using the existing copy ${copy} (--fresh copies again).`);
 }
 
+/** The command lines of the next start and next build processes of this
+ * folder. A build replaces what a running production server (run_server.ps1
+ * without -Dev, or another serve.mjs) serves its pages and scripts from, in
+ * .next: it would answer with errors until restarted. next dev uses
+ * .next/dev and is not affected. */
+function buildersAndServers() {
+  const listing = windows
+    ? spawnSync(
+        "powershell",
+        [
+          "-NoProfile",
+          "-Command",
+          "Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | ForEach-Object { $_.CommandLine }",
+        ],
+        { encoding: "utf8" }
+      )
+    : spawnSync("ps", ["-eo", "args="], { encoding: "utf8" });
+  const folder = root.toLowerCase();
+  return (listing.stdout ?? "")
+    .split(/\r?\n/)
+    .filter(
+      (line) =>
+        line.toLowerCase().includes(folder) &&
+        /[\\/]next[\\/]dist[\\/]bin[\\/]next"?\s+(start|build)\b/.test(line)
+    );
+}
+
 const dev = args.has("--dev");
 if (!dev && !args.has("--no-build")) {
-  // next dev writes to .next/dev, so this build does not disturb a running
-  // dev server. Prerendering stops at the first backend fetch, but the URL
-  // has to be set to get there (as in .github/workflows/build-pi.yml).
+  const running = buildersAndServers();
+  if (running.length > 0) {
+    console.error(
+      "A production server or build of this folder is running, and a new build would break it:\n" +
+        running.map((line) => `  ${line.trim()}`).join("\n") +
+        "\nStop it first (run_server.ps1: Ctrl+C), or start the last build with --no-build."
+    );
+    process.exit(1);
+  }
+  // run_server.ps1 starts a build as it is if it was made from the files
+  // there are now (build-inputs.txt); this one may fail halfway, so it has
+  // run_server.ps1 build anew.
+  rmSync(path.join(root, ".next", "build-inputs.txt"), { force: true });
+  // Prerendering stops at the first backend fetch, but the URL has to be set
+  // to get there (as in .github/workflows/build-pi.yml).
   const built = spawnSync(process.execPath, [nextBin, "build"], {
     cwd: root,
     stdio: "inherit",

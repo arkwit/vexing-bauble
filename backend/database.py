@@ -15,7 +15,8 @@ DATABASE_PATH = Path(
     or Path(__file__).resolve().parent / "collection.db"
 )
 DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
-MEMORY_MAP_BYTES = (1 << 30) if sys.maxsize > 2**32 else (1 << 28)
+# See _use_write_ahead_log; 0 turns memory mapping off.
+MEMORY_MAP_BYTES = (1 << 30) if sys.maxsize > 2**32 else 0
 
 
 def create_database_engine(url: str) -> Engine:
@@ -45,9 +46,10 @@ def _use_write_ahead_log(dbapi_connection, _connection_record) -> None:
     # cache: the catalog makes it some 220 MB, your cards lie scattered in it,
     # and SQLite's own 2 MB cache read them anew with every request
     # (GET /collection's queries took 95 instead of 26 ms). Each connection
-    # maps the file, so a 32-bit system (a Raspberry Pi may run one) maps
-    # less to keep address space free; if mapping fails, SQLite reads as
-    # before.
+    # maps the whole file, and the pool keeps 5 connections and opens up to
+    # 15: a 64-bit Python (Raspberry Pi OS 64-bit) has address space to
+    # spare, a 32-bit one only some 3 GB for everything, and could run out
+    # of it for the next large answer, so it reads as before instead.
     dbapi_connection.execute(f"PRAGMA mmap_size={MEMORY_MAP_BYTES}")
 
 

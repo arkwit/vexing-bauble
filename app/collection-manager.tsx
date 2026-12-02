@@ -9,6 +9,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -19,9 +20,8 @@ import {
   deleteLocation,
   deleteManyOwnedCopies,
   deleteOwnedCopy,
-  getLocations,
   getCardCatalogStatus,
-  getCollectionSnapshot,
+  getCollectionState,
   getCollectionVersion,
   getDeckNeeds,
   importScryfallPrinting,
@@ -94,11 +94,16 @@ import ExportDialog from "./export-dialog";
 import HistoryView from "./history-view";
 import ManaBoxImportDialog from "./manabox-import-dialog";
 import ListImportDialog from "./list-import-dialog";
-import { applyCopyChanges, type CopyChanges } from "./collection-updates";
+import {
+  applyCopyChanges,
+  loadUnlessOvertaken,
+  type CopyChanges,
+} from "./collection-updates";
 
 type CollectionManagerProps = {
   initialCollection: Card[];
-  /** The data version initialCollection shows (getCollectionSnapshot). */
+  /** The data version initialCollection and initialLocations show at least
+   * (getCollectionState). */
   initialCollectionVersion: string;
   initialLocations: Location[];
   initialLocationView: string;
@@ -1010,11 +1015,19 @@ export default function CollectionManager({
   const locationImageRequestRef = useRef(0);
   const filterIdRef = useRef(0);
   const catalogRefreshStartedRef = useRef(false);
-  // The data version the collection on this page shows, never newer than it:
-  // set only together with a collection loaded with it.
+  // The data version the collection and the locations on this page show at
+  // least, never newer: set only together with both, loaded with it
+  // (refreshCollection).
   const collectionVersionRef = useRef(initialCollectionVersion);
   const [collection, setCollection] = useState(initialCollection);
+  // The collection as last shown, for handlers: they write a change into it
+  // rather than into the render they came from, which a reload finished
+  // since may have replaced (updateCollection).
+  const collectionRef = useRef(initialCollection);
   const [locations, setLocations] = useState(initialLocations);
+  // Counts every change to the collection or locations shown. A reload that
+  // started before one may lack it, so it loads again (refreshCollection).
+  const shownChangesRef = useRef(0);
   const selectedLocationView = initialLocationView;
   const [locationDashboardQuery, setLocationDashboardQuery] = useState("");
   const [searchFilter, setSearchFilter] = useState("");
@@ -1155,6 +1168,10 @@ export default function CollectionManager({
     };
   }, [collection, locations, needsVersion]);
 
+  // For the effects below: the newest refreshCollection, without making
+  // them run again whenever the page renders.
+  const refreshCollectionFromEffect = useEffectEvent(() => refreshCollection());
+
   useEffect(() => {
     let active = true;
     let timeoutId: number | undefined;
@@ -1175,11 +1192,7 @@ export default function CollectionManager({
         ) {
           catalogRefreshStartedRef.current = false;
           try {
-            const refreshed = await getCollectionSnapshot();
-            if (active) {
-              collectionVersionRef.current = refreshed.version;
-              setCollection(refreshed.collection);
-            }
+            await refreshCollectionFromEffect();
           } catch (error) {
             if (active) {
               setPageError(getErrorMessage(error));
@@ -1240,33 +1253,13 @@ export default function CollectionManager({
       .then((version) =>
         version === collectionVersionRef.current
           ? null
-          : Promise.all([getCollectionSnapshot(), getLocations()])
+          : refreshCollectionFromEffect()
       )
-      .then(
-        (updated) => {
-          if (!active || updated === null) {
-            return;
-          }
-          const [{ collection: updatedCollection, version }, updatedLocations] =
-            updated;
-          collectionVersionRef.current = version;
-          setCollection(updatedCollection);
-          setLocations(updatedLocations);
-          const printingIds = new Set(
-            updatedCollection.flatMap((card) =>
-              card.printings.map((printing) => printing.id)
-            )
-          );
-          setSelectedPrintingIds((current) =>
-            current.filter((id) => printingIds.has(id))
-          );
-        },
-        (error) => {
-          if (active) {
-            setPageError(getErrorMessage(error));
-          }
+      .catch((error) => {
+        if (active) {
+          setPageError(getErrorMessage(error));
         }
-      );
+      });
 
     return () => {
       active = false;
@@ -1710,18 +1703,10 @@ export default function CollectionManager({
     });
   }
 
-  async function refreshCollectionAndLocations() {
-    const [, updatedLocations] = await Promise.all([
-      refreshCollection(),
-      getLocations(),
-    ]);
-    setLocations(updatedLocations);
-  }
-
-  async function refreshCollection() {
-    const { collection: updatedCollection, version } =
-      await getCollectionSnapshot();
-    collectionVersionRef.current = version;
+  /** Shows a collection; every change to it goes through here. */
+  function showCollection(updatedCollection: Card[]) {
+    collectionRef.current = updatedCollection;
+    shownChangesRef.current += 1;
     setCollection(updatedCollection);
     const printingIds = new Set(
       updatedCollection.flatMap((card) =>
@@ -1731,28 +1716,45 @@ export default function CollectionManager({
     setSelectedPrintingIds((current) =>
       current.filter((id) => printingIds.has(id))
     );
-    return updatedCollection;
+  }
+
+  /** Shows a change to the locations the backend confirmed. */
+  function changeLocations(update: (current: Location[]) => Location[]) {
+    shownChangesRef.current += 1;
+    setLocations(update);
+  }
+
+  /** Loads the collection and the locations again, with the data version
+   * both show (PERFORMANCE.md, P3). Should the page show a change while
+   * they load, the answer may lack it, so they load again; if that keeps
+   * happening, the page keeps what it shows and its version, and reloads
+   * when shown again. */
+  async function refreshCollection() {
+    const loaded = await loadUnlessOvertaken(
+      getCollectionState,
+      () => shownChangesRef.current
+    );
+    if (loaded === null) {
+      return collectionRef.current;
+    }
+    collectionVersionRef.current = loaded.version;
+    showCollection(loaded.collection);
+    setLocations(loaded.locations);
+    return loaded.collection;
   }
 
   /** Writes copy changes the backend confirmed into the collection instead
    * of loading all of it again (PERFORMANCE.md, P4), or loads it if a copy
    * belongs to a printing this page does not have yet. The data version
    * stays the one loaded last, so after leaving, the page reloads once when
-   * it shows again. */
+   * it shows again. A reload still on its way loads again rather than
+   * dropping the change. */
   async function updateCollection(changes: CopyChanges) {
-    const updatedCollection = applyCopyChanges(collection, changes);
+    const updatedCollection = applyCopyChanges(collectionRef.current, changes);
     if (updatedCollection === null) {
       return refreshCollection();
     }
-    setCollection(updatedCollection);
-    const printingIds = new Set(
-      updatedCollection.flatMap((card) =>
-        card.printings.map((printing) => printing.id)
-      )
-    );
-    setSelectedPrintingIds((current) =>
-      current.filter((id) => printingIds.has(id))
-    );
+    showCollection(updatedCollection);
     return updatedCollection;
   }
 
@@ -2167,7 +2169,7 @@ export default function CollectionManager({
             : null,
         cover_printing_id: newLocationDraft.cover_printing_id,
       });
-      setLocations((current) =>
+      changeLocations((current) =>
         [...current, location].sort((left, right) =>
           compareText(left.name, right.name)
         )
@@ -2212,7 +2214,7 @@ export default function CollectionManager({
             }
           : {}),
       });
-      setLocations((current) =>
+      changeLocations((current) =>
         current
           .map((item) => (item.id === location.id ? location : item))
           .sort((left, right) => compareText(left.name, right.name))
@@ -2243,7 +2245,7 @@ export default function CollectionManager({
   }
 
   async function handleConvertedToDeck(deck: Location) {
-    setLocations((current) =>
+    changeLocations((current) =>
       current.map((item) => (item.id === deck.id ? deck : item))
     );
     setEditingLocationId(null);
@@ -2259,7 +2261,7 @@ export default function CollectionManager({
 
   async function handleLoanReturned(message: string) {
     navigateWithNotice("all", message);
-    await refreshCollectionAndLocations().catch((error) =>
+    await refreshCollection().catch((error) =>
       setPageError(getErrorMessage(error))
     );
   }
@@ -2269,7 +2271,7 @@ export default function CollectionManager({
     setSelectedPrintingIds([]);
     setSelectionMode(false);
     setNotice(lendNotice(loan, copies, joined));
-    await refreshCollectionAndLocations().catch((error) =>
+    await refreshCollection().catch((error) =>
       setPageError(getErrorMessage(error))
     );
   }
@@ -2295,7 +2297,7 @@ export default function CollectionManager({
     setLocationError("");
     try {
       await deleteLocation(location.id);
-      setLocations((current) =>
+      changeLocations((current) =>
         current.filter((item) => item.id !== location.id)
       );
       const message = isLoan
@@ -3070,7 +3072,7 @@ export default function CollectionManager({
       </section>}
 
       {isHistory && (
-        <HistoryView onChanged={refreshCollectionAndLocations} />
+        <HistoryView onChanged={refreshCollection} />
       )}
 
       {isConflicts && (
@@ -3090,12 +3092,12 @@ export default function CollectionManager({
           needs={needsError ? null : deckNeeds}
           needsError={needsError}
           onRetry={() => setNeedsVersion((version) => version + 1)}
-          onCopiesChanged={refreshCollectionAndLocations}
+          onCopiesChanged={refreshCollection}
         />
       )}
 
       {isPrint && (
-        <PrintView collection={collection} onCopiesChanged={refreshCollectionAndLocations} />
+        <PrintView collection={collection} onCopiesChanged={refreshCollection} />
       )}
 
       {isCollectionView && activeLocation?.kind === "deck" && (
@@ -4685,7 +4687,7 @@ export default function CollectionManager({
           collection={collection}
           locations={locations}
           initialLocationId={activeLocation?.kind === "storage" ? activeLocation.id : null}
-          refreshCollection={refreshCollectionAndLocations}
+          refreshCollection={refreshCollection}
           onClose={() => setIsListImportOpen(false)}
           onImported={handleListImported}
           onDeckCreated={(deckId, message) => {

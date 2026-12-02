@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import type { Card, OwnedCopy, Printing } from "@/types/card";
-import { applyCopyChanges } from "./collection-updates";
+import { applyCopyChanges, loadUnlessOvertaken, olderVersion } from "./collection-updates";
 import { makeCard, makeCopy, makePrinting } from "./test-fixtures";
 
 // Three cards, the second with two printings; no copies yet.
@@ -117,5 +117,64 @@ describe("applyCopyChanges", () => {
       local = next ?? reload(server);
       assert.deepEqual(local, reload(server), `step ${step}`);
     }
+  });
+});
+
+describe("olderVersion", () => {
+  test("takes the lower count of one run of the backend", () => {
+    assert.equal(olderVersion("3f9a1c2e-17", "3f9a1c2e-17"), "3f9a1c2e-17");
+    assert.equal(olderVersion("3f9a1c2e-17", "3f9a1c2e-18"), "3f9a1c2e-17");
+    assert.equal(olderVersion("3f9a1c2e-18", "3f9a1c2e-17"), "3f9a1c2e-17");
+    assert.equal(olderVersion("3f9a1c2e-9", "3f9a1c2e-10"), "3f9a1c2e-9");
+  });
+
+  test("cannot compare versions of two runs, or a missing one", () => {
+    assert.equal(olderVersion("3f9a1c2e-17", "b7d40e11-2"), "");
+    assert.equal(olderVersion("", "3f9a1c2e-17"), "");
+    assert.equal(olderVersion("3f9a1c2e-17", ""), "");
+  });
+});
+
+describe("loadUnlessOvertaken", () => {
+  test("keeps an answer when nothing changed while it loaded", async () => {
+    let loads = 0;
+    const loaded = await loadUnlessOvertaken(
+      async () => ++loads,
+      () => 0
+    );
+    assert.equal(loaded, 1);
+  });
+
+  test("loads again when the page changed while it loaded", async () => {
+    // A copy marked for trade while the first answer was on its way: that
+    // answer may lack the mark, the second one has it.
+    let shownChanges = 0;
+    let loads = 0;
+    const loaded = await loadUnlessOvertaken(
+      async () => {
+        loads += 1;
+        if (loads === 1) {
+          shownChanges += 1;
+        }
+        return loads;
+      },
+      () => shownChanges
+    );
+    assert.equal(loaded, 2);
+  });
+
+  test("gives up when every try is overtaken", async () => {
+    let shownChanges = 0;
+    let loads = 0;
+    const loaded = await loadUnlessOvertaken(
+      async () => {
+        loads += 1;
+        shownChanges += 1;
+        return loads;
+      },
+      () => shownChanges
+    );
+    assert.equal(loaded, null);
+    assert.equal(loads, 3);
   });
 });

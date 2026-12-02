@@ -21,7 +21,9 @@ const nextConfig: NextConfig = {
     // Pages visited before come from the browser's router cache for an hour
     // instead of being rendered again with the whole collection (6 MB) on
     // every page change. They check the collection's data version when shown
-    // and reload only if it changed (PERFORMANCE.md, P3).
+    // and reload only if it changed (PERFORMANCE.md, P3). A page that failed
+    // (backend restarting) may come back from the cache as well; its error
+    // page (app/error.tsx) asks the server again.
     staleTimes: {
       dynamic: 3600,
     },

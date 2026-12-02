@@ -64,3 +64,42 @@ export function applyCopyChanges(collection: Card[], changes: CopyChanges): Card
   }
   return result;
 }
+
+/**
+ * The older of two data versions ("<run>-<count>", version_tag() in
+ * backend/collection_data.py), the one both answers it came with show at
+ * least. "" when they come from different runs of the backend and cannot be
+ * compared: no version is "", so a page holding it reloads when shown again.
+ */
+export function olderVersion(left: string, right: string): string {
+  if (left === right) {
+    return left;
+  }
+  const [leftRun, leftCount] = left.split("-");
+  const [rightRun, rightCount] = right.split("-");
+  if (!leftRun || leftRun !== rightRun) {
+    return "";
+  }
+  return Number(leftCount) <= Number(rightCount) ? left : right;
+}
+
+/**
+ * Loads with load() until nothing changed what the page shows while it
+ * loaded (changes() counts that): an answer requested before such a change
+ * may lack it, and showing it would undo the change on screen. null when
+ * every try was overtaken; the page then keeps what it shows.
+ */
+export async function loadUnlessOvertaken<T>(
+  load: () => Promise<T>,
+  changes: () => number,
+  tries = 3
+): Promise<T | null> {
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    const before = changes();
+    const loaded = await load();
+    if (changes() === before) {
+      return loaded;
+    }
+  }
+  return null;
+}

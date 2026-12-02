@@ -260,6 +260,18 @@ class CollectionTests(ApiTestCase):
         self.assertNotEqual(changed, shown)
         self.assertEqual(self.client.get("/collection").headers["x-collection-version"], changed)
 
+    def test_the_locations_tell_the_data_version_too(self):
+        # The frontend loads them next to the collection and keeps the older
+        # version of the two (getCollectionState in app/actions.ts).
+        def shown(path: str) -> str:
+            return self.client.get(path).headers["x-collection-version"]
+
+        version = self.client.get("/collection/version").json()["version"]
+        self.assertEqual(shown("/locations"), version)
+        self.client.post("/locations", json={"name": "Binder Rot", "color": "#aa3333"})
+        self.assertNotEqual(shown("/locations"), version)
+        self.assertEqual(shown("/locations"), shown("/collection"))
+
     def test_reading_does_not_change_the_data_version(self):
         version = database.data_version()
         self.collection()

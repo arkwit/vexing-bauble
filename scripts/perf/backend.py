@@ -2,13 +2,16 @@
 
 Start the measuring setup first (node scripts/perf/serve.mjs), then:
 
-    python scripts/perf/backend.py [--base http://127.0.0.1:8001] [--runs 3] [--json out.json]
+    python scripts/perf/backend.py [--base http://127.0.0.1:8001] [--runs 3] [--json out.json] [--read-only]
 
 Each endpoint is called --runs times; the table shows the first call, the best
 one and the size of the answer. "GET /collection (nach Änderung)" marks a copy
 for trade and takes the mark back, reading the collection after each, as the
-backend builds it anew after a change. Only the standard library is used, so
-any Python 3 works.
+backend builds it anew after a change. That changes the database (History
+records both), so it runs only against the measuring setup, whose database is
+a copy; --read-only leaves it out and changes nothing, e.g. to measure the
+backend on the Raspberry Pi. Only the standard library is used, so any
+Python 3 works.
 """
 
 import argparse
@@ -17,6 +20,9 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+
+# The backend of scripts/perf/serve.mjs, on a copy of the database.
+MEASURING_SETUP = "http://127.0.0.1:8001"
 
 
 def call(base: str, method: str, path: str, body=None) -> tuple[float, bytes]:
@@ -48,6 +54,30 @@ def measure(base: str, runs: int, method: str, path: str, body=None) -> dict:
     }
 
 
+def measure_after_change(base: str, copy: dict) -> dict:
+    """After a change the collection is built anew; the backend keeps it in
+    memory until then (P2). Marks a copy for trade and takes it back, also
+    when stopped in between (Ctrl+C, a timeout)."""
+    def mark(for_trade: bool) -> None:
+        call(base, "PUT", "/copies/bulk", {"copy_ids": [copy["id"]], "for_trade": for_trade})
+
+    rebuilt = []
+    mark(not copy["for_trade"])
+    try:
+        elapsed, payload = call(base, "GET", "/collection")
+        rebuilt.append(elapsed)
+    finally:
+        mark(copy["for_trade"])
+    elapsed, payload = call(base, "GET", "/collection")
+    rebuilt.append(elapsed)
+    return {
+        "endpoint": "GET /collection (nach Änderung)",
+        "first_ms": round(rebuilt[0], 1),
+        "best_ms": round(min(rebuilt), 1),
+        "bytes": len(payload),
+    }
+
+
 def format_size(size: int) -> str:
     if size >= 1_000_000:
         return f"{size / 1_000_000:.1f} MB"
@@ -58,14 +88,24 @@ def format_size(size: int) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--base", default="http://127.0.0.1:8001")
+    parser.add_argument("--base", default=MEASURING_SETUP)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--json", help="also write the results to this file")
+    parser.add_argument(
+        "--read-only",
+        action="store_true",
+        help="leave out the measurement that changes the database",
+    )
     options = parser.parse_args()
     # The Windows console would garble the umlauts of the table.
     sys.stdout.reconfigure(encoding="utf-8")
     base = options.base.rstrip("/")
     runs = options.runs
+    if not options.read_only and base not in (MEASURING_SETUP, "http://localhost:8001"):
+        parser.error(
+            f"{base} is not the measuring setup ({MEASURING_SETUP}), and the measurement "
+            "would change its database: add --read-only."
+        )
 
     # /collection first, while nothing is warm; its answer gives the ids the
     # other calls need.
@@ -77,22 +117,8 @@ def main() -> None:
     locations = json.loads(payload)
     deck = next((location for location in locations if location["kind"] == "deck"), None)
 
-    # After a change the collection is built anew; the backend keeps it in
-    # memory until then (P2). Marks a copy for trade and takes it back.
-    copy = printings[0]["copies"][0]
-    rebuilt = []
-    for for_trade in (not copy["for_trade"], copy["for_trade"]):
-        call(base, "PUT", "/copies/bulk", {"copy_ids": [copy["id"]], "for_trade": for_trade})
-        elapsed, payload = call(base, "GET", "/collection")
-        rebuilt.append(elapsed)
-    results.append(
-        {
-            "endpoint": "GET /collection (nach Änderung)",
-            "first_ms": round(rebuilt[0], 1),
-            "best_ms": round(min(rebuilt), 1),
-            "bytes": len(payload),
-        }
-    )
+    if not options.read_only:
+        results.append(measure_after_change(base, printings[0]["copies"][0]))
 
     # The most valuable printing has a price history worth reading.
     priced = max(printings, key=lambda printing: float(printing.get("eur_price") or 0))

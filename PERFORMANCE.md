@@ -48,6 +48,10 @@ Backend (8001, ohne Katalog-Abgleich) und Produktions-Frontend (3001):
 node scripts/perf/serve.mjs            # --no-build: letzten Build starten, --dev: next dev
 ```
 
+Sie baut nicht, solange ein Produktions-Frontend dieses Ordners läuft (`.\run_server.ps1`
+ohne `-Dev`): Beide nutzen `.next`, der Build würde es kaputt machen. Dann erst dieses
+beenden, oder mit `--no-build` den letzten Build starten.
+
 In einer zweiten Konsole, **zuerst das Frontend** (die ersten Seitenaufrufe nach dem Start
 zählen als „erster Aufruf“), danach das Backend:
 
@@ -56,7 +60,11 @@ node scripts/perf/frontend.mjs         # --json datei.json schreibt die Rohwerte
 backend\.venv\Scripts\python scripts\perf\backend.py
 ```
 
-Beenden mit Strg+C in der ersten Konsole, oder `scripts\perf\stop.ps1`. Für eine neue
+Beide ändern die Datenbank („For trade“ hin und zurück) und laufen deshalb nur gegen die
+Messumgebung; gegen andere Adressen (`--base`, etwa den Pi) nur mit `--read-only`.
+
+Beenden mit Strg+C in der ersten Konsole, oder `scripts\perf\stop.ps1` (beendet nur
+Prozesse dieses Ordners auf 8001 und 3001). Für eine neue
 Messung die Messumgebung neu starten. Die Werte schwanken zwischen zwei Läufen um etwa
 ±15 %; bei knappen Ergebnissen zweimal messen.
 
@@ -105,7 +113,8 @@ gezeichneten Bild mit der Änderung. Die Suche tippt „d“, dann „ragon“, 
   neuen Build auslöst.
 - **Ergebnis (02.12.):** umgesetzt; gebaut wird, wenn eine Datei in `app/`, `types/`,
   `public/`, `next.config.ts`, `package-lock.json` oder `tsconfig.json` neuer ist als der
-  letzte Build (Tests ausgenommen). Gemessen mit `serve.mjs --dev` gegen den Build:
+  letzte Build (Tests ausgenommen); seit dem Review (unten) über einen Fingerabdruck.
+  Gemessen mit `serve.mjs --dev` gegen den Build:
 
   | Messwert | `next dev` (bisher) | `next start` (jetzt) |
   |---|---|---|
@@ -313,6 +322,36 @@ jeder Änderung, und jedes Mal kostet das 650 ms und 7,6 MB.
 - Druckseite: Vorschau-Seiten erst zeichnen, wenn sie in den sichtbaren Bereich kommen.
 - **Fertig, wenn** sich die Messwerte aus P0 gegenüber dem Stand nach P5 nicht
   verschlechtern und der Speicher nach sechs Seitenwechseln deutlich unter 153 MB liegt.
+
+## Nach dem Code-Review von P0–P5 (02.12.)
+
+Acht Befunde, alle behoben:
+
+- **Sammlung und Änderungen (P3/P4):** Änderungen an Kopien werden in die zuletzt gezeigte
+  Sammlung geschrieben, nicht in die vom Zeitpunkt des Klicks; sonst konnte ein Neuladen,
+  das während des Speicherns fertig wurde, wieder verschwinden. Umgekehrt lädt ein
+  Neuladen noch einmal, wenn die Seite währenddessen etwas geändert hat
+  (`loadUnlessOvertaken`). Jedes Neuladen holt Sammlung *und* Orte
+  (`getCollectionState`), und der gemerkte Datenstand ist der ältere der beiden
+  (`/locations` liefert ihn jetzt auch): Vorher konnte die Seite nach einem Neuladen
+  nur der Sammlung eine Ortsänderung von einem anderen Gerät nie mehr nachladen.
+- **Fehlerseite (`app/error.tsx`):** Der Router-Cache aus P3 hält auch eine Seite, die
+  fehlschlug, weil das Backend gerade neu startete (geprüft: sie kam nach dem Neustart
+  beim nächsten Besuch wieder). Die Fehlerseite holt sie mit „Try again“ neu.
+- **Ein `.next` für alle:** `serve.mjs` und `run_server.ps1` bauen nicht, solange ein
+  `next start` oder `next build` dieses Ordners läuft. Ein eigener Build-Ordner für die
+  Messung (`distDir`) hätte bei jedem Mess-Build `tsconfig.json` und `next-env.d.ts`
+  umgeschrieben.
+- **Wann `run_server.ps1` baut:** Fingerabdruck der Build-Eingaben (Pfad, Größe,
+  Änderungszeit; jetzt auch `package.json`, `.env*`) in `.next/build-inputs.txt`, statt
+  „neuer als `BUILD_ID`“: Gelöschte oder umbenannte Dateien lösen jetzt auch einen Build
+  aus. Der erste Start danach baut einmal.
+- **Memory-Mapping nur auf 64 Bit:** Jede der bis zu 15 Verbindungen mappt die ganze
+  Datei; ein 32-Bit-Python liest wie vor P2. Für den Pi ist Raspberry Pi OS 64-Bit
+  vorgesehen, dort ändert sich nichts.
+- **Messskripte:** `backend.py` hat `--read-only`; beide Skripte ändern nur die
+  Messumgebung, und `backend.py` nimmt die Markierung auch bei Abbruch zurück.
+  `stop.ps1` beendet nur Prozesse dieses Ordners.
 
 ## Fortschritt
 

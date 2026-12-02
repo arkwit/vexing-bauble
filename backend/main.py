@@ -223,7 +223,11 @@ def health():
 
 
 @app.get("/locations", response_model=list[LocationRead])
-def get_locations(session: Session = Depends(get_session)):
+def get_locations(response: Response, session: Session = Depends(get_session)):
+    # The data version the locations show at least, read before them: a page
+    # loads them next to GET /collection and keeps the older of the two
+    # versions (PERFORMANCE.md, P3).
+    response.headers["X-Collection-Version"] = collection_data.version_tag()
     locations = session.exec(select(Location).order_by(Location.name)).all()
     return [serialize_location(session, location) for location in locations]
 
