@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -92,19 +93,19 @@ export default function DeckConflictsView({
       <div className="deck-stat-tiles">
         <div className="deck-stat-tile">
           <span className="deck-stat-label">Cards in several decks</span>
-          <strong className="deck-stat-value">{overview.shared.length.toLocaleString()}</strong>
+          <strong className="deck-stat-value">{overview.shared.length.toLocaleString(APP_LOCALE)}</strong>
           <small>
             {short > 0
-              ? `${short.toLocaleString()} of them with too few copies for all their decks.`
+              ? `${short.toLocaleString(APP_LOCALE)} of them with too few copies for all their decks.`
               : "You have enough copies of each for all its decks."}
           </small>
         </div>
         <div className="deck-stat-tile">
           <span className="deck-stat-label">Copies missing</span>
-          <strong className="deck-stat-value">{overview.missing.toLocaleString()}</strong>
+          <strong className="deck-stat-value">{overview.missing.toLocaleString(APP_LOCALE)}</strong>
           <small>
             To have every deck built at once, shared cards or not
-            {lentOut > 0 ? `; ${lentOut.toLocaleString()} of them lent out` : ""}. Proxies
+            {lentOut > 0 ? `; ${lentOut.toLocaleString(APP_LOCALE)} of them lent out` : ""}. Proxies
             count as copies, as they fill a deck too; basic lands never count.
           </small>
         </div>
@@ -131,7 +132,7 @@ export default function DeckConflictsView({
           <small role="status">
             {status ||
               (overview.shortages.length > 0
-                ? `${overview.shortages.length.toLocaleString()} ${
+                ? `${overview.shortages.length.toLocaleString(APP_LOCALE)} ${
                     overview.shortages.length === 1 ? "card" : "cards"
                   }, e.g. for Cardmarket's Wants or a proxy printer.`
                 : overview.getBack.length > 0

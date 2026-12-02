@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useState } from "react";
 import {
   addDeckCategories,
@@ -33,7 +34,7 @@ function getErrorMessage(error: unknown) {
 }
 
 function cards(count: number) {
-  return `${count.toLocaleString()} ${count === 1 ? "card" : "cards"}`;
+  return `${count.toLocaleString(APP_LOCALE)} ${count === 1 ? "card" : "cards"}`;
 }
 
 /** `drafts` without the draft for `id`. */

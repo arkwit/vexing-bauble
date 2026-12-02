@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useState } from "react";
 import { returnLoan, type Location } from "./actions";
 import { describeLoan } from "./loans";
@@ -41,7 +42,7 @@ export default function LoanBanner({ loan, copies, value, onReturned }: LoanBann
         <p className="eyebrow">LENT OUT</p>
         <strong>{describeLoan(loan)}</strong>
         <small>
-          {copies.toLocaleString()} {copies === 1 ? "copy" : "copies"}
+          {copies.toLocaleString(APP_LOCALE)} {copies === 1 ? "copy" : "copies"}
           {value ? ` · worth ${value}` : ""}
         </small>
         {error && (

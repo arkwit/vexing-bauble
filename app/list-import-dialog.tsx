@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Card } from "@/types/card";
 import type { ScryfallCard } from "@/types/scryfall";
@@ -74,11 +75,11 @@ function getErrorMessage(error: unknown) {
 }
 
 function plural(count: number, one: string, many: string) {
-  return `${count.toLocaleString()} ${count === 1 ? one : many}`;
+  return `${count.toLocaleString(APP_LOCALE)} ${count === 1 ? one : many}`;
 }
 
 function euros(value: number) {
-  return value.toLocaleString(undefined, { style: "currency", currency: "EUR" });
+  return value.toLocaleString(APP_LOCALE, { style: "currency", currency: "EUR" });
 }
 
 function noteText(note: PrintingNote, hasPrinting: boolean) {
@@ -243,7 +244,7 @@ export default function ListImportDialog({
     }
     if (list.lines.length > MAX_LINES) {
       setError(
-        `The list has ${list.lines.length.toLocaleString()} different lines; at most ${MAX_LINES.toLocaleString()} can be added at once.`
+        `The list has ${list.lines.length.toLocaleString(APP_LOCALE)} different lines; at most ${MAX_LINES.toLocaleString(APP_LOCALE)} can be added at once.`
       );
       return;
     }
@@ -305,7 +306,7 @@ export default function ListImportDialog({
           kept === 1
             ? "1 card is not in it and keeps its printing."
             : kept
-              ? `${kept.toLocaleString()} cards are not in it and keep their printing.`
+              ? `${kept.toLocaleString(APP_LOCALE)} cards are not in it and keep their printing.`
               : "",
           several
             ? `${plural(several, "card is", "cards are")} in it more than once: choose the printing in ${several === 1 ? "that line" : "those lines"}.`
@@ -447,7 +448,7 @@ export default function ListImportDialog({
               <ul>
                 {invalid.map(({ line, reason }, index) => (
                   <li key={index}>
-                    {line.quantity.toLocaleString()}×{" "}
+                    {line.quantity.toLocaleString(APP_LOCALE)}×{" "}
                     {line.name.length > 60 ? `${line.name.slice(0, 60)}…` : line.name} ({reason})
                   </li>
                 ))}

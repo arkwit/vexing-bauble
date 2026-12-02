@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useState } from "react";
 import { importDeckList, resolveCards } from "./actions";
 import Modal from "./components/modal";
@@ -28,7 +29,7 @@ function getErrorMessage(error: unknown) {
 }
 
 function cards(count: number) {
-  return `${count.toLocaleString()} ${count === 1 ? "card" : "cards"}`;
+  return `${count.toLocaleString(APP_LOCALE)} ${count === 1 ? "card" : "cards"}`;
 }
 
 /** Pastes a list from Archidekt, Moxfield, MTG Arena or MTGO into the deck
@@ -56,7 +57,7 @@ export default function DeckImportDialog({
     }
     if (list.lines.length > MAX_LINES) {
       setError(
-        `The list has ${list.lines.length.toLocaleString()} different lines; at most ${MAX_LINES.toLocaleString()} can be imported at once.`
+        `The list has ${list.lines.length.toLocaleString(APP_LOCALE)} different lines; at most ${MAX_LINES.toLocaleString(APP_LOCALE)} can be imported at once.`
       );
       return;
     }
@@ -176,12 +177,12 @@ export default function DeckImportDialog({
         <>
           <div className="deck-list-summary">
             <span>
-              <strong>{plan.cards.toLocaleString()}</strong>{" "}
+              <strong>{plan.cards.toLocaleString(APP_LOCALE)}</strong>{" "}
               {plan.cards === 1 ? "card" : "cards"} found
             </span>
             {plan.counting !== plan.cards && (
               <span>
-                <strong>{plan.counting.toLocaleString()}</strong> of them count
+                <strong>{plan.counting.toLocaleString(APP_LOCALE)}</strong> of them count
                 towards the deck
               </span>
             )}
@@ -217,7 +218,7 @@ export default function DeckImportDialog({
               <ul>
                 {plan.invalid.map(({ line, reason }, index) => (
                   <li key={index}>
-                    {line.quantity.toLocaleString()}×{" "}
+                    {line.quantity.toLocaleString(APP_LOCALE)}×{" "}
                     {line.name.length > 60 ? `${line.name.slice(0, 60)}…` : line.name} ({reason})
                   </li>
                 ))}

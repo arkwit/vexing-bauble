@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useMemo, useState } from "react";
 import type { Card } from "@/types/card";
 import { sellCopies, updateManyOwnedCopies, type DeckNeed, type Location } from "./actions";
@@ -27,7 +28,7 @@ function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-const copies = (count: number) => `${count.toLocaleString()} ${count === 1 ? "copy" : "copies"}`;
+const copies = (count: number) => `${count.toLocaleString(APP_LOCALE)} ${count === 1 ? "copy" : "copies"}`;
 
 function why(row: TradeRow) {
   if (row.reason === "marked") {
@@ -172,7 +173,7 @@ export default function TradeView({
       <div className="deck-stat-tiles">
         <div className="deck-stat-tile">
           <span className="deck-stat-label">To trade or sell</span>
-          <strong className="deck-stat-value">{filtered.length.toLocaleString()}</strong>
+          <strong className="deck-stat-value">{filtered.length.toLocaleString(APP_LOCALE)}</strong>
           <small>{marked > 0 ? `${copies(marked)} marked by you.` : "None marked by you."}</small>
         </div>
         <div className="deck-stat-tile">
@@ -264,7 +265,7 @@ export default function TradeView({
       )}
       {filtered.length > shown && (
         <button type="button" className="secondary-button trade-more" onClick={() => setShown((count) => count + PAGE)}>
-          Show {Math.min(PAGE, filtered.length - shown)} more of {filtered.length.toLocaleString()}
+          Show {Math.min(PAGE, filtered.length - shown)} more of {filtered.length.toLocaleString(APP_LOCALE)}
         </button>
       )}
     </section>

@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { DeckView } from "./actions";
@@ -18,7 +19,7 @@ function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-const cards = (count: number) => `${count.toLocaleString()} ${count === 1 ? "card" : "cards"}`;
+const cards = (count: number) => `${count.toLocaleString(APP_LOCALE)} ${count === 1 ? "card" : "cards"}`;
 
 /** "Print proxies" on a deck page (AP 5.2): opens the print page with the
  * cards the deck lacks, basic lands never. */

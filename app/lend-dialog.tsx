@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useState } from "react";
 import { lendCopies, type Location } from "./actions";
 import Modal from "./components/modal";
@@ -22,7 +23,7 @@ export default function LendDialog({ copyIds, loans, onClose, onLent }: LendDial
   const existing = loans.find(
     (loan) => foldCase(loan.borrower ?? "") === foldCase(borrower)
   );
-  const copies = `${copyIds.length.toLocaleString()} ${copyIds.length === 1 ? "copy" : "copies"}`;
+  const copies = `${copyIds.length.toLocaleString(APP_LOCALE)} ${copyIds.length === 1 ? "copy" : "copies"}`;
 
   async function lend(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

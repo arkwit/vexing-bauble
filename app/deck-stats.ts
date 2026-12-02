@@ -1,6 +1,7 @@
 // Deck statistics (AP 3.3): mana curve, colors, types, price and how much
 // of the deck you own. Only cards that count towards the deck are counted;
 // prices only for categories that count towards the price.
+import { APP_LOCALE } from "./locale";
 import type { DeckCategoryView } from "./actions";
 import type { DeckRow, DeckSummary } from "./deck-view";
 
@@ -183,7 +184,7 @@ export function deckStats(summary: DeckSummary, categories: DeckCategoryView[]):
 
 /** "1.234,50 €" in the reader's format, as the rest of the app shows euros. */
 export function formatEuro(value: number) {
-  return `${new Intl.NumberFormat(undefined, {
+  return `${new Intl.NumberFormat(APP_LOCALE, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value)} €`;

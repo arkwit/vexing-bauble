@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -617,7 +618,7 @@ function formatCurrency(value: string | number | null) {
 
   const amount = Number(value);
   return Number.isFinite(amount)
-    ? new Intl.NumberFormat(undefined, {
+    ? new Intl.NumberFormat(APP_LOCALE, {
         style: "currency",
         currency: "EUR",
       }).format(amount)
@@ -627,7 +628,7 @@ function formatCurrency(value: string | number | null) {
 function formatEuroAmount(value: number | null) {
   return value === null
     ? null
-    : `${new Intl.NumberFormat(undefined, {
+    : `${new Intl.NumberFormat(APP_LOCALE, {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       }).format(value)} €`;
@@ -671,7 +672,7 @@ function formatPercentChange(value: number | null) {
   if (value === null) {
     return null;
   }
-  const formatted = new Intl.NumberFormat(undefined, {
+  const formatted = new Intl.NumberFormat(APP_LOCALE, {
     maximumFractionDigits: 1,
   }).format(value);
   return `${value > 0 ? "+" : ""}${formatted}%`;
@@ -2520,7 +2521,7 @@ export default function CollectionManager({
       await updateCollection({ updated: updatedCopies });
       setSelectedPrintingIds([]);
       setBulkEditOpen(false);
-      setNotice(`Updated ${updatedCopies.length.toLocaleString()} copies.`);
+      setNotice(`Updated ${updatedCopies.length.toLocaleString(APP_LOCALE)} copies.`);
       setBulkCondition("");
       setBulkFinish("");
       setBulkLanguage("");
@@ -2536,7 +2537,7 @@ export default function CollectionManager({
     await refreshCollection();
     setDeckListOpen(false);
     setNotice(
-      `Assigned ${copyCount.toLocaleString()} ${copyCount === 1 ? "copy" : "copies"} to ${location.name}.`
+      `Assigned ${copyCount.toLocaleString(APP_LOCALE)} ${copyCount === 1 ? "copy" : "copies"} to ${location.name}.`
     );
   }
 
@@ -2558,7 +2559,7 @@ export default function CollectionManager({
       const result = await deleteManyOwnedCopies(selectedCopyIds);
       await updateCollection({ deleted: selectedCopyIds });
       setSelectedPrintingIds([]);
-      setNotice(`Removed ${result.deleted.toLocaleString()} copies.`);
+      setNotice(`Removed ${result.deleted.toLocaleString(APP_LOCALE)} copies.`);
     } catch (error) {
       setPageError(getErrorMessage(error));
     } finally {
@@ -2600,7 +2601,7 @@ export default function CollectionManager({
         <span className="location-dashboard-copy">
           <strong>{location.name}</strong>
           <small>
-            {segment.copies.toLocaleString()}{" "}
+            {segment.copies.toLocaleString(APP_LOCALE)}{" "}
             {segment.copies === 1 ? "card" : "cards"}
             {location.kind === "lent" && location.lent_at
               ? ` · since ${formatLoanDate(location.lent_at)}`
@@ -2953,7 +2954,7 @@ export default function CollectionManager({
           <div
             className="portfolio-donut"
             role="img"
-            aria-label={`Collection value ${formatEuroAmount(portfolio.total) ?? "0 euros"} across ${portfolio.totalCopies.toLocaleString()} cards`}
+            aria-label={`Collection value ${formatEuroAmount(portfolio.total) ?? "0 euros"} across ${portfolio.totalCopies.toLocaleString(APP_LOCALE)} cards`}
             style={{ background: portfolioGradient }}
           >
             <div className="portfolio-donut-center">
@@ -2967,7 +2968,7 @@ export default function CollectionManager({
               </span>
               <strong>{formatEuroAmount(portfolio.total) ?? "€0.00"}</strong>
               <span className="portfolio-donut-count">
-                {portfolio.totalCopies.toLocaleString()}{" "}
+                {portfolio.totalCopies.toLocaleString(APP_LOCALE)}{" "}
                 {portfolio.totalCopies === 1 ? "card" : "cards"}
               </span>
             </div>
@@ -2975,7 +2976,7 @@ export default function CollectionManager({
         </div>
         {portfolio.unpricedCopies > 0 && (
           <p className="portfolio-note">
-            {portfolio.unpricedCopies.toLocaleString()}{" "}
+            {portfolio.unpricedCopies.toLocaleString(APP_LOCALE)}{" "}
             {portfolio.unpricedCopies === 1 ? "copy has" : "copies have"} no
             current market price and are excluded from the total.
           </p>
@@ -4848,7 +4849,7 @@ export default function CollectionManager({
             !selectedSearchCard && (
               <p className="search-status">
                 Search across{" "}
-                {catalogStatus.card_count?.toLocaleString() ?? "all"} local
+                {catalogStatus.card_count?.toLocaleString(APP_LOCALE) ?? "all"} local
                 card identities.
               </p>
             )}

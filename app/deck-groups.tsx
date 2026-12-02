@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useState } from "react";
 import { CardImage, CardPlaceholder } from "./components/card-image";
 import { statusLabel, statusTitle, type DeckGroup, type DeckRow } from "./deck-view";
@@ -109,7 +110,7 @@ export default function DeckGroups({
           {...dropProps(group)}
         >
           <h3>
-            {group.name} <span>{group.quantity.toLocaleString()}</span>
+            {group.name} <span>{group.quantity.toLocaleString(APP_LOCALE)}</span>
             {!group.countsInDeck && <small> · not counted</small>}
           </h3>
           {group.rows.length === 0 ? (

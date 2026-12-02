@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useEffect, useMemo, useState } from "react";
 import type { Card } from "@/types/card";
 import {
@@ -61,14 +62,14 @@ function ownershipDetails({ ownership, price }: ReturnType<typeof deckStats>) {
   const parts = [];
   if (ownership.proxies > 0) {
     parts.push(
-      `${ownership.proxies.toLocaleString()} ${ownership.proxies === 1 ? "proxy" : "proxies"} (≈ ${formatEuro(
+      `${ownership.proxies.toLocaleString(APP_LOCALE)} ${ownership.proxies === 1 ? "proxy" : "proxies"} (≈ ${formatEuro(
         price.proxies
       )} as real cards)`
     );
   }
   if (ownership.notOwned > 0) {
     parts.push(
-      `${ownership.notOwned.toLocaleString()} ${
+      `${ownership.notOwned.toLocaleString(APP_LOCALE)} ${
         ownership.notOwned === 1 ? "card" : "cards"
       } you do not own (≈ ${formatEuro(price.notOwned)})`
     );
@@ -257,13 +258,13 @@ export default function DeckListView({
         {summary && (
           <p className="deck-list-totals">
             <span>
-              <strong>{summary.listed.toLocaleString()}</strong> in the list
+              <strong>{summary.listed.toLocaleString(APP_LOCALE)}</strong> in the list
             </span>
             <span>
-              <strong>{summary.copiesInDeck.toLocaleString()}</strong> in the deck
+              <strong>{summary.copiesInDeck.toLocaleString(APP_LOCALE)}</strong> in the deck
             </span>
             <span className={summary.missing > 0 ? "deck-missing" : undefined}>
-              <strong>{summary.missing.toLocaleString()}</strong> missing
+              <strong>{summary.missing.toLocaleString(APP_LOCALE)}</strong> missing
             </span>
           </p>
         )}
@@ -273,9 +274,9 @@ export default function DeckListView({
           <strong>{Math.round(stats.ownership.share * 100)} % owned</strong>
           {ownershipDetails(stats)}
           {summary.missing > 0 &&
-            ` Of the ${summary.missing.toLocaleString()} not in the deck yet, ${summary.available.toLocaleString()} ${
+            ` Of the ${summary.missing.toLocaleString(APP_LOCALE)} not in the deck yet, ${summary.available.toLocaleString(APP_LOCALE)} ${
               summary.available === 1 ? "is" : "are"
-            } free in your collection and ${summary.elsewhere.toLocaleString()} in other decks or lent out.`}{" "}
+            } free in your collection and ${summary.elsewhere.toLocaleString(APP_LOCALE)} in other decks or lent out.`}{" "}
           Basic lands always count as owned.
         </p>
       )}

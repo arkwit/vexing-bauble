@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useEffect, useState } from "react";
 import { getActivity, undoActivity, type ActivityEntry } from "./actions";
 
@@ -29,7 +30,7 @@ function getErrorMessage(error: unknown) {
 }
 
 function formatTime(iso: string) {
-  return new Date(iso).toLocaleString(undefined, {
+  return new Date(iso).toLocaleString(APP_LOCALE, {
     dateStyle: "medium",
     timeStyle: "short",
   });
@@ -187,7 +188,7 @@ export default function HistoryView({ onChanged }: HistoryViewProps) {
       )}
       {entries !== null && entries.length > 0 && (
         <p className="history-footnote">
-          The latest {entries.length.toLocaleString()} changes, newest first.
+          The latest {entries.length.toLocaleString(APP_LOCALE)} changes, newest first.
           Undo goes back one step at a time: a change can be undone once the
           later changes to the same copies are undone.
         </p>

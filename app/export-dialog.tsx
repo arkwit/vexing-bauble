@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useState } from "react";
 import type { Card } from "@/types/card";
 import {
@@ -116,7 +117,7 @@ export default function ExportDialog({
       onClose={onClose}
     >
       <p className="import-description">
-        Exports contain all {copies.toLocaleString()} copies of your collection,
+        Exports contain all {copies.toLocaleString(APP_LOCALE)} copies of your collection,
         whatever this page shows.
       </p>
       <div className="export-options">

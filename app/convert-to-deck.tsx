@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useState } from "react";
 import { convertLocationToDeck, type Location } from "./actions";
 
@@ -52,7 +53,7 @@ export default function ConvertToDeck({
         <div className="location-editor-section-heading">
           <strong>Is this a deck?</strong>
           <span>
-            Turn it into a deck: its {copyCount.toLocaleString()}{" "}
+            Turn it into a deck: its {copyCount.toLocaleString(APP_LOCALE)}{" "}
             {copyCount === 1 ? "copy becomes" : "copies become"} the deck list
             and stay where they are.
           </span>
@@ -74,7 +75,7 @@ export default function ConvertToDeck({
       <div className="location-editor-section-heading">
         <strong>Turn {location.name} into a deck</strong>
         <span>
-          Its {copyCount.toLocaleString()}{" "}
+          Its {copyCount.toLocaleString(APP_LOCALE)}{" "}
           {copyCount === 1 ? "copy becomes" : "copies become"} the deck list,
           one entry per card and printing. Nothing moves. You can undo this in
           History.

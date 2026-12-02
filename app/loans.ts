@@ -1,13 +1,14 @@
-// How lent cards are described: "Lent to Max since 20 Nov 2026".
+// How lent cards are described: "Lent to Max since 20.11.2026".
+import { APP_LOCALE } from "./locale";
 import type { Location } from "./actions";
 
-/** A date like "2026-11-20" in the reader's format, without time zone shifts. */
+/** A date like "2026-11-20" as "20.11.2026" (APP_LOCALE), without time zone shifts. */
 export function formatLoanDate(isoDate: string | null | undefined) {
   if (!isoDate) {
     return "";
   }
   const [year, month, day] = isoDate.split("-").map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+  return new Date(year, month - 1, day).toLocaleDateString(APP_LOCALE, {
     dateStyle: "medium",
   });
 }
@@ -32,7 +33,7 @@ export function lendNotice(
   copies: number,
   joined: boolean
 ) {
-  const lent = `Lent ${copies.toLocaleString()} ${copies === 1 ? "copy" : "copies"} to ${
+  const lent = `Lent ${copies.toLocaleString(APP_LOCALE)} ${copies === 1 ? "copy" : "copies"} to ${
     loan.borrower ?? loan.name
   }`;
   if (!joined) {

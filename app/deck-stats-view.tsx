@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { formatEuro, MANA_COLORS, type DeckStats, type ManaColor } from "./deck-stats";
 
 const COLOR_NAMES: Record<ManaColor, string> = {
@@ -12,7 +13,7 @@ const COLOR_NAMES: Record<ManaColor, string> = {
 };
 
 function cards(count: number) {
-  return `${count.toLocaleString()} ${count === 1 ? "card" : "cards"}`;
+  return `${count.toLocaleString(APP_LOCALE)} ${count === 1 ? "card" : "cards"}`;
 }
 
 function percent(part: number, whole: number) {
@@ -57,10 +58,10 @@ export default function DeckStatsView({ stats }: { stats: DeckStats }) {
             <span style={{ width: `${share}%` }} />
           </span>
           <small>
-            {ownership.owned.toLocaleString()} of {cards(ownership.listed)};{" "}
+            {ownership.owned.toLocaleString(APP_LOCALE)} of {cards(ownership.listed)};{" "}
             {ownership.proxies > 0 &&
-              `${ownership.proxies.toLocaleString()} ${ownership.proxies === 1 ? "proxy" : "proxies"} (≈ ${formatEuro(price.proxies)} as real cards), `}
-            {ownership.notOwned.toLocaleString()} not owned. Basic lands count as owned.
+              `${ownership.proxies.toLocaleString(APP_LOCALE)} ${ownership.proxies === 1 ? "proxy" : "proxies"} (≈ ${formatEuro(price.proxies)} as real cards), `}
+            {ownership.notOwned.toLocaleString(APP_LOCALE)} not owned. Basic lands count as owned.
           </small>
         </div>
         <div className="deck-stat-tile">
@@ -87,11 +88,11 @@ export default function DeckStatsView({ stats }: { stats: DeckStats }) {
           <strong className="deck-stat-value">
             {stats.averageManaValue === null
               ? "–"
-              : stats.averageManaValue.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+              : stats.averageManaValue.toLocaleString(APP_LOCALE, { maximumFractionDigits: 2 })}
           </strong>
           <small>
-            Of {nonland.toLocaleString()} nonland {nonland === 1 ? "card" : "cards"};{" "}
-            {stats.lands.toLocaleString()} {stats.lands === 1 ? "land" : "lands"}.
+            Of {nonland.toLocaleString(APP_LOCALE)} nonland {nonland === 1 ? "card" : "cards"};{" "}
+            {stats.lands.toLocaleString(APP_LOCALE)} {stats.lands === 1 ? "land" : "lands"}.
           </small>
         </div>
       </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -68,7 +69,7 @@ function getErrorMessage(error: unknown) {
 }
 
 const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count.toLocaleString()} ${count === 1 ? one : many}`;
+  `${count.toLocaleString(APP_LOCALE)} ${count === 1 ? one : many}`;
 
 type SheetProps = {
   paper: Paper;

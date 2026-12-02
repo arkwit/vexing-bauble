@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useEffect, useMemo, useState } from "react";
 import type { Card } from "@/types/card";
 import { buildDeck, getDeckNeeds, type DeckView, type Location } from "./actions";
@@ -27,7 +28,7 @@ function getErrorMessage(error: unknown) {
 }
 
 function copies(count: number) {
-  return `${count.toLocaleString()} ${count === 1 ? "copy" : "copies"}`;
+  return `${count.toLocaleString(APP_LOCALE)} ${count === 1 ? "copy" : "copies"}`;
 }
 
 /** "C21 #263 · Foil · German": defaults (nonfoil, English) left out. */

@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useEffect, useState } from "react";
 import {
   getCollectionValues,
@@ -28,7 +29,7 @@ function getErrorMessage(error: unknown) {
 }
 
 export function formatDay(day: string) {
-  return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", timeZone: "UTC" }).format(
+  return new Intl.DateTimeFormat(APP_LOCALE, { day: "numeric", month: "short", timeZone: "UTC" }).format(
     new Date(`${day}T00:00:00Z`)
   );
 }
@@ -41,7 +42,7 @@ function formatPercent(value: number | null) {
   if (value === null) {
     return "";
   }
-  const formatted = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(Math.abs(value));
+  const formatted = new Intl.NumberFormat(APP_LOCALE, { maximumFractionDigits: 1 }).format(Math.abs(value));
   return `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatted} %`;
 }
 
@@ -180,8 +181,8 @@ export default function PriceHistoryView() {
           <span className="deck-stat-label">Value on {formatDay(latest.day)}</span>
           <strong className="deck-stat-value">{formatEuro(latest.value)}</strong>
           <small>
-            {latest.copies.toLocaleString()} copies
-            {latest.unpriced > 0 ? `; ${latest.unpriced.toLocaleString()} without a price left out` : ""}.
+            {latest.copies.toLocaleString(APP_LOCALE)} copies
+            {latest.unpriced > 0 ? `; ${latest.unpriced.toLocaleString(APP_LOCALE)} without a price left out` : ""}.
           </small>
         </div>
         <div className="deck-stat-tile">
@@ -210,7 +211,7 @@ export default function PriceHistoryView() {
         </div>
         <div className="deck-stat-tile">
           <span className="deck-stat-label">Days recorded</span>
-          <strong className="deck-stat-value">{values.length.toLocaleString()}</strong>
+          <strong className="deck-stat-value">{values.length.toLocaleString(APP_LOCALE)}</strong>
           <small>
             Since {formatDay(values[0].day)}: one a day while the backend runs. Days without
             it are gaps the line spans.

@@ -1,5 +1,6 @@
 "use client";
 
+import { APP_LOCALE } from "./locale";
 import { useMemo, useRef, useState } from "react";
 import type { Card } from "@/types/card";
 import { deleteManyOwnedCopies, importManaBoxCollection, type Location } from "./actions";
@@ -26,7 +27,7 @@ function getErrorMessage(error: unknown) {
 }
 
 function plural(count: number, one: string, many: string) {
-  return `${count.toLocaleString()} ${count === 1 ? one : many}`;
+  return `${count.toLocaleString(APP_LOCALE)} ${count === 1 ? one : many}`;
 }
 
 function GroupTable({
@@ -240,14 +241,14 @@ export default function ManaBoxImportDialog({
         <div className="import-preview">
           <div className="import-plan-summary">
             <span>
-              <strong>{plan.newCopies.toLocaleString()}</strong> new
+              <strong>{plan.newCopies.toLocaleString(APP_LOCALE)}</strong> new
             </span>
             <span>
-              <strong>{plan.existingCopies.toLocaleString()}</strong> already in{" "}
+              <strong>{plan.existingCopies.toLocaleString(APP_LOCALE)}</strong> already in{" "}
               {location ? location.name : "your collection"}
             </span>
             <span>
-              <strong>{plan.extraCopies.toLocaleString()}</strong> in{" "}
+              <strong>{plan.extraCopies.toLocaleString(APP_LOCALE)}</strong> in{" "}
               {location ? location.name : "the app"} but not in this export
             </span>
           </div>
@@ -362,7 +363,7 @@ export default function ManaBoxImportDialog({
                 : plan.newCopies === 0
                   ? `Delete ${plural(deleteCount, "copy", "copies")}`
                   : deleteCount > 0
-                    ? `Import ${plural(plan.newCopies, "copy", "copies")}, delete ${deleteCount.toLocaleString()}`
+                    ? `Import ${plural(plan.newCopies, "copy", "copies")}, delete ${deleteCount.toLocaleString(APP_LOCALE)}`
                     : `Import ${plural(plan.newCopies, "copy", "copies")}`}
         </button>
       </div>

@@ -1,10 +1,11 @@
 // Price alerts (AP 6.2) in words, and whether a price meets one.
+import { APP_LOCALE } from "./locale";
 import type { PriceAlert, PriceAlertKind } from "./actions";
 
 type Format = (euros: number) => string;
 
 const percent = (value: number) =>
-  `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)} %`;
+  `${new Intl.NumberFormat(APP_LOCALE, { maximumFractionDigits: 1 }).format(value)} %`;
 
 /** "rises to 5,00 € or more", "falls to …", "moves by 20 % from 4,00 €". */
 export function describeAlert(alert: Pick<PriceAlert, "kind" | "threshold" | "reference_price">, euro: Format) {
