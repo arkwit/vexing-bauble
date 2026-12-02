@@ -2,7 +2,7 @@
 //
 // Start the measuring setup first (node scripts/perf/serve.mjs), then:
 //
-//   node scripts/perf/frontend.mjs [--base http://localhost:3001] [--json out.json]
+//   node scripts/perf/frontend.mjs [--base http://localhost:3001] [--json out.json] [--read-only]
 //
 // Chrome or Edge is found in the usual places; CHROME_PATH names another one.
 //
@@ -22,7 +22,9 @@
 //   back to pages visited before.
 //
 // The measurement changes the database: "For trade" is clicked twice, so the
-// copy ends where it started. Measure a copy only, never the real collection.
+// copy ends where it started, but History records both. Measure a copy only,
+// never the real collection. --read-only leaves "For trade" out and changes
+// nothing, e.g. to measure the app on the Raspberry Pi.
 import { existsSync, writeFileSync } from "node:fs";
 import puppeteer from "puppeteer-core";
 
@@ -34,8 +36,12 @@ function parseArguments(args) {
   const parsed = {};
   for (let index = 0; index < args.length; index += 1) {
     if (args[index].startsWith("--")) {
-      parsed[args[index].slice(2)] = args[index + 1];
-      index += 1;
+      // A switch without a value, like --read-only, is followed by the next
+      // option or nothing.
+      const value = args[index + 1];
+      const isSwitch = value === undefined || value.startsWith("--");
+      parsed[args[index].slice(2)] = isSwitch ? true : value;
+      index += isSwitch ? 0 : 1;
     }
   }
   return parsed;
@@ -317,7 +323,7 @@ const browser = await puppeteer.launch({
 });
 try {
   const pageLoads = await measurePageLoads(browser);
-  const forTrade = await measureForTrade(browser);
+  const forTrade = "read-only" in options ? null : await measureForTrade(browser);
   const search = await measureSearch(browser);
   const pageChanges = await measurePageChanges(browser);
 
@@ -332,7 +338,11 @@ try {
     );
   }
   console.log("");
-  console.log(`„For trade“ bis sichtbar: ${seconds(forTrade.markMs)} (zurück: ${seconds(forTrade.unmarkMs)})`);
+  console.log(
+    forTrade
+      ? `„For trade“ bis sichtbar: ${seconds(forTrade.markMs)} (zurück: ${seconds(forTrade.unmarkMs)})`
+      : "„For trade“: nicht gemessen (--read-only)"
+  );
   console.log(
     `Suche: Zeichen sichtbar ${seconds(search.letterMs)}, Treffer ${seconds(search.resultsMs)}, ` +
       `Leeren ${seconds(search.clearMs)}`
