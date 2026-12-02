@@ -3,8 +3,9 @@ import { test } from "node:test";
 
 import { describeLoan, foldCase, formatLoanDate, lendNotice, today } from "./loans";
 
-test("loans read as 'Lent to … since …' in the reader's date format", () => {
-  const since = new Date(2026, 10, 20).toLocaleDateString(undefined, { dateStyle: "medium" });
+test("loans read as 'Lent to … since …' with a German date, wherever it runs", () => {
+  // APP_LOCALE, not the machine's language: the tests run in English on GitHub.
+  const since = "20.11.2026";
 
   assert.equal(formatLoanDate("2026-11-20"), since);
   assert.equal(
