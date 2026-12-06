@@ -8,7 +8,15 @@ import { store, useStored } from "./browser-store";
 import { CardImage, CardPlaceholder } from "./components/card-image";
 import { formatEuro } from "./deck-stats";
 import { saveFile } from "./save-file";
-import { cardmarketUrl, localDay, tradeCsv, tradeList, tradeText, type TradeRow } from "./trade-list";
+import {
+  cardmarketUrl,
+  localDay,
+  tradeCsv,
+  tradeList,
+  tradeText,
+  withoutCardmarketId,
+  type TradeRow,
+} from "./trade-list";
 
 const KEEP_KEY = "vexing-bauble:trade-keep";
 const PAGE = 100;
@@ -72,6 +80,7 @@ export default function TradeView({
   );
   const value = filtered.reduce((total, row) => total + (row.price ?? 0), 0);
   const marked = filtered.filter((row) => row.reason === "marked").length;
+  const unmatched = withoutCardmarketId(filtered);
 
   if (needsError) {
     return (
@@ -112,7 +121,7 @@ export default function TradeView({
   function downloadCsv() {
     saveFile(
       new Blob([tradeCsv(filtered)], { type: "text/csv;charset=utf-8" }),
-      `trade-list-${localDay(new Date())}.csv`
+      `trade-list-tcg-powertools-${localDay(new Date())}.csv`
     );
   }
 
@@ -188,10 +197,15 @@ export default function TradeView({
               Copy as a list
             </button>
             <button type="button" className="secondary-button" onClick={downloadCsv} disabled={filtered.length === 0}>
-              Download CSV
+              CSV for TCG PowerTools
             </button>
           </div>
-          <small>The list as shown, e.g. for a shop or a spreadsheet.</small>
+          <small>
+            The list as shown: as text for a shop or Moxfield, or as a file to import in TCG
+            PowerTools and list on Cardmarket.
+            {unmatched > 0 &&
+              ` ${copies(unmatched)} without a Cardmarket ID: PowerTools may not find ${unmatched === 1 ? "it" : "them"}.`}
+          </small>
         </div>
       </div>
 

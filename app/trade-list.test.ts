@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { DeckNeed, Location } from "./actions";
-import { cardmarketUrl, copiesToMark, localDay, tradeCsv, tradeList, tradeText } from "./trade-list";
+import {
+  cardmarketCondition,
+  cardmarketUrl,
+  copiesToMark,
+  localDay,
+  tradeCsv,
+  tradeList,
+  tradeText,
+  withoutCardmarketId,
+} from "./trade-list";
 import { makeCard, makeCopy, makePrinting } from "./test-fixtures";
 
 const location = (id: number, name: string, kind: string): Location => ({
@@ -124,13 +133,67 @@ test("the same price: by name", () => {
   );
 });
 
-test("a CSV cell a spreadsheet would read as a formula is quoted", () => {
+test("a name is written as it is, for PowerTools to match it", () => {
   const collection = [
     makeCard(11, "+2 Mace", [makePrinting(110, "afr", "1", [makeCopy(1101, BOX, { condition: " Near Mint" })], prices(0.1))]),
   ];
   assert.equal(
     tradeCsv(tradeList(collection, LOCATIONS, [], 0)).split("\n")[1],
-    `1,'+2 Mace,AFR,1,Nonfoil," Near Mint",English,Box,0.10`
+    ",1,+2 Mace,,NM,English,false,0.10,,Regular,"
+  );
+});
+
+test("the CSV is TCG PowerTools' import format", () => {
+  const collection = [
+    makeCard(1, "Sol Ring", [
+      makePrinting(
+        10,
+        "c21",
+        "263",
+        [
+          makeCopy(101, BOX),
+          makeCopy(102, null),
+          makeCopy(103, BOX, { finish: "Foil", purchase_price: "4.5" }),
+          makeCopy(104, BOX, { finish: "Etched", condition: "Lightly Played", language: "Simplified Chinese" }),
+        ],
+        { ...prices(2, 5), eur_etched_price: 7, set_name: "Commander 2021", filter_data: { cardmarket_id: 560285 } }
+      ),
+    ]),
+    makeCard(6, "Abdel Adrian, Gorion's Ward", [
+      makePrinting(60, "clb", "2", [makeCopy(601, BOX, { condition: "Damaged", language: "de" })], {
+        ...prices(null),
+        set_name: "Commander Legends: Battle for Baldur's Gate",
+      }),
+    ]),
+  ];
+  const rows = tradeList(collection, LOCATIONS, [], 0);
+  const csv = tradeCsv(rows);
+
+  // UTF-8 with a byte order mark, as PowerTools' example file.
+  assert.ok(csv.startsWith("﻿"));
+  assert.deepEqual(csv.slice(1).split("\n"), [
+    "cardmarketId,quantity,name,set,condition,language,isSigned,price,comment,finishType,buyPrice",
+    // Etched is foil on Cardmarket.
+    "560285,1,Sol Ring,Commander 2021,GD,S-Chinese,false,7.00,,Foil,",
+    "560285,1,Sol Ring,Commander 2021,NM,English,false,5.00,,Foil,4.50",
+    // The same cells: one row with their count.
+    "560285,2,Sol Ring,Commander 2021,NM,English,false,2.00,,Regular,",
+    // No Cardmarket ID known, no price known.
+    `,1,"Abdel Adrian, Gorion's Ward",Commander Legends: Battle for Baldur's Gate,PO,German,false,,,Regular,`,
+  ]);
+  assert.equal(withoutCardmarketId(rows), 1);
+});
+
+test("conditions as Cardmarket's codes, one step stricter than the app's grades", () => {
+  assert.deepEqual(
+    ["Near Mint", "NM", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"].map(cardmarketCondition),
+    ["NM", "NM", "GD", "LP", "PL", "PO"]
+  );
+  // Cardmarket's grades from a ManaBox import keep theirs; an unknown one
+  // stays, for PowerTools to report.
+  assert.deepEqual(
+    ["mint", "excellent", "good", "light_played", "played", "poor", "EX", "Unknown"].map(cardmarketCondition),
+    ["MT", "EX", "GD", "LP", "PL", "PO", "EX", "Unknown"]
   );
 });
 
@@ -148,7 +211,7 @@ test("marking for trade changes only real copies not marked yet", () => {
   assert.deepEqual(copiesToMark([{ printing }]), [1]);
 });
 
-test("as text and CSV, for a shop or a spreadsheet", () => {
+test("as text, for a shop or Moxfield", () => {
   const rows = tradeList(COLLECTION, LOCATIONS, NEEDS, 0);
   assert.equal(
     tradeText(rows),
@@ -161,10 +224,6 @@ test("as text and CSV, for a shop or a spreadsheet", () => {
       "",
     ].join("\n")
   );
-  const csv = tradeCsv(rows).split("\n");
-  assert.equal(csv[0], "Quantity,Name,Set,Collector number,Finish,Condition,Language,Location,Price EUR");
-  assert.equal(csv[1], "1,Sol Ring,C21,263,Foil,Near Mint,English,Box,5.00");
-  assert.equal(csv[6], '1,"Abdel Adrian, Gorion\'s Ward",CLB,2,Nonfoil,Near Mint,English,Hobbit,0.30');
 });
 
 test("a card's search on Cardmarket", () => {

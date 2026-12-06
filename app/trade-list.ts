@@ -7,8 +7,9 @@
 import { compareText } from "./locale";
 import type { Card, OwnedCopy, Printing } from "@/types/card";
 import type { DeckNeed, Location } from "./actions";
-import { csvCell } from "./collection-export";
+import { csvCell, formatPrice } from "./collection-export";
 import { isBasicLand, PROXY_FINISH } from "./deck-view";
+import { normalizeCondition, normalizeFinish, normalizeLanguage } from "./manabox-csv";
 import { getCurrentEuroPrice } from "./pricing";
 
 export interface TradeRow {
@@ -127,31 +128,113 @@ export function tradeText(rows: TradeRow[]) {
   return [...lines.values()].map((line) => `${line.count} ${line.text}\n`).join("");
 }
 
-/** A text cell as the collection export writes it, and never read as a
- * formula: "+2 Mace" would show as #NAME? in Excel. */
-const csvField = (value: string) => csvCell(/^[=+\-@]/.test(value) ? `'${value}` : value);
+/** The columns of TCG PowerTools' example import file, in its order. */
+export const POWERTOOLS_COLUMNS = [
+  "cardmarketId",
+  "quantity",
+  "name",
+  "set",
+  "condition",
+  "language",
+  "isSigned",
+  "price",
+  "comment",
+  "finishType",
+  "buyPrice",
+] as const;
 
-/** One row per copy, for a spreadsheet. */
+// The app grades like TCGplayer, Cardmarket one step stricter: as the Moxfield
+// export converts the other way (decided 06.12.2026). Cardmarket's own grades,
+// as a ManaBox import may leave them, keep theirs.
+const CARDMARKET_CONDITIONS: Record<string, string> = {
+  mint: "MT",
+  mt: "MT",
+  near_mint: "NM",
+  excellent: "EX",
+  ex: "EX",
+  good: "GD",
+  gd: "GD",
+  lightly_played: "GD",
+  light_played: "LP",
+  moderately_played: "LP",
+  played: "PL",
+  pl: "PL",
+  heavily_played: "PL",
+  poor: "PO",
+  po: "PO",
+  damaged: "PO",
+};
+
+/** "Lightly Played" → "GD"; a grade it does not know stays as it is, and
+ * PowerTools reports the row. */
+export function cardmarketCondition(condition: string) {
+  const grade = normalizeCondition(condition);
+  return CARDMARKET_CONDITIONS[grade.toLowerCase().replace(/[\s-]+/g, "_")] ?? grade;
+}
+
+// Cardmarket's names for the Chinese ones; the others are the app's. A
+// language Cardmarket does not sell (Phyrexian, Latin, ...) stays as it is.
+const CARDMARKET_LANGUAGES: Record<string, string> = {
+  "Simplified Chinese": "S-Chinese",
+  "Traditional Chinese": "T-Chinese",
+};
+
+function cardmarketLanguage(language: string) {
+  const name = normalizeLanguage(language);
+  return CARDMARKET_LANGUAGES[name] ?? name;
+}
+
+/** Cardmarket's product of the printing, from Scryfall; null if Scryfall has
+ * none or the catalog has not been synced since it is kept. */
+export function cardmarketId(printing: Printing) {
+  const id = printing.filter_data?.cardmarket_id;
+  return typeof id === "number" && Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * The rows as TCG PowerTools imports them, to list them on Cardmarket: its
+ * example file's columns, UTF-8 with a byte order mark as there, one row per
+ * group of copies whose cells are the same. The price is today's market price
+ * (decided 06.12.2026), the buying price the one you recorded. Etched foils
+ * are foils on Cardmarket. Not signed and without a comment, as a listing's
+ * comment is shown to buyers.
+ */
 export function tradeCsv(rows: TradeRow[]) {
-  const header = "Quantity,Name,Set,Collector number,Finish,Condition,Language,Location,Price EUR";
-  return [
-    header,
-    ...rows.map(({ card, printing, copy, locationName, price }) =>
-      [
-        "1",
-        card.name,
-        printing.set_code.toUpperCase(),
-        printing.collector_number,
-        copy.finish,
-        copy.condition,
-        copy.language,
-        locationName,
-        price === null ? "" : price.toFixed(2),
-      ]
-        .map(csvField)
-        .join(",")
-    ),
-  ].join("\n");
+  const groups = new Map<string, { cells: string[]; count: number }>();
+  for (const { card, printing, copy, price } of rows) {
+    const finish = normalizeFinish(copy.finish);
+    const cells = [
+      String(cardmarketId(printing) ?? ""),
+      "",
+      card.name,
+      printing.set_name ?? "",
+      cardmarketCondition(copy.condition),
+      cardmarketLanguage(copy.language),
+      "false",
+      price === null ? "" : price.toFixed(2),
+      "",
+      finish === "Foil" || finish === "Etched" ? "Foil" : "Regular",
+      formatPrice(copy.purchase_price),
+    ];
+    const key = JSON.stringify(cells);
+    const group = groups.get(key) ?? { cells, count: 0 };
+    group.count += 1;
+    groups.set(key, group);
+  }
+  return (
+    "﻿" +
+    [
+      POWERTOOLS_COLUMNS.join(","),
+      ...[...groups.values()].map(({ cells, count }) =>
+        cells.map((cell, index) => csvCell(index === 1 ? String(count) : cell)).join(",")
+      ),
+    ].join("\n")
+  );
+}
+
+/** The copies PowerTools cannot match by Cardmarket ID. */
+export function withoutCardmarketId(rows: TradeRow[]) {
+  return rows.filter((row) => cardmarketId(row.printing) === null).length;
 }
 
 /** The card's search on Cardmarket, to see what it sells for. */

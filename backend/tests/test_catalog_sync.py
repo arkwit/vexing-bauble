@@ -134,6 +134,12 @@ class CatalogSyncTests(DatabaseTestCase):
 
         self.assertEqual(self.sync([alpha], "2026-12-02T10:00:00+00:00"), ["bolt-lea"])
 
+    def test_a_printing_keeps_its_cardmarket_id(self):
+        alpha = printing("bolt-lea", "161", "1993-08-05", "400.00", cardmarket_id=7316)
+        self.sync([alpha], "2026-12-01T10:00:00+00:00")
+        with self.session() as session:
+            self.assertEqual(session.exec(select(Printing)).one().filter_data["cardmarket_id"], 7316)
+
     def test_lines_without_an_oracle_id_are_left_out(self):
         reversible = {**printing("reversible", "1", "2023-01-01", "1.00"), "oracle_id": None}
         alpha = printing("bolt-lea", "161", "1993-08-05", "400.00")

@@ -67,7 +67,7 @@ export function csvCell(value: string) {
 }
 
 /** Prices with two decimals, so "1.234" is never read back as 1,234. */
-function formatPrice(value: OwnedCopy["purchase_price"]) {
+export function formatPrice(value: OwnedCopy["purchase_price"]) {
   if (value === null || value === undefined || value === "") {
     return "";
   }

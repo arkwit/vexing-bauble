@@ -586,6 +586,11 @@ price_snapshot      Preisverlauf
   stehen immer auf der Liste.
 - Liste mit Grund, Ort und Marktwert, Summe, Suche und Mindestwert, Link zur Kartensuche
   auf Cardmarket, „Copy as a list“ (wie Shops und Moxfield sie lesen) und „Download CSV“.
+  Seit 06.12.2026 ist die CSV im Importformat von TCG PowerTools („CSV for TCG PowerTools“):
+  die Spalten der Beispieldatei, UTF-8 mit BOM, gleiche Zeilen zusammengefasst. Die
+  Cardmarket-ID kommt aus Scryfall (`cardmarket_id` in `filter_data`, `FILTER_DATA_VERSION`
+  2: die nächste Katalog-Synchronisierung schreibt alle Drucke neu); Kopien ohne ID nennt
+  die Seite. Etched ist Foil, Sprachen mit Cardmarkets Namen (S-Chinese, T-Chinese).
   „Sold“ entfernt die Kopie (`POST /copies/sell`, Verlauf „Sold …“, Rückgängig holt sie
   samt Markierung zurück).
 - Im Browser auf einer Kopie der echten Datenbank geprüft: Ein Deck mit 2 Sol Rings und
@@ -815,6 +820,8 @@ Keine.
 | Welche Version zeigt ein Eintrag, der Exemplare verschiedener Drucke hält? | Die häufigste; kein Aufteilen in eine Zeile je Druck (AP 7.4, Empfehlung übernommen). | 01.12.2026 |
 | Bestimmen Proxies die Version in der Deckliste? | Nur, wenn der Eintrag kein echtes Exemplar hält (AP 7.4, Empfehlung übernommen). | 01.12.2026 |
 | Werden bestehende Decks an ihre Exemplare angepasst? | Nein, nur künftig beim Zuordnen; beim Neuaufbau werden die Decks ohnehin neu befüllt (Empfehlung war ein Knopf im Deck). | 01.12.2026 |
+| Wie werden die Zustände für TCG PowerTools übersetzt? | Vorsichtig wie im Moxfield-Export, Cardmarket eine Stufe strenger: Near Mint → NM, Lightly Played → GD, Moderately Played → LP, Heavily Played → PL, Damaged → PO (Empfehlung übernommen). | 06.12.2026 |
+| Welcher Preis steht in der PowerTools-CSV? | Der heutige Marktpreis im Finish der Kopie, wie die Tauschliste ihn zeigt; in PowerTools anpassbar (Empfehlung übernommen). | 06.12.2026 |
 
 ## Bewusst nicht geplant
 

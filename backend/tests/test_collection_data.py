@@ -47,6 +47,7 @@ PRINTING_DATA = {
     "full_art": False,
     "reprint": True,
     "prices": {"usd": "500.00", "usd_foil": None, "eur": "450.00", "eur_foil": None, "tix": "0.03"},
+    "cardmarket_id": 7316,
 }
 
 
@@ -108,6 +109,8 @@ class SlimFilterDataTests(unittest.TestCase):
                 "finishes": ["nonfoil"],
                 "reprint": True,
                 "prices": {"usd": "500.00", "eur": "450.00"},
+                # The trade list's TCG PowerTools export reads it.
+                "cardmarket_id": 7316,
             },
         )
 

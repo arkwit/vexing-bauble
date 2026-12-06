@@ -60,4 +60,4 @@ ist, Stand 01.12.2026. Details und Entscheidungen stehen in [ROADMAP.md](ROADMAP
 - Preisverlauf: Wertkurve der Sammlung, größte Gewinner und Verlierer, Preiskurve je Karte.
 - Preisalarme (über/unter X €, ±Y %) mit Hinweis beim Öffnen der App.
 - Tauschliste mit überzähligen und markierten Kopien, Behalte-Grenze, Cardmarket-Link,
-  Export und „Sold“.
+  Export als Text und als CSV für TCG PowerTools (zum Einstellen auf Cardmarket) und „Sold“.

@@ -22,7 +22,8 @@ BASE_URL = "https://api.scryfall.com"
 # Raise it (or PRICE_DATA_VERSION in services/pricing.py) whenever a sync
 # takes something else from Scryfall's data: the next sync then writes every
 # printing anew instead of skipping the lines it has seen (catalog_line_hash).
-FILTER_DATA_VERSION = 1
+# 2: the Cardmarket ID, for the trade list's TCG PowerTools export.
+FILTER_DATA_VERSION = 2
 HEADERS = {"User-Agent": "Vexing-Bauble/0.2", "Accept": "application/json"}
 # Below uvicorn's logger, which the server prints at INFO: how long a sync
 # took then shows in the console (and on the Raspberry Pi in its journal).
@@ -98,6 +99,8 @@ PRINTING_FILTER_FIELDS = (
     "content_warning",
     "flavor_name",
     "prices",
+    # Cardmarket's product, which TCG PowerTools matches a row by.
+    "cardmarket_id",
 )
 
 
