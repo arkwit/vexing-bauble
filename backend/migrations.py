@@ -534,6 +534,14 @@ def _copy_printing_index(connection: sqlite3.Connection) -> None:
     )
 
 
+# PERFORMANCE.md, P7: the catalog sync skips a printing whose line in
+# Scryfall's file is the same as at the last sync, by a hash of that line.
+
+
+def _catalog_line_hashes(connection: sqlite3.Connection) -> None:
+    connection.execute("ALTER TABLE printing ADD COLUMN catalog_line_hash BLOB")
+
+
 # --- Registry ---------------------------------------------------------------
 
 Migration = Callable[[sqlite3.Connection], None]
@@ -549,6 +557,7 @@ MIGRATIONS: list[Migration] = [
     _price_alerts,
     _trade_marks,
     _copy_printing_index,
+    _catalog_line_hashes,
 ]
 
 

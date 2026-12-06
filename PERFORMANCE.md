@@ -86,7 +86,7 @@ gezeichneten Bild mit der Änderung. Die Suche tippt „d“, dann „ragon“, 
 | P4 | Änderungen ohne Komplett-Neuladen | M | Markieren, Bearbeiten, Verschieben von 2 s auf < 0,3 s | ✓ (mit P5: 0,1 s) |
 | P5 | Raster zeichnet nur, was sichtbar ist | M | `/collection` von 4 s auf < 1,5 s, Tippen < 100 ms | ✓ |
 | P6 | SQLite: WAL und fehlender Index | S | Kein Blockieren beim Katalog-Abgleich | ✓ |
-| P7 | Katalog-Abgleich günstiger | M | Abgleich deutlich kürzer, App bleibt währenddessen flüssig | |
+| P7 | Katalog-Abgleich günstiger | M | Abgleich deutlich kürzer, App bleibt währenddessen flüssig | ✓ Stufe 1 (ohne Änderung 15 statt 40 s) |
 | P8 | Feinschliff | S–M | Weniger Neuzeichnen, weniger Speicher | |
 
 ## P0 Messbasis · S
@@ -329,6 +329,24 @@ jeder Änderung, und jedes Mal kostet das 650 ms und 7,6 MB.
   geändert haben.
 - **Fertig, wenn** ein Abgleich ohne inhaltliche Änderungen mindestens halb so lange dauert
   wie heute und die Preisaufzeichnung aus AP 6.1 unverändert funktioniert.
+- **Gemessen (06.12., PC, 120.283 Drucke):** Ein Abgleich schreibt jetzt seine Dauer ins
+  Protokoll des Backends („Catalog sync: … download, reading, writing, prices“). Eine
+  Woche an Änderungen (Kopie vom 29.11., Datei vom 06.12.): 61 s, davon Download 11 s
+  (81 MB), Einlesen 12 s, Schreiben 38 s. Ohne inhaltliche Änderung (dieselbe Datei noch
+  einmal) trotzdem rund 40 s: Einlesen 9 s, Schreiben 19 s. Dabei wird nichts geschrieben
+  (SQLAlchemy lässt gleiche Werte weg, anders als oben vermutet); die Zeit kostet das ORM:
+  Drucke laden, ihr `filter_data` lesen, jedes Attribut über SQLModel setzen.
+  Was sich in einer Woche ändert: Preise bei drei Vierteln der Drucke (ohne Preise nur 895
+  von 120.194), `edhrec_rank` bei 82 % der Karten.
+- **Stufe 1 (06.12.): unveränderte Zeilen überspringen.** Jeder Druck merkt sich die
+  Prüfsumme seiner Zeile in Scryfalls Datei (`catalog_line_hash`, Migration 10). Eine Zeile
+  mit bekannter Prüfsumme wird weder gelesen noch geschrieben; ist `FILTER_DATA_VERSION`
+  oder `PRICE_DATA_VERSION` gestiegen, gelten die Prüfsummen nicht. Auf echten Daten
+  geprüft: Die Woche an Änderungen ergibt Karte für Karte und Druck für Druck dieselbe
+  Datenbank wie der alte Code. Ohne Änderung: **15 s statt 40 s** (Download 12 s, Einlesen
+  3 s, Schreiben 0 s); Preise und Sammlungswert des Tages werden weiter aufgezeichnet. Ziel
+  erreicht. Im Alltag hilft es nur, soweit sich Zeilen nicht ändern: Ändern sich täglich
+  Preise und Ränge der meisten Drucke, bleibt das Schreiben teuer (Stufe 2).
 
 ## P8 Feinschliff · S–M
 

@@ -43,6 +43,9 @@ class Printing(SQLModel, table=True):
     eur_foil_price: Decimal | None = None
     eur_etched_price: Decimal | None = None
     filter_data: dict[str, Any] | None = Field(default=None, sa_type=JSON)
+    # Hash of the printing's line in Scryfall's file at the last catalog sync,
+    # which skips the line while it stays the same (scryfall_catalog.py).
+    catalog_line_hash: bytes | None = None
 
 
 class ScryfallCatalogState(SQLModel, table=True):

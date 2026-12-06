@@ -1,14 +1,16 @@
 import asyncio
 import gzip
+import hashlib
 import json
 import logging
 import tempfile
 import threading
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
-from sqlmodel import Session, func, select
+from sqlmodel import Session, col, func, select
 
 import price_history
 from database import engine
@@ -16,9 +18,16 @@ from models import Card, Printing, ScryfallCatalogState
 from services.pricing import PRICE_DATA_VERSION, euro_prices_from_scryfall
 
 BASE_URL = "https://api.scryfall.com"
+# Raise it (or PRICE_DATA_VERSION in services/pricing.py) whenever a sync
+# takes something else from Scryfall's data: the next sync then writes every
+# printing anew instead of skipping the lines it has seen (catalog_line_hash).
 FILTER_DATA_VERSION = 1
 HEADERS = {"User-Agent": "Vexing-Bauble/0.2", "Accept": "application/json"}
-logger = logging.getLogger(__name__)
+# Below uvicorn's logger, which the server prints at INFO: how long a sync
+# took then shows in the console (and on the Raspberry Pi in its journal).
+# Configuring logging for the whole app at INFO would make SQLAlchemy print
+# every statement; in the tests, uvicorn's logger prints warnings only.
+logger = logging.getLogger("uvicorn.error.catalog")
 
 CARD_FILTER_FIELDS = (
     "colors",
@@ -228,7 +237,12 @@ def _set_latest_card_data(card: Card, card_data: dict[str, Any]) -> None:
     card.latest_finishes = ",".join(card_data.get("finishes") or [])
 
 
-def _upsert_catalog_batch(card_data_batch: list[dict[str, Any]]) -> None:
+def _upsert_catalog_batch(
+    card_data_batch: list[dict[str, Any]],
+    line_hashes: dict[str, bytes] | None = None,
+) -> None:
+    """Writes cards and printings from Scryfall's data; line_hashes holds
+    each printing's catalog_line_hash, by Scryfall ID."""
     oracle_ids = {
         card_data["oracle_id"]
         for card_data in card_data_batch
@@ -301,42 +315,91 @@ def _upsert_catalog_batch(card_data_batch: list[dict[str, Any]]) -> None:
             printing.filter_data = printing_filter_data(card_data)
             for field, value in euro_prices_from_scryfall(card_data).items():
                 setattr(printing, field, value)
+            if line_hashes is not None:
+                printing.catalog_line_hash = line_hashes.get(scryfall_id)
             session.add(printing)
 
         session.commit()
 
 
-def _index_catalog_archive(archive_path: Path, stop: threading.Event) -> int:
+class IndexResult(NamedTuple):
+    printings: int  # lines of Scryfall's file, each a printing
+    changed: int  # of them changed since the last sync, and written
+    writing: float  # seconds spent writing them
+
+
+def _line_hash(line: bytes) -> bytes:
+    return hashlib.blake2b(line, digest_size=16).digest()
+
+
+def _known_line_hashes() -> set[bytes]:
+    """The lines written at earlier syncs, by their hash."""
+    with Session(engine) as session:
+        return set(
+            session.exec(
+                select(Printing.catalog_line_hash).where(
+                    col(Printing.catalog_line_hash).is_not(None)
+                )
+            ).all()
+        )
+
+
+def _index_catalog_archive(
+    archive_path: Path, stop: threading.Event, known: set[bytes]
+) -> IndexResult:
     """Parse the downloaded bulk file and upsert it in batches.
 
     Runs in a worker thread: parsing and writing ~120k printings takes minutes
     and would block the event loop. Returns early once `stop` is set.
+
+    A line whose hash is in `known` is the same as at an earlier sync, so its
+    printing and card are as it left them: it is neither parsed nor written
+    (PERFORMANCE.md, P7). Most of Scryfall's daily changes are prices.
     """
-    processed = 0
+    printings = changed = 0
+    writing = 0.0
     batch: list[dict[str, Any]] = []
-    with gzip.open(archive_path, "rt", encoding="utf-8") as source:
+    line_hashes: dict[str, bytes] = {}
+
+    def upsert() -> None:
+        nonlocal changed, writing
+        started = time.perf_counter()
+        _upsert_catalog_batch(batch, line_hashes)
+        writing += time.perf_counter() - started
+        changed += len(batch)
+        batch.clear()
+        line_hashes.clear()
+
+    with gzip.open(archive_path, "rb") as source:
         for line in source:
+            if stop.is_set():
+                return IndexResult(printings, changed, writing)
+            line_hash = _line_hash(line)
+            if line_hash in known:
+                printings += 1
+                continue
             card_data = json.loads(line)
             if not isinstance(card_data, dict):
                 continue
+            printings += 1
+            # As _upsert_catalog_batch skips them: no printing to keep the
+            # hash on, so they are read anew each time (some 90 lines).
+            if not card_data.get("oracle_id") or not card_data.get("id"):
+                continue
             batch.append(card_data)
+            line_hashes[card_data["id"]] = line_hash
             if len(batch) == 500:
-                if stop.is_set():
-                    return processed
-                _upsert_catalog_batch(batch)
-                processed += len(batch)
-                batch.clear()
+                upsert()
 
     if batch and not stop.is_set():
-        _upsert_catalog_batch(batch)
-        processed += len(batch)
-    return processed
+        upsert()
+    return IndexResult(printings, changed, writing)
 
 
-async def _index_catalog_in_thread(archive_path: Path) -> int:
+async def _index_catalog_in_thread(archive_path: Path, known: set[bytes]) -> IndexResult:
     stop = threading.Event()
     indexing = asyncio.ensure_future(
-        asyncio.to_thread(_index_catalog_archive, archive_path, stop)
+        asyncio.to_thread(_index_catalog_archive, archive_path, stop, known)
     )
     try:
         return await asyncio.shield(indexing)
@@ -437,6 +500,7 @@ async def sync_scryfall_catalog() -> None:
                     "downloading",
                     "Downloading the Scryfall card catalog for local search.",
                 )
+            started = time.perf_counter()
             with tempfile.TemporaryDirectory(
                 prefix="vexing-bauble-catalog-", ignore_cleanup_errors=True
             ) as temporary_directory:
@@ -446,13 +510,24 @@ async def sync_scryfall_catalog() -> None:
                     with archive_path.open("wb") as archive:
                         async for chunk in download.aiter_raw():
                             archive.write(chunk)
+                downloaded = time.perf_counter()
+                archive_size = archive_path.stat().st_size
 
                 if not cached_catalog:
                     _set_catalog_status(
                         "indexing",
                         "Indexing cards and printings in the local database.",
                     )
-                processed = await _index_catalog_in_thread(archive_path)
+                # Lines seen before are skipped, unless this code takes more
+                # from them than the code that wrote them (a version raised).
+                current = (
+                    saved_state is not None
+                    and saved_state.price_data_version >= PRICE_DATA_VERSION
+                    and saved_state.filter_data_version >= FILTER_DATA_VERSION
+                )
+                known = await asyncio.to_thread(_known_line_hashes) if current else set()
+                result = await _index_catalog_in_thread(archive_path, known)
+                indexed = time.perf_counter()
 
             with Session(engine) as session:
                 state = session.get(ScryfallCatalogState, 1)
@@ -473,13 +548,27 @@ async def sync_scryfall_catalog() -> None:
                     select(func.count(Card.id))
                 ).one()
             await asyncio.to_thread(_record_prices, bulk_updated_at)
+            # PERFORMANCE.md, P7: where the time of a sync goes.
+            logger.info(
+                "Catalog sync: %d printings, %d of them changed, in %.0f s: "
+                "download %.0f s (%.0f MB), reading %.0f s, writing %.0f s, "
+                "prices %.0f s.",
+                result.printings,
+                result.changed,
+                time.perf_counter() - started,
+                downloaded - started,
+                archive_size / 1_000_000,
+                indexed - downloaded - result.writing,
+                result.writing,
+                time.perf_counter() - indexed,
+            )
 
             _set_catalog_status(
                 "ready",
                 "Local card catalog is ready.",
                 updated_at=bulk_updated_at,
                 card_count=card_count,
-                printings_processed=processed,
+                printings_processed=result.printings,
                 refreshing=False,
             )
     # Any failure must end in a final status: the frontend keeps polling while
