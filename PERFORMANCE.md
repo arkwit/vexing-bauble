@@ -85,7 +85,7 @@ gezeichneten Bild mit der Änderung. Die Suche tippt „d“, dann „ragon“, 
 | P3 | Seitenwechsel ohne erneutes Laden | M | Seitenwechsel ohne 650 ms Wartezeit und ohne 7,6 MB | ✓ (Wiederbesuche) |
 | P4 | Änderungen ohne Komplett-Neuladen | M | Markieren, Bearbeiten, Verschieben von 2 s auf < 0,3 s | ✓ (mit P5: 0,1 s) |
 | P5 | Raster zeichnet nur, was sichtbar ist | M | `/collection` von 4 s auf < 1,5 s, Tippen < 100 ms | ✓ |
-| P6 | SQLite: WAL und fehlender Index | S | Kein Blockieren beim Katalog-Abgleich | |
+| P6 | SQLite: WAL und fehlender Index | S | Kein Blockieren beim Katalog-Abgleich | ✓ |
 | P7 | Katalog-Abgleich günstiger | M | Abgleich deutlich kürzer, App bleibt währenddessen flüssig | |
 | P8 | Feinschliff | S–M | Weniger Neuzeichnen, weniger Speicher | |
 
@@ -297,6 +297,24 @@ jeder Änderung, und jedes Mal kostet das 650 ms und 7,6 MB.
   (`/decks/needs`, Konflikte).
 - **Fertig, wenn** die App während eines Katalog-Abgleichs ohne Wartezeiten bedienbar ist
   und die Abfragepläne die Indizes nutzen.
+- **Ergebnis (06.12.):** erreicht.
+  - WAL gab es schon (`ab5b210`, für den Pi); die `-wal`/`-shm`-Dateien stehen jetzt in
+    `.gitignore`.
+  - Abfragepläne aller Lese-Endpunkte und eines Schreibzugriffs geprüft (SQL mitgeschnitten,
+    `EXPLAIN QUERY PLAN`). Migration 9 legt `ix_ownedcopy_printing_id` an: Die Kopien
+    eines Drucks (`GET /printings/{id}/copies`) und die eigenen Drucke einer Liste
+    (`/cards/resolve`) durchsuchten jede Kopie, 0,16 → 0,01 ms bzw. 2,0 → 1,5 ms bei
+    4.218 Kopien; es wächst mit der Sammlung. `deck_entry.card_id` braucht keinen: Es
+    wird immer innerhalb eines Decks gesucht, und `deck_id` hat einen Index. Wo noch ganze
+    Tabellen gelesen werden (`/collection`, `/copies`, Deck-Bedarf), wird jede Zeile
+    gebraucht.
+  - Gemessen während eines echten Abgleichs auf einer Kopie (PC, 120.283 Drucke, 62 s),
+    Median / p95 / Maximum, vorher in Klammern: `GET /locations` 18 / 53 / 87 ms
+    (21 / 27 / 28), Schreiben einer Markierung 31 / 185 / 192 ms (18 / 30 / 34),
+    `GET /collection` 391 / 601 / 867 ms (21 ms aus dem Zwischenspeicher): Jeder
+    geschriebene Stapel macht den Zwischenspeicher ungültig, die Sammlung wird also neu
+    aufgebaut. Nichts wartet länger als eine Sekunde. Auf dem Pi nicht gemessen; dort
+    dauert ein Stapel länger.
 
 ## P7 Katalog-Abgleich günstiger · M
 

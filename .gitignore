@@ -40,9 +40,12 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# database itself
+# database itself, with the write-ahead log SQLite keeps beside it
 */collection.db
 collection.db
+collection.db-wal
+collection.db-shm
+collection.db-journal
 
 # python
 __pycache__/

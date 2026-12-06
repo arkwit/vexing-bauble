@@ -80,7 +80,7 @@ class OwnedCopy(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
 
-    printing_id: int = Field(foreign_key="printing.id")
+    printing_id: int = Field(foreign_key="printing.id", index=True)
     location_id: int | None = Field(default=None, foreign_key="location.id", index=True)
 
     condition: str

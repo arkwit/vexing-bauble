@@ -523,6 +523,17 @@ def _trade_marks(connection: sqlite3.Connection) -> None:
     )
 
 
+# PERFORMANCE.md, P6: finding the copies of a printing searched every copy
+# (GET /printings/{id}/copies, the owned printings of a pasted list). Deck
+# entries are always looked up within one deck, which deck_id indexes.
+
+
+def _copy_printing_index(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "CREATE INDEX ix_ownedcopy_printing_id ON ownedcopy (printing_id)"
+    )
+
+
 # --- Registry ---------------------------------------------------------------
 
 Migration = Callable[[sqlite3.Connection], None]
@@ -537,6 +548,7 @@ MIGRATIONS: list[Migration] = [
     _price_history,
     _price_alerts,
     _trade_marks,
+    _copy_printing_index,
 ]
 
 
