@@ -110,6 +110,20 @@ class CatalogSyncTests(DatabaseTestCase):
             card = session.exec(select(Card)).one()
             self.assertEqual((card.latest_scryfall_id, card.filter_data["edhrec_rank"]), ("bolt-m10", 12))
 
+    def test_an_older_printing_found_later_joins_the_card_without_changing_it(self):
+        m10 = printing("bolt-m10", "146", "2009-07-17", "0.50", edhrec_rank=12)
+        self.sync([m10], "2026-12-01T10:00:00+00:00")
+
+        alpha = printing("bolt-lea", "161", "1993-08-05", "400.00", edhrec_rank=99)
+        self.assertEqual(self.sync([alpha, m10], "2026-12-02T10:00:00+00:00"), ["bolt-lea"])
+        with self.session() as session:
+            card = session.exec(select(Card)).one()
+            self.assertEqual((card.latest_scryfall_id, card.filter_data["edhrec_rank"]), ("bolt-m10", 12))
+            self.assertEqual(
+                {p.scryfall_id: p.card_id for p in session.exec(select(Printing)).all()},
+                {"bolt-m10": card.id, "bolt-lea": card.id},
+            )
+
     def test_a_raised_data_version_writes_every_line_again(self):
         alpha = printing("bolt-lea", "161", "1993-08-05", "400.00")
         self.sync([alpha], "2026-12-01T10:00:00+00:00")

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import httpx
+from sqlalchemy import bindparam, insert, update
 from sqlmodel import Session, col, func, select
 
 import price_history
@@ -208,33 +209,48 @@ def _image_uri(card_data: dict[str, Any], size: str = "normal") -> str | None:
     return image_uris.get(size)
 
 
-def _set_latest_card_data(card: Card, card_data: dict[str, Any]) -> None:
-    release_date = card_data.get("released_at") or ""
-    latest_key = (
-        card.latest_released_at or "",
-        card.latest_set_code or "",
-        card.latest_collector_number or "",
-    )
-    candidate_key = (
-        release_date,
-        card_data.get("set") or "",
-        card_data.get("collector_number") or "",
-    )
-    if candidate_key < latest_key:
-        return
+def _latest_card_values(card_data: dict[str, Any]) -> dict[str, Any]:
+    """A card's columns as its latest printing gives them."""
+    return {
+        "name": card_data["name"],
+        "mana_cost": card_data.get("mana_cost"),
+        "type_line": card_data.get("type_line"),
+        "oracle_text": card_data.get("oracle_text"),
+        "filter_data": card_filter_data(card_data),
+        "latest_scryfall_id": card_data["id"],
+        "latest_set_code": card_data.get("set"),
+        "latest_set_name": card_data.get("set_name"),
+        "latest_collector_number": card_data.get("collector_number"),
+        "latest_rarity": card_data.get("rarity"),
+        "latest_released_at": card_data.get("released_at") or None,
+        "latest_finishes": ",".join(card_data.get("finishes") or []),
+    }
 
-    card.name = card_data["name"]
-    card.mana_cost = card_data.get("mana_cost")
-    card.type_line = card_data.get("type_line")
-    card.oracle_text = card_data.get("oracle_text")
-    card.filter_data = card_filter_data(card_data)
-    card.latest_scryfall_id = card_data["id"]
-    card.latest_set_code = card_data.get("set")
-    card.latest_set_name = card_data.get("set_name")
-    card.latest_collector_number = card_data.get("collector_number")
-    card.latest_rarity = card_data.get("rarity")
-    card.latest_released_at = release_date or None
-    card.latest_finishes = ",".join(card_data.get("finishes") or [])
+
+def _latest_key(values: dict[str, Any]) -> tuple[str, str, str]:
+    """Orders a card's printings by release, then set and number: the card
+    takes its data from the last."""
+    return (
+        values.get("latest_released_at") or "",
+        values.get("latest_set_code") or "",
+        values.get("latest_collector_number") or "",
+    )
+
+
+def _printing_values(card_data: dict[str, Any]) -> dict[str, Any]:
+    """A printing's columns that each sync writes anew."""
+    return {
+        "set_name": card_data.get("set_name"),
+        "released_at": card_data.get("released_at"),
+        "rarity": card_data.get("rarity"),
+        "image_uri": _image_uri(card_data),
+        "small_image_uri": _image_uri(card_data, "small"),
+        "art_crop_uri": _image_uri(card_data, "art_crop"),
+        "finish_options": ",".join(card_data.get("finishes") or []),
+        "language": card_data.get("lang"),
+        "filter_data": printing_filter_data(card_data),
+        **euro_prices_from_scryfall(card_data),
+    }
 
 
 def _upsert_catalog_batch(
@@ -242,83 +258,105 @@ def _upsert_catalog_batch(
     line_hashes: dict[str, bytes] | None = None,
 ) -> None:
     """Writes cards and printings from Scryfall's data; line_hashes holds
-    each printing's catalog_line_hash, by Scryfall ID."""
-    oracle_ids = {
-        card_data["oracle_id"]
+    each printing's catalog_line_hash, by Scryfall ID.
+
+    Plain SQL rather than ORM objects (PERFORMANCE.md, P7): loading every
+    printing and setting each column through SQLModel took most of a sync.
+    A printing keeps the card, set and number it was created with; a card
+    takes its columns from its latest printing (_latest_key).
+    """
+    card_data_batch = [
+        card_data
         for card_data in card_data_batch
         if card_data.get("oracle_id") and card_data.get("id")
-    }
-    if not oracle_ids:
+    ]
+    if not card_data_batch:
         return
+    cards = Card.__table__
+    printings = Printing.__table__
+    line_hashes = line_hashes or {}
 
     with Session(engine) as session:
-        cards_by_oracle_id = {
-            card.oracle_id: card
-            for card in session.exec(
-                select(Card).where(Card.oracle_id.in_(oracle_ids))
-            ).all()
-        }
-
+        connection = session.connection()
+        oracle_ids = {card_data["oracle_id"] for card_data in card_data_batch}
+        # Per card: its ID (None while new) and the columns it gets.
+        card_ids: dict[str, int | None] = {}
+        latest: dict[str, dict[str, Any]] = {}
+        for row in connection.execute(
+            select(
+                cards.c.id,
+                cards.c.oracle_id,
+                cards.c.latest_released_at,
+                cards.c.latest_set_code,
+                cards.c.latest_collector_number,
+            ).where(cards.c.oracle_id.in_(oracle_ids))
+        ):
+            card_ids[row.oracle_id] = row.id
+            latest[row.oracle_id] = dict(row._mapping)
+        # Ordered as they first appear, as the ORM inserted new cards.
+        changed_cards: dict[str, None] = {}
         for card_data in card_data_batch:
-            oracle_id = card_data.get("oracle_id")
-            if not oracle_id or not card_data.get("id"):
+            oracle_id = card_data["oracle_id"]
+            card_ids.setdefault(oracle_id, None)
+            values = _latest_card_values(card_data)
+            if oracle_id in latest and _latest_key(values) < _latest_key(latest[oracle_id]):
                 continue
+            latest[oracle_id] = values
+            changed_cards[oracle_id] = None
 
-            card = cards_by_oracle_id.get(oracle_id)
-            if card is None:
-                card = Card(oracle_id=oracle_id, name=card_data["name"])
-                cards_by_oracle_id[oracle_id] = card
-            _set_latest_card_data(card, card_data)
-            session.add(card)
+        new_cards = [oracle_id for oracle_id in changed_cards if card_ids[oracle_id] is None]
+        if new_cards:
+            connection.execute(
+                insert(cards),
+                [{"oracle_id": oracle_id, **latest[oracle_id]} for oracle_id in new_cards],
+            )
+            for row in connection.execute(
+                select(cards.c.id, cards.c.oracle_id).where(cards.c.oracle_id.in_(new_cards))
+            ):
+                card_ids[row.oracle_id] = row.id
+        inserted = set(new_cards)
+        updated_cards = [oracle_id for oracle_id in changed_cards if oracle_id not in inserted]
+        if updated_cards:
+            connection.execute(
+                update(cards).where(cards.c.id == bindparam("card_id")),
+                [
+                    {"card_id": card_ids[oracle_id], **latest[oracle_id]}
+                    for oracle_id in updated_cards
+                ],
+            )
 
-        session.flush()
-
-        scryfall_ids = [
-            card_data["id"]
-            for card_data in card_data_batch
-            if card_data.get("oracle_id") and card_data.get("id")
-        ]
-        printings_by_scryfall_id = {
-            printing.scryfall_id: printing
-            for printing in session.exec(
-                select(Printing).where(Printing.scryfall_id.in_(scryfall_ids))
-            ).all()
-        }
-
-        for card_data in card_data_batch:
-            oracle_id = card_data.get("oracle_id")
-            scryfall_id = card_data.get("id")
-            if not oracle_id or not scryfall_id:
-                continue
-
-            card = cards_by_oracle_id[oracle_id]
-            if card.id is None:
-                raise ValueError(f"Could not create card identity {oracle_id}.")
-
-            printing = printings_by_scryfall_id.get(scryfall_id)
-            if printing is None:
-                printing = Printing(
-                    card_id=card.id,
-                    scryfall_id=scryfall_id,
-                    set_code=card_data["set"],
-                    collector_number=card_data["collector_number"],
+        printing_ids = dict(
+            connection.execute(
+                select(printings.c.scryfall_id, printings.c.id).where(
+                    printings.c.scryfall_id.in_(
+                        [card_data["id"] for card_data in card_data_batch]
+                    )
                 )
-
-            printing.set_name = card_data.get("set_name")
-            printing.released_at = card_data.get("released_at")
-            printing.rarity = card_data.get("rarity")
-            printing.image_uri = _image_uri(card_data)
-            printing.small_image_uri = _image_uri(card_data, "small")
-            printing.art_crop_uri = _image_uri(card_data, "art_crop")
-            printing.finish_options = ",".join(card_data.get("finishes") or [])
-            printing.language = card_data.get("lang")
-            printing.filter_data = printing_filter_data(card_data)
-            for field, value in euro_prices_from_scryfall(card_data).items():
-                setattr(printing, field, value)
-            if line_hashes is not None:
-                printing.catalog_line_hash = line_hashes.get(scryfall_id)
-            session.add(printing)
-
+            ).all()
+        )
+        inserts, updates = [], []
+        for card_data in card_data_batch:
+            scryfall_id = card_data["id"]
+            values = _printing_values(card_data)
+            values["catalog_line_hash"] = line_hashes.get(scryfall_id)
+            if scryfall_id in printing_ids:
+                updates.append({"printing_id": printing_ids[scryfall_id], **values})
+            else:
+                inserts.append(
+                    {
+                        "card_id": card_ids[card_data["oracle_id"]],
+                        "scryfall_id": scryfall_id,
+                        "set_code": card_data["set"],
+                        "collector_number": card_data["collector_number"],
+                        **values,
+                    }
+                )
+        if inserts:
+            connection.execute(insert(printings), inserts)
+        if updates:
+            connection.execute(
+                update(printings).where(printings.c.id == bindparam("printing_id")), updates
+            )
         session.commit()
 
 

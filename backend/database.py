@@ -42,6 +42,12 @@ def _use_write_ahead_log(dbapi_connection, _connection_record) -> None:
     # ran. With a write-ahead log, reads see the last commit and never wait.
     # The database file remembers the mode.
     dbapi_connection.execute("PRAGMA journal_mode=WAL")
+    # Copy the log into the database file once it holds 40 MB rather than
+    # SQLite's 4 MB: a batch of the catalog sync writes that much, so each of
+    # its commits copied the log into the 220 MB file, a third of a sync's
+    # writing (PERFORMANCE.md, P7). Commits still wait for the disk
+    # (synchronous stays FULL), so a power cut loses nothing saved.
+    dbapi_connection.execute("PRAGMA wal_autocheckpoint=10000")
     # Read the file through memory mapping, from the operating system's file
     # cache: the catalog makes it some 220 MB, your cards lie scattered in it,
     # and SQLite's own 2 MB cache read them anew with every request

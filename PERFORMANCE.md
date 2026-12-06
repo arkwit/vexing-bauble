@@ -86,7 +86,7 @@ gezeichneten Bild mit der Änderung. Die Suche tippt „d“, dann „ragon“, 
 | P4 | Änderungen ohne Komplett-Neuladen | M | Markieren, Bearbeiten, Verschieben von 2 s auf < 0,3 s | ✓ (mit P5: 0,1 s) |
 | P5 | Raster zeichnet nur, was sichtbar ist | M | `/collection` von 4 s auf < 1,5 s, Tippen < 100 ms | ✓ |
 | P6 | SQLite: WAL und fehlender Index | S | Kein Blockieren beim Katalog-Abgleich | ✓ |
-| P7 | Katalog-Abgleich günstiger | M | Abgleich deutlich kürzer, App bleibt währenddessen flüssig | ✓ Stufe 1 (ohne Änderung 15 statt 40 s) |
+| P7 | Katalog-Abgleich günstiger | M | Abgleich deutlich kürzer, App bleibt währenddessen flüssig | ✓ (ohne Änderung 15 statt 40 s, Schreiben −40 %) |
 | P8 | Feinschliff | S–M | Weniger Neuzeichnen, weniger Speicher | |
 
 ## P0 Messbasis · S
@@ -347,6 +347,24 @@ jeder Änderung, und jedes Mal kostet das 650 ms und 7,6 MB.
   3 s, Schreiben 0 s); Preise und Sammlungswert des Tages werden weiter aufgezeichnet. Ziel
   erreicht. Im Alltag hilft es nur, soweit sich Zeilen nicht ändern: Ändern sich täglich
   Preise und Ränge der meisten Drucke, bleibt das Schreiben teuer (Stufe 2).
+- **Stufe 2 (06.12.): geänderte Zeilen schneller schreiben.** Profil eines Abgleichs mit
+  Änderungen: ein Drittel der Zeit in Commits, rund 70 ms je Stapel. Grund war SQLites
+  automatischer Checkpoint: Ab 4 MB Protokoll kopiert ein Commit es in die 220-MB-Datei,
+  und jeder Stapel schreibt etwa so viel. Jetzt erst ab 40 MB (`wal_autocheckpoint=10000`
+  in `database.py`); `synchronous` bleibt `FULL`, ein Commit wartet weiter auf die Platte
+  (`NORMAL` hätte nur 2,7 s mehr gebracht, aber bei Stromausfall die letzten Änderungen
+  gekostet). Dazu schreibt `_upsert_catalog_batch` mit SQLAlchemy Core statt ORM-Objekten,
+  mit derselben Logik (neueste Druckversion je Karte, neue Karten in der Reihenfolge ihres
+  ersten Auftretens). Das ORM profitiert vom Checkpoint-Abstand nicht, weil dort der
+  Python-Aufwand überwiegt. Unter gleichen Bedingungen gemessen, Schreiben einer Woche an
+  Änderungen: ORM 39,2 s (beide Abstände), Core 32,5 s bzw. **22,2 s** mit dem neuen
+  Abstand. Ergebnis wieder Karte für Karte gleich dem alten Code. Die Maschine schwankt
+  über die Zeit stark (dieselbe ORM-Messung einmal 31, einmal 39 s), daher nur
+  direkt nacheinander gemessene Werte verglichen.
+- Voller Abgleich über den Server (Woche an Änderungen, parallel gemessen): **59 s**, davon
+  Schreiben 29 s statt 38 s. Bedienung währenddessen, Median / p95 / Maximum:
+  Markieren 18 / 138 / 191 ms (vorher 31 / 185 / 192), `GET /collection` 279 / 416 /
+  446 ms (391 / 601 / 867), `GET /locations` 16 / 44 / 212 ms (18 / 53 / 87).
 
 ## P8 Feinschliff · S–M
 
